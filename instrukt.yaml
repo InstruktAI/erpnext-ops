@@ -3,3 +3,5 @@ schema_version: 6
 project: erpnext-ops
 github:
   repository: InstruktAI/erpnext-ops
+modules:
+  todos: true
