@@ -1,25 +1,28 @@
 ---
-description: Set a company up on its newly created ERPNext site — the setup wizard and the Company record, outgoing mail, system settings, posting defaults, and the operator and agent-admin identities with their stored credentials.
+description: Set a company up on its newly created ERPNext site — the setup wizard and Company record, outgoing mail, system settings, posting defaults, Frappe MCP and OAuth discovery, instrukt MCP server registration, and the dedicated agent-admin identity.
 ---
 
 # Company Site Setup — Procedure
 
 ## Goal
 
-A company is operable on its own ERPNext site: the Company record exists inside the site,
-a dedicated operator identity performs routine work, and a distinct agent-admin identity
-performs explicit administrative work without exposing the bootstrap `Administrator`
-identity.
+A company is operable on its own ERPNext site: the Company record, outgoing mail, system
+settings, posting defaults, and Frappe MCP/OAuth discovery settings are configured on the
+site; the site's MCP server (`https://<company>.erpnext.instrukt.ai/api/v2/mcp`) is
+registered in `instrukt` for per-person canonical-email sign-in (`speaker_login: sign-in`);
+and a dedicated `agent-admin` identity performs explicit site administration without
+exposing the bootstrap `Administrator` identity.
 
 ## Preconditions
 
-- The company's site exists and answers at its FQDN, and its administrator bootstrap
-  credentials are reachable through the approved secret channel
-  (`project/erpnext-ops/procedure/create-site`).
-- The company slug and required company details are known.
-- The TeleClaude company registry contains the company's scaffold — the company credential
-  home. Deployment state lives in itsUP; operating credentials live in the TeleClaude
-  company registry.
+- The company's site exists and answers at its FQDN (for instrukt-hosted sites,
+  `<company>.erpnext.instrukt.ai`), and its bootstrap `Administrator` credentials are
+  reachable through the approved secret channel (`project/erpnext-ops/procedure/create-site`).
+- The company key (`<company>`) and required company details are known, and the company's
+  home exists in `instrukt` (`general/procedure/company-onboarding/overview`). Deployment
+  state and bootstrap `Administrator` credentials live in itsUP; the company's MCP server
+  declaration and any machine-local secrets live in the company's `instrukt` home, never in
+  the company's repository (`erpnext/spec/company-layout`).
 
 ## Steps
 
@@ -58,64 +61,61 @@ The setup wizard seeds a chart of accounts without binding revenue to it, so eve
 fails until an income account exists. Re-running the step against a configured company
 changes nothing.
 
-### 5. Create the operator user
+### 5. Enable Frappe MCP and OAuth metadata discovery
 
-Create an ERPNext user for the site's operator agent. ERPNext roles are additive, not
-hierarchical: a Manager role does not imply its User role. Grant the User role for each
-business surface the operator works (e.g. `Sales User` alongside `Sales Manager`), plus the
-dedicated `Item Manager` role for item master maintenance and the `Purchase Master Manager`
-and `Sales Master Manager` roles for price, supplier, and grouping master maintenance. The
-operator must not carry administrator authority. Re-granting an existing role is a no-op; the step is repeatable.
+Enable Frappe's built-in Streamable HTTP MCP server (`System Settings > AI Agents > Enable
+MCP`) and OAuth metadata discovery in `OAuth Settings` (`Show Auth Server Metadata` and
+`Show Protected Resource Metadata`) so the site serves `/api/v2/mcp` and exposes RFC 9728 /
+RFC 8414 metadata (`general/procedure/company-onboarding/services/erpnext`). Verify live
+discovery against `https://<company>.erpnext.instrukt.ai/api/v2/mcp` (or
+`https://<site-fqdn>/api/v2/mcp`) with `instrukt mcp discover`.
 
-### 6. Mint the operator API credentials
+### 6. Register the site's MCP server in `instrukt`
 
-Generate the operator user's API key and secret. Treat the secret as one-time sensitive
-output. Re-generation is rotation: update the credential home in the same pass.
+Register the tenant site in the company's `instrukt` `mcp` declarations through
+`general/procedure/company-onboarding/services/erpnext` and
+`general/procedure/company-onboarding/service-connection`: use the site's `/api/v2/mcp`
+endpoint (`https://<company>.erpnext.instrukt.ai/api/v2/mcp` or
+`https://<site-fqdn>/api/v2/mcp`), per-site OAuth issuer scope (`https://<site-fqdn>`), and
+`speaker_login: sign-in`, then validate the company home (`instrukt config validate
+--company <company>`) and confirm the server appears in `instrukt mcp list --company
+<company>`.
 
-### 7. Store the operator credentials
-
-Record the site base URL, company name, operator API key, and operator API secret in the
-company credential home: `erpnext.json` in the company's TeleClaude registry scaffold,
-readable only by its owner. Writing it is idempotent — the entry is the single source the
-unattended agent takes the site's credentials from. The bootstrap `Administrator` credential remains only in
-itsUP and is never written to the company credential home.
-
-### 8. Verify the operator identity
-
-Authenticate with the operator credentials, confirm the logged-in user is the operator,
-confirm access to the intended company data, and confirm the identity lacks administrator
-authority.
-
-People other than the operator receive their logins in customer onboarding
-(`project/erpnext-ops/procedure/customer-onboarding`), through
+Every person operates ERPNext under their own ERPNext `User` matching the canonical email
+address their messaging workspace shows — never first names or display names, and never a
+shared operator credential as a workaround for human callers. People receive their ERPNext
+logins in customer onboarding (`project/erpnext-ops/procedure/customer-onboarding`), through
 `erpnext/procedure/person-onboarding`, which grants each person the roles their company role
-carries. This setup is complete when its outputs are read back; the site's own Getting
-Started checklist also lists those logins, which this setup leaves to customer onboarding.
+carries; per-person sign-in proof completes once those logins exist. This setup is complete
+when its outputs are read back; the site's own Getting Started checklist also lists those
+logins, which this setup leaves to customer onboarding.
 
-### 9. Create the dedicated agent-admin user
+### 7. Create the dedicated `agent-admin` user
 
 Use the infrastructure-held bootstrap `Administrator` identity once to create a distinct
-system user for agent administration. Grant `System Manager` and the business-manager roles
-required by the company's declared capabilities. The operator and agent-admin users remain
-different identities; routine business roles are never widened merely to avoid switching
-context.
+system user for explicit agent administration, identified by its own canonical email
+address. Grant `System Manager` and the business-manager roles required by the company's
+declared capabilities. Do not use this identity for routine human business work; human
+callers always authenticate through their own ERPNext logins (`speaker_login: sign-in`).
 
-### 10. Mint and store the agent-admin API credentials
+### 8. Mint and store the `agent-admin` API credentials
 
-Generate the dedicated agent-admin user's API key and one-time API secret. Store them under
-the admin entry in the same owner-readable company credential home as the operator entry,
-including the declared agent-admin user identity. Never copy the bootstrap `Administrator`
-credential into this file. Re-generation is rotation and updates only the agent-admin entry.
-This uses Frappe's native per-user token and role model; the setup introduces no parallel
-authentication or credential-brokering mechanism.
+Generate the dedicated `agent-admin` user's API key and one-time API secret. Store them only
+in the company home's machine-local `instrukt` secrets (`instrukt secrets set --company
+<company> ...`), never in the company's repository and never copying the bootstrap
+`Administrator` credential out of itsUP. Re-generation is rotation and replaces only the
+`agent-admin` secret entry. This uses Frappe's native per-user token and role model; the
+setup introduces no parallel authentication or credential-brokering mechanism.
 
-### 11. Verify both operating identities
+### 9. Verify the `agent-admin` identity and MCP declaration
 
-Authenticate once with the operator credentials and once with the agent-admin credentials.
-For each, read the live authenticated user, its roles and the company it reaches. Require
-the two identities to differ and the operator to hold no administrator authority. On
-mismatch, missing credentials, or bootstrap `Administrator` authentication, the setup fails
-closed before administrative work begins.
+Authenticate once with the `agent-admin` credentials and read the live authenticated user,
+its roles, and the company it reaches. Require the authenticated identity to be the
+dedicated `agent-admin` user and never bootstrap `Administrator`; on mismatch, missing
+credentials, or bootstrap `Administrator` authentication, fail closed before administrative
+work begins. Confirm `instrukt config validate --company <company>` is clean and
+`instrukt mcp list --company <company>` lists the site's MCP server declared with
+`speaker_login: sign-in`.
 
 ## Outputs
 
@@ -124,16 +124,18 @@ closed before administrative work begins.
 - The company is operable end to end: a quotation converts to an order, an invoice posts,
   and a payment records without further configuration.
 - ERPNext `Company` record inside the site.
-- Site operator user with API credentials stored in the company credential home.
-- Verified operator identity.
-
-- Dedicated agent-admin user with separately stored API credentials.
-- Verified operator and agent-admin identities, with bootstrap `Administrator` absent from
-  the operating credential home.
+- Frappe MCP (`/api/v2/mcp`) and OAuth discovery metadata enabled on the site and verified
+  live with `instrukt mcp discover`.
+- Site MCP server (`https://<company>.erpnext.instrukt.ai/api/v2/mcp`, or
+  `https://<site-fqdn>/api/v2/mcp`) declared in `instrukt` with `speaker_login: sign-in`,
+  validated, and listed by `instrukt mcp list --company <company>`.
+- Dedicated `agent-admin` user with API credentials stored in machine-local `instrukt`
+  secrets and verified distinct from bootstrap `Administrator`.
 
 ## Recovery
 
-- If key generation is repeated, treat it as rotation and update the company credential home.
+- If key generation is repeated, treat it as rotation and replace the `agent-admin` secret
+  in `instrukt secrets` in the same pass.
 - If the setup endpoint reports success but the Company or seeded masters are absent, inspect
   the site's setup error before continuing. Correct the grounded payload, clear only the
   inconsistent setup-completion markers, and replay the native wizard; do not hand-build the
@@ -143,36 +145,42 @@ closed before administrative work begins.
 - If invitation mail is not present in the outgoing queue or recipient inbox, the email step
   is incomplete even when user creation succeeded; repair the sender and resend the native
   password-reset message.
+- If `/api/v2/mcp` returns 404 or `instrukt mcp discover` finds no OAuth metadata, follow
+  the recovery steps in `general/procedure/company-onboarding/services/erpnext` (confirm
+  Frappe v16+, `Enable MCP`, and `OAuth Settings` metadata flags) before retrying.
 - If an existing API secret cannot decrypt, inspect the site's encryption key before treating
-  the operator credential as wrong.
-- If verification shows administrator authority on the operator, revoke the operator
-  credentials and repair roles before continuing.
+  the credential as wrong.
 - If the site does not answer at its FQDN, follow `itsup/procedure/gitops-workflow` (and
   the recovery steps in `project/erpnext-ops/procedure/create-site`) — site availability is deployment
   infrastructure, not ERP work.
-
-- If the configured agent-admin authenticates as another user or as bootstrap
+- If the configured `agent-admin` authenticates as another user or as bootstrap
   `Administrator`, stop before mutation, revoke the suspect credential, and repeat the
   dedicated-user provisioning and verification steps.
-- If agent-admin key generation is repeated, treat it as rotation and replace only the admin
-  entry in the company credential home in the same pass.
 
 ## Discipline
 
 This procedure crosses the strongest privilege boundary in ERP operations. Bootstrap
-`Administrator` authority exists only in infrastructure custody; explicit administrative
-work uses the dedicated agent-admin identity, and routine work uses the operator. State
-lives where it belongs: site deployment and bootstrap recovery in itsUP, operating
-credentials in the TeleClaude company registry. Verify both identities before declaring
-the company operable. Never echo secrets into chat, logs, or shell history.
+`Administrator` authority exists only in infrastructure custody (itsUP); explicit
+administrative work uses the dedicated `agent-admin` identity; and people's business work
+uses each person's own canonical-email login over MCP (`speaker_login: sign-in`, never a
+shared-agent workaround). State lives where it belongs: site deployment and bootstrap
+recovery in itsUP, MCP server declarations and machine-local secrets in the company's
+`instrukt` home, and company facts in the company repository. Never echo secrets into chat,
+logs, or shell history.
 
 ## See Also
 
 - [project/erpnext-ops/procedure/customer-onboarding](customer-onboarding.md)
 - [project/erpnext-ops/procedure/create-site](create-site.md)
 - [project/erpnext-ops/procedure/email-account](email-account.md)
+- general/procedure/company-onboarding/overview
+- general/procedure/company-onboarding/service-connection
+- general/procedure/company-onboarding/services/erpnext
 - [erpnext/concept/multi-tenancy](../../domain/erpnext/concept/multi-tenancy.md)
+- [erpnext/spec/company-layout](../../domain/erpnext/spec/company-layout.md)
 - [erpnext/procedure/person-onboarding](../../domain/erpnext/procedure/person-onboarding.md)
+- https://docs.frappe.io/framework/guides-integration/mcp
+- https://docs.frappe.io/framework/oauth2
 - https://docs.frappe.io/framework/user/en/api/rest
 - https://docs.frappe.io/erpnext/administrator
 - https://docs.aws.amazon.com/IAM/latest/UserGuide/root-user-best-practices.html

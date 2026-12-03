@@ -1,54 +1,85 @@
 ---
-description: Site and company identity and credential layout for operating per-tenant ERPNext sites.
+description: Site, company identity, and instrukt MCP connection layout for operating per-tenant ERPNext sites.
 ---
 
 # ERP Site & Company Layout — Spec
 
 ## What it is
 
-Defines the identity and credential contract agents use when operating ERPNext. The Frappe
-site is the tenant and credential boundary; companies exist inside a site as legal and
-accounting scopes. The site credential home stores the credentials that authorize routine
-work on that site.
+Defines the identity, tenancy, and MCP connection contract agents use when operating
+ERPNext. The Frappe site is the tenant and authentication boundary; ERPNext `Company`
+documents exist inside a site as legal and accounting scopes. A company's ERPNext site is
+registered in `instrukt` as an MCP server at its Streamable HTTP `/api/v2/mcp` endpoint
+(`general/procedure/company-onboarding/services/erpnext`), and every person operates under
+their own ERPNext login matching their canonical email address (`speaker_login: sign-in`).
 
 ## Canonical fields
 
-- **site FQDN** — the site's fully qualified domain name; resolves the tenant and its
-  database.
-- **company-slug** — stable kebab-case identity for a company operated on a site, unique in
-  the TeleClaude company registry.
+- **site FQDN** — the site's fully qualified domain name; resolves the tenant, its database,
+  and its per-site OAuth authorization server (`<company>.erpnext.instrukt.ai` for
+  instrukt-hosted sites, or `<site-fqdn>` for self-hosted and custom-domain sites).
+- **MCP endpoint** — `https://<company>.erpnext.instrukt.ai/api/v2/mcp` (or
+  `https://<site-fqdn>/api/v2/mcp`), registered in the company's `instrukt` `mcp`
+  declarations with `speaker_login: sign-in` through
+  `general/procedure/company-onboarding/services/erpnext` and
+  `general/procedure/company-onboarding/service-connection`.
+- **company key** — stable lowercase kebab-case identity for a company in `instrukt`
+  (`general/procedure/company-onboarding/overview`); scopes the company home and its `mcp`
+  configuration, and is distinct from its GitHub repository name (`company-<key>`) and from
+  ERPNext `Company` names inside the site.
 - **Company record** — ERPNext `Company` document inside the site; a legal and accounting
   scope, not a tenancy boundary.
-- **Operator identity** — ERPNext user and API credentials on the site, used for unattended
-  business operations. An agent working for a person uses that person's own ERPNext login.
-- **Agent-admin identity** — dedicated ERPNext user and API credentials on the site, used
-  only for explicitly selected administrative operations. It is distinct from the operator
-  and from the bootstrap `Administrator` identity.
-- **Company credential home** — `erpnext.json` in the TeleClaude company registry's
-  per-company scaffold: the site base URL, company name, and separate operator and
-  agent-admin API credentials, owner-readable only. It belongs to the company, not to a
-  human user, and is the single source unattended agents take the site's credentials from.
-- **Business knowledge** — company-specific operating context such as products, price lists,
-  proposal templates, pipeline meaning, and tone.
+- **Person login (canonical email)** — each person's enabled ERPNext `User` on the site,
+  identified by the canonical email address their messaging workspace shows — never first
+  names or display names. Interactive calls authenticate per person via
+  `speaker_login: sign-in`, and the site's MCP server enforces that user's ERPNext roles on
+  every tool call.
+- **Administrative & unattended identities** — dedicated non-human ERPNext users on the site
+  when explicit administrative operations (`agent-admin`, carrying `System Manager`) or
+  unattended machine workflows require stored credentials. Each is distinct from human users
+  and from the bootstrap `Administrator` identity; any stored API token lives only in the
+  company home's machine-local `instrukt` secrets store, never in the company's repository
+  and never used as a shared-agent workaround for a person's requests.
+- **Business knowledge** — company-specific operating context (purpose, people and area
+  ownership by canonical email, services used, products, price lists, proposal templates,
+  pipeline meaning, and tone) stored in the company's repository documents without endpoint
+  URLs, OAuth client IDs, or secrets.
 
 ## Allowed values
 
 - `site FQDN`: lower-case DNS name routed to the site.
-- `company-slug`: lower-case kebab-case, unique in the TeleClaude company registry.
-- Credential fields: site base URL, company name, operator API key and secret, and optional
-  agent-admin user, API key, and secret. Selecting a privilege whose credentials are absent
-  fails closed; credentials never fall back across identities.
+- `MCP endpoint`: `https://<company>.erpnext.instrukt.ai/api/v2/mcp` (or
+  `https://<site-fqdn>/api/v2/mcp`), declared in the company's `instrukt` `mcp`
+  configuration with `speaker_login: sign-in`
+  (`general/procedure/company-onboarding/services/erpnext`).
+- `company key`: lower-case kebab-case (`a-z`, `0-9`, `-`), unique among company homes in
+  `instrukt`.
+- `Person login`: canonical email address matching the person's messaging workspace account.
+- Administrative or unattended credentials (when provisioned): scoped API key and secret in
+  machine-local `instrukt` secrets; selecting a privilege whose credentials are absent fails
+  closed and credentials never fall back across identities.
 
 ## Known caveats
 
-- TeleClaude organization membership, project assignment, ERP site, accounting
-  Company, and ERP User are separate identities. A matching name or slug alone
-  does not establish their association or decide a consuming operation's authority.
-- An unattended agent names the company whose credential home it uses; platform lineage
-  does not select it.
-- Bootstrap `Administrator` credentials never belong in the company credential home; they
-  remain secrets of the deployment that hosts the site. The company credential home may
-  carry only the dedicated agent-admin identity used for explicit administrative operations.
-- Human ERPNext users are distinct from the site operator identity.
-- Companies sharing one site belong to the same business group and share the site's operator
-  identity.
+- `instrukt` company home membership, messaging workspace membership, ERP site, accounting
+  `Company`, and ERP `User` are separate identities. A matching name or key alone does not
+  establish their association or decide a consuming operation's authority.
+- Email is the universal canonical identifier across messaging, company knowledge, and
+  ERPNext `User` accounts — never first names or display names.
+- Every person uses their own email login (`speaker_login: sign-in`) for ERPNext; shared
+  operator or administrative credentials are never used as workarounds for human callers.
+- Bootstrap `Administrator` credentials never belong in `instrukt` company configuration or
+  company secrets; they remain secrets of the deployment that hosts the site.
+- Each Frappe site acts as its own OAuth authorization server (`https://<site-fqdn>`), so
+  OAuth discovery and any pre-registered OAuth client are scoped to that single site
+  (`general/procedure/company-onboarding/services/erpnext`).
+- Companies sharing one site belong to the same business group and share that site's MCP
+  endpoint and OAuth issuer.
+
+## See Also
+
+- general/procedure/company-onboarding/overview
+- general/procedure/company-onboarding/service-connection
+- general/procedure/company-onboarding/services/erpnext
+- [erpnext/concept/multi-tenancy](../concept/multi-tenancy.md)
+- [erpnext/spec/agent-surface](agent-surface.md)

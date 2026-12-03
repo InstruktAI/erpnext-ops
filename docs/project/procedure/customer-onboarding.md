@@ -143,14 +143,19 @@ schedule.
 ### 7. Connect ERPNext
 
 For the people's own Claude, the owner adds the company's site as a custom connector for
-the organization, with the address of the site's MCP endpoint. Each person then connects
-it once and signs in with their own ERPNext login.
+the organization, with the site's MCP endpoint URL
+(`https://<company>.erpnext.instrukt.ai/api/v2/mcp`, or `https://<site-fqdn>/api/v2/mcp`).
+Each person then connects it once and signs in with their own ERPNext login under their
+canonical email address.
 
-For the company's agent, ERPNext is one of the company's services, connected by the
-general onboarding once the site and its people's logins exist: its server is the site's
-MCP endpoint (`project/erpnext-ops/adr/0001-frappe-mcp-server-is-the-erp-agent-surface`),
-and each person signs in there with their own ERPNext login, the account whose email
-address their messaging workspace shows for them.
+For the company's agent, connect ERPNext as one of the company's services through
+`general/procedure/company-onboarding/services/erpnext` alongside
+`general/procedure/company-onboarding/service-connection` once the site and its people's
+logins exist: ensure the site's MCP endpoint
+(`project/erpnext-ops/adr/0001-frappe-mcp-server-is-the-erp-agent-surface`) is declared
+with `speaker_login: sign-in`, live OAuth discovery and validation are complete, and prove
+that each person signs in with the ERPNext user matching the canonical email address their
+messaging workspace shows for them.
 
 ### 8. Set the model
 
@@ -261,6 +266,7 @@ under their own login and read it back as another.
 - [project/erpnext-ops/procedure/company-site-setup](company-site-setup.md)
 - general/procedure/company-onboarding/overview
 - general/procedure/company-onboarding/service-connection
+- general/procedure/company-onboarding/services/erpnext
 - [erpnext/principle/business-and-system](../../domain/erpnext/principle/business-and-system.md)
 - [erpnext/policy/documents-convention](../../domain/erpnext/policy/documents-convention.md)
 - [erpnext/procedure/person-onboarding](../../domain/erpnext/procedure/person-onboarding.md)
