@@ -10,6 +10,7 @@ on:
     branches: [main]
     paths:
       - image/**
+      - apps/site_blueprint/**
       - .github/workflows/image.yml
 
 permissions:
@@ -53,6 +54,9 @@ jobs:
           platforms: linux/arm64
           push: true
           tags: ${{ env.IMAGE_NAME }}:${{ env.IMAGE_TAG }}
+          build-contexts: |
+            site_blueprint=apps/site_blueprint
+            image_scripts=image
           build-args: |
             FRAPPE_BRANCH=${{ env.FRAPPE_VERSION }}
             BUILD_TAG=${{ env.BUILD_TAG }}
