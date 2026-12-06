@@ -1,0 +1,96 @@
+---
+description: Structural design for the site_blueprint Frappe app layout, native Frappe fixture and customization sync mechanics, scoped Worker login assignment hook, and bench container image build.
+delivered_by:
+  - site-blueprint-app
+---
+
+# Site Blueprint Packaging — Design
+
+## Purpose
+
+Defines the packaging structure, Frappe v16 synchronization mechanics, runtime hook placement, and bench container image assembly for the `site_blueprint` Frappe application owned by `project/erpnext-ops/spec/domain/site-provisioning`.
+
+## Inputs/Outputs
+
+### Inputs
+
+- **Blueprint Frappe app (`apps/site_blueprint/`):**
+  - `pyproject.toml`: Standard Frappe v16 package metadata using `flit_core` with zero third-party runtime dependencies.
+  - `site_blueprint/__init__.py`: Declares `__version__` as required by Frappe's `change_log.get_versions()` and `flit_core` dynamic versioning.
+  - `site_blueprint/modules.txt`: Declares the single `Site Blueprint` module.
+  - `site_blueprint/hooks.py`: Declares `required_apps = ["erpnext"]`, `fixtures` targeting the `Company Admin` and `Worker` `Role Profile` records, and `doc_events = {"User": {"before_validate": "site_blueprint.user_hooks.assign_worker_profile_for_employee"}}`.
+  - `site_blueprint/fixtures/role_profile.json`: Canonical `Company Admin` and `Worker` `Role Profile` records.
+  - `site_blueprint/site_blueprint/custom/<doctype>.json`: One customization manifest per blueprint-governed DocType with `"sync_on_migrate": 1`, `"custom_fields": []`, `"property_setters": [...]`, and `"custom_perms": [...]`.
+  - `site_blueprint/user_hooks.py`: Scoped automatic `Worker` Role Profile assignment handler.
+- **Bench container build (`image/Containerfile`, `image/apps.json`, `image/image.env`, `.github/workflows/image.yml`):**
+  - Upstream `frappe/frappe_docker` build context pinned by `FRAPPE_DOCKER_SHA`.
+  - Additional Docker BuildKit context `site_blueprint=apps/site_blueprint`.
+
+### Outputs
+
+- **Bench container image (built by `.github/workflows/image.yml` from `image/image.env`):** `linux/arm64` image containing `frappe`, `erpnext`, `hrms`, and `site_blueprint` installed in the bench Python environment and registered in `sites/apps.txt` and `sites/apps.json`.
+- **Site database convergence:** On `bench --site <site> install-app site_blueprint` and `bench --site <site> migrate`, converged `Role Profile`, `Custom DocPerm`, and `Property Setter` records in the site's MariaDB database.
+- **Staff-linked `User` creation outcome:** Newly inserted staff-linked `User` records carry `Worker` in `role_profiles` (with expanded `Worker` roles) atomically inside the insert transaction, with zero `User Permission` records created.
+
+## Invariants
+
+- **Native Frappe sync split by primary-key semantics:**
+  - `Role Profile` records sync via `fixtures/role_profile.json` (`frappe.utils.fixtures.sync_fixtures`) because `Role Profile` uses its natural name (`role_profile`) as primary key and is not handled by `sync_customizations`. Updating a `Role Profile` triggers Frappe's `RoleProfile.on_update()` to sync assigned users' roles.
+  - Per-DocType `Custom DocPerm` and `Property Setter` records sync via `site_blueprint/site_blueprint/custom/<doctype>.json` with `"sync_on_migrate": 1` (`frappe.modules.utils.sync_customizations`). Because `Custom DocPerm` uses `autoname = "hash"`, `sync_customizations` deletes all `Custom DocPerm` rows for each manifest's `doc_type` and inserts the manifest's complete rule set — eliminating duplicates across fresh installs, repeated migrations, pre-configured sites, and future rule removals while leaving untouched DocTypes undisturbed. Each `Property Setter` inserts through `PropertySetter.validate()`, which replaces only the matching `(doc_type, property, field_name, row_name)` key without disturbing unrelated `Property Setter`s or company-specific `Custom Field`s (`custom_fields` stays `[]`).
+- **Optional HRMS compatibility:** `hooks.py` declares `required_apps = ["erpnext"]` rather than requiring `hrms`, so installing `site_blueprint` on a site without `hrms` does not force-install `hrms`; Frappe's `sync_customizations` skips manifests whose target DocType is absent on the site.
+- **Whole-DocType `Custom DocPerm` completeness:** Because Frappe replaces all standard `DocPerm` rows whenever any `Custom DocPerm` row exists for a DocType (`Meta.set_custom_permissions()`), every manifest carrying `custom_perms` defines the complete permission table for that DocType and preserves full expected `System Administrator` reach.
+- **Post-permlevel, pre-validate hook placement:** `assign_worker_profile_for_employee` attaches to `User` `before_validate`, which runs inside `Document.insert()` after `set_new_name()` and `validate_higher_perm_levels()` and before `User.validate()`. Callers without `permlevel=1` write permission on `User` (`Company Admin`) still have any caller-supplied `role_profiles` or `roles` stripped by `validate_higher_perm_levels()`, while the hook appends `Worker` to `doc.role_profiles` only when all five conditions hold:
+  1. `doc.is_new()` is true;
+  2. `doc.role_profiles` and `doc.role_profile_name` are both empty;
+  3. `doc.roles` contains no role outside `{"Employee", "All", "Guest"}`;
+  4. an `Employee` record already links `user_id` to `doc.name` (matching ERPNext's `create_user`, which executes `emp.db_set("user_id", email)` before `user.insert()`);
+  5. `Role Profile` `"Worker"` exists on the site.
+- **Native `bench get-app` image assembly:** `image/Containerfile` copies the `site_blueprint` BuildKit context to a temporary build directory, initializes a throwaway local git commit so `bench get-app --skip-assets` registers the app through bench's public CLI (`uv`/`pip`, `sites/apps.txt`, `sites/apps.json`), removes the temporary directory, and lets the existing `find apps -mindepth 1 -path "*/.git" | xargs rm -fr` step strip `.git` before the runtime stage copy.
+- **Zero tenant artifacts in repository:** Committed manifests strip or normalize site-local ownership and timestamps (`owner`/`modified_by` set to `Administrator` or omitted) and never include company names, hostnames, user emails, or random seed-site hashes.
+
+## Primary flows
+
+### Bench image build
+
+1. `.github/workflows/image.yml` triggers on changes to `image/**`, `.github/workflows/image.yml`, or `apps/site_blueprint/**` (or manual dispatch).
+2. The workflow checks out `frappe/frappe_docker` at `FRAPPE_DOCKER_SHA` as the primary build context and passes `build-contexts: site_blueprint=apps/site_blueprint` alongside `secret-files: apps_json=image/apps.json`.
+3. In `image/Containerfile`'s `builder` stage, `bench init` installs `frappe`, `erpnext`, and `hrms` from `image/apps.json`, then installs `site_blueprint` from the `site_blueprint` build context via `bench get-app --skip-assets`, strips `.git` directories, and sets group permissions.
+4. The `backend` stage copies `/home/frappe/frappe-bench` from `builder` with no extra runtime layers or entrypoint changes.
+
+### Site install and migrate convergence
+
+1. An operator runs `bench --site <site> install-app site_blueprint` (initial setup) or `bench --site <site> migrate` (subsequent upgrades and convergence).
+2. Frappe runs `sync_fixtures` to upsert `Company Admin` and `Worker` `Role Profile` records from `site_blueprint/fixtures/role_profile.json`.
+3. Frappe runs `sync_customizations` to process each `site_blueprint/site_blueprint/custom/<doctype>.json` (`sync_on_migrate: 1`), replacing `Custom DocPerm` rows per governed DocType and upserting each `Property Setter` (including `User-main-allow_rename = 0`).
+4. Frappe clears DocType and permission caches on completion.
+
+### Automatic Worker profile assignment on staff-login creation
+
+1. A `Company Admin` creates an `Employee` with `create_user_permission = 0` and invokes ERPNext's `create_user` method.
+2. ERPNext writes `emp.db_set("user_id", email)` and calls `user.insert()`.
+3. `Document.insert()` runs `set_new_name()` (lowercasing `doc.name` to canonical email) and `validate_higher_perm_levels()` (stripping any unauthorized `permlevel=1` fields supplied by `Company Admin`).
+4. `Document.run_before_save_methods()` invokes `before_validate`, where `assign_worker_profile_for_employee` verifies all five guards and appends `{"role_profile": "Worker"}` to `doc.role_profiles`.
+5. `User.validate()` runs `populate_role_profile_roles()` and `sync_role_profile_name()`, persisting the `User`, `User Role Profile`, and `Worker` `Has Role` rows atomically within the same insert transaction.
+6. `create_user` saves `Employee` with `create_user_permission = 0`; `Employee.update_user()` re-saves the now-existing `User` (`doc.is_new()` is false, so the hook is a no-op) and zero `User Permission` records are created.
+
+### Controlled login rename recovery
+
+1. Under system-administrator authority, the operator temporarily sets `User-main-allow_rename` to `1`, renames the `User`, and sets `User-main-allow_rename` back to `0` (`project/erpnext-ops/procedure/customer-onboarding`).
+2. Any subsequent `bench --site <site> migrate` re-applies `custom/user.json`, re-asserting `User-main-allow_rename = 0` if it was left enabled.
+
+## Failure modes
+
+- **Upstream permission shadowing on stack upgrades:** A future Frappe, ERPNext, or HRMS release adding a role or permission to a blueprint-governed DocType is masked by `Custom DocPerm`. Mitigated by verifying the complete closing acceptance matrix — including the `System Administrator` effective-reach diff across every DocType — on a dedicated sandbox site before promoting upgraded blueprint or image tags.
+- **Case mismatch between `Employee.user_id` and `User.name`:** `Employee.create_user` writes the passed `email` before `User.autoname()` lowercases `doc.name`. MariaDB's default case-insensitive collation matches `user_id = doc.name`; the hook also normalizes/matches against `doc.email` if needed so mixed-case input still links reliably.
+- **Standalone `User` creation attempt by `Company Admin`:** If a `Company Admin` invokes `User` insert directly without an `Employee`, `validate_higher_perm_levels()` strips any `role_profiles`/`roles` payload and `before_validate` assigns no profile because no `Employee` links to `doc.name`.
+- **Missing `site_blueprint` BuildKit context during local Docker build:** Docker fails fast at `COPY --from=site_blueprint` rather than silently publishing an image without `site_blueprint`.
+- **Re-importing a `Role Profile` on a site without `hrms`:** Frappe's `import_doc` sets `ignore_links = True` during fixture import, so optional HRMS roles do not abort installation when `hrms` is not installed.
+
+## See Also
+
+- [project/erpnext-ops/spec/domain/site-provisioning](../../spec/domain/site-provisioning.md)
+- [project/erpnext-ops/spec/feature/site-provisioning/access-profile-provisioning](../../spec/feature/site-provisioning/access-profile-provisioning.md)
+- [project/erpnext-ops/adr/0003-site-blueprint-app](../../adr/0003-site-blueprint-app.md)
+- [project/erpnext-ops/procedure/company-site-setup](../../procedure/company-site-setup.md)
+- [project/erpnext-ops/procedure/create-site](../../procedure/create-site.md)
+- [project/erpnext-ops/procedure/customer-onboarding](../../procedure/customer-onboarding.md)
