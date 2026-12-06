@@ -77,12 +77,7 @@ with money, rate, payroll, and private HR fields hidden by permission level for 
 <!-- change:site-blueprint-app -->
 ### 5. Apply the site blueprint app
 
-Install and migrate the Frappe site blueprint app on the site so it carries the uniform
-`Company Admin` and `Worker` Role Profiles, their DocType and field permission fixtures, and
-the `User.allow_rename = 0` property setter (`project/erpnext-ops/adr/0003-site-blueprint-app`,
-`erpnext/principle/role-based-access`, `erpnext/spec/access-profiles`). Verify both Role
-Profiles exist and `User.allow_rename` is `0`. Re-running migration against an already
-installed site is idempotent.
+Install and migrate the `site_blueprint` Frappe app on the site (`bench --site <site> install-app site_blueprint` and `bench --site <site> migrate`; requires `erpnext` and `hrms` on the site) so it carries the uniform `Company Admin` and `Worker` Role Profiles, their DocType and field permission rules, automatic `Worker` profile assignment on staff-login creation, and the `User.allow_rename = 0` property setter (`project/erpnext-ops/adr/0003-site-blueprint-app`, `project/erpnext-ops/design/architecture/site-blueprint-packaging`, `erpnext/principle/role-based-access`, `erpnext/spec/access-profiles`). Verify both Role Profiles exist and `User.allow_rename` is `0`. Re-running migration against an already installed site is idempotent.
 <!-- /planned-change:site-blueprint-app -->
 
 ### 6. Enable Frappe MCP and OAuth metadata discovery

@@ -22,9 +22,9 @@ Defines the packaging structure, Frappe v16 synchronization mechanics, runtime h
   - `site_blueprint/fixtures/role_profile.json`: Canonical `Company Admin` and `Worker` `Role Profile` records.
   - `site_blueprint/site_blueprint/custom/<doctype>.json`: One customization manifest per blueprint-governed DocType with `"sync_on_migrate": 1`, `"custom_fields": []`, `"property_setters": [...]`, and `"custom_perms": [...]`.
   - `site_blueprint/user_hooks.py`: Scoped automatic `Worker` Role Profile assignment handler.
-- **Bench container build (`image/Containerfile`, `image/apps.json`, `image/image.env`, `.github/workflows/image.yml`):**
+- **Bench container build (`image/Containerfile`, `image/install_local_app.py`, `image/apps.json`, `image/image.env`, `.github/workflows/image.yml`):**
   - Upstream `frappe/frappe_docker` build context pinned by `FRAPPE_DOCKER_SHA`.
-  - Additional Docker BuildKit context `site_blueprint=apps/site_blueprint`.
+  - Additional Docker BuildKit contexts `site_blueprint=apps/site_blueprint` and `image_scripts=image`.
 
 ### Outputs
 
@@ -44,7 +44,7 @@ Defines the packaging structure, Frappe v16 synchronization mechanics, runtime h
   2. `doc.role_profiles` and `doc.role_profile_name` are both empty;
   3. `doc.roles` contains no role outside `{"Employee", "All", "Guest"}`;
   4. an `Employee` record already links `user_id` to `doc.name` (matching ERPNext's `create_user`, which executes `emp.db_set("user_id", email)` before `user.insert()`).
-- **Native `bench get-app` image assembly:** `image/Containerfile` copies the `site_blueprint` BuildKit context to a temporary build directory, initializes a throwaway local git commit so `bench get-app --skip-assets` registers the app through bench's public CLI (`uv`/`pip`, `sites/apps.txt`, `sites/apps.json`), removes the temporary directory, and lets the existing `find apps -mindepth 1 -path "*/.git" | xargs rm -fr` step strip `.git` before the runtime stage copy.
+- **Native `bench get-app` image assembly:** `image/Containerfile` delegates via a single `RUN` line (`sdlc/policy/no-inline-logic`) to `image/install_local_app.py`, which copies the mounted `site_blueprint` BuildKit context to a temporary directory, initializes a throwaway local git commit so `bench get-app --skip-assets` registers the app through bench's public CLI (`uv`/`pip`, `sites/apps.txt`, `sites/apps.json`), removes the temporary directory and `apps/site_blueprint/.git`, and preserves group-writable (`g=u`) permissions before the runtime stage copy.
 - **Zero tenant artifacts in repository:** Committed manifests strip or normalize site-local ownership and timestamps (`owner`/`modified_by` set to `Administrator` or omitted) and never include company names, hostnames, user emails, or random seed-site hashes.
 
 ## Primary flows
@@ -52,8 +52,8 @@ Defines the packaging structure, Frappe v16 synchronization mechanics, runtime h
 ### Bench image build
 
 1. `.github/workflows/image.yml` triggers on changes to `image/**`, `.github/workflows/image.yml`, or `apps/site_blueprint/**` (or manual dispatch).
-2. The workflow checks out `frappe/frappe_docker` at `FRAPPE_DOCKER_SHA` as the primary build context and passes `build-contexts: site_blueprint=apps/site_blueprint` alongside `secret-files: apps_json=image/apps.json`.
-3. In `image/Containerfile`'s `builder` stage, `bench init` installs `frappe`, `erpnext`, and `hrms` from `image/apps.json`, then installs `site_blueprint` from the `site_blueprint` build context via `bench get-app --skip-assets`, strips `.git` directories, and sets group permissions.
+2. The workflow checks out `frappe/frappe_docker` at `FRAPPE_DOCKER_SHA` as the primary build context and passes `build-contexts` for `site_blueprint=apps/site_blueprint` and `image_scripts=image` alongside `secret-files: apps_json=image/apps.json`.
+3. In `image/Containerfile`'s `builder` stage, `bench init` installs `frappe`, `erpnext`, and `hrms` from `image/apps.json`, strips their `.git` directories, and sets group permissions; a subsequent single-line `RUN` step mounts `site_blueprint` and `image/install_local_app.py` to install `site_blueprint` via `bench get-app --skip-assets`, strip `apps/site_blueprint/.git`, and preserve group permissions.
 4. The `backend` stage copies `/home/frappe/frappe-bench` from `builder` with no extra runtime layers or entrypoint changes.
 
 ### Site install and migrate convergence
@@ -82,7 +82,7 @@ Defines the packaging structure, Frappe v16 synchronization mechanics, runtime h
 - **Upstream permission shadowing on stack upgrades:** A future Frappe, ERPNext, or HRMS release adding a role or permission to a blueprint-governed DocType is masked by `Custom DocPerm`. Mitigated by verifying the complete closing acceptance matrix — including the `System Administrator` effective-reach diff across every DocType — on a dedicated sandbox site before promoting upgraded blueprint or image tags.
 - **Case mismatch between `Employee.user_id` and `User.name`:** `Employee.create_user` writes the passed `email` to `Employee.user_id` before `user.insert()`, and `User.autoname()` lowercases both `doc.email` and `doc.name` during `set_new_name()` prior to `before_validate`. The hook queries `Employee.user_id = doc.name` directly, matching mixed-case input case-insensitively under MariaDB's default collation.
 - **Standalone `User` creation attempt by `Company Admin`:** If a `Company Admin` invokes `User` insert directly without an `Employee`, `validate_higher_perm_levels()` strips any `role_profiles`/`roles` payload and `before_validate` assigns no profile because no `Employee` links to `doc.name`.
-- **Missing `site_blueprint` BuildKit context during local Docker build:** Docker fails fast at `COPY --from=site_blueprint` rather than silently publishing an image without `site_blueprint`.
+- **Missing `site_blueprint` BuildKit context during local Docker build:** Docker fails fast at the `--mount=type=bind,from=site_blueprint` bind mount rather than silently publishing an image without `site_blueprint`.
 - **Missing `"Worker"` `Role Profile` on an installed site:** Because `sync_fixtures` runs inside `install_app` before installation completes, `"Worker"` `Role Profile` is a standing invariant on every blueprint-installed site. If it is ever removed manually, `assign_worker_profile_for_employee` still appends `"Worker"` and `User.validate()` (`populate_role_profile_roles()`) fails fast with `frappe.DoesNotExistError` rather than silently creating a roleless login.
 
 ## See Also
