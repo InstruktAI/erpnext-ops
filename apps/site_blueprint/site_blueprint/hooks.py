@@ -18,6 +18,10 @@ fixtures: list[dict[str, object]] = [
     }
 ]
 
+override_doctype_class: dict[str, str] = {
+    "Role Profile": "site_blueprint.role_profile.BlueprintRoleProfile",
+}
+
 doc_events: dict[str, dict[str, str]] = {
     "User": {
         "before_validate": "site_blueprint.user_hooks.assign_worker_profile_for_employee",
