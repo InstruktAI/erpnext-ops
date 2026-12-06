@@ -3,12 +3,5 @@ expanded:
   - project/erpnext-ops/principle/business-backend-boundary
   - project/erpnext-ops/adr/0001-frappe-mcp-server-is-the-erp-agent-surface
 listed:
-  - project/erpnext-ops/adr/0002-plugin-reaches-an-organization-through-its-own-private-catalog
-  - project/erpnext-ops/adr/0003-site-blueprint-app
   - project/erpnext-ops/policy/chart-before-booking
   - project/erpnext-ops/policy/model-floor
-  - project/erpnext-ops/procedure/company-site-setup
-  - project/erpnext-ops/procedure/create-site
-  - project/erpnext-ops/procedure/customer-onboarding
-  - project/erpnext-ops/procedure/delete-site
-  - project/erpnext-ops/procedure/email-account
