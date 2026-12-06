@@ -9,8 +9,8 @@ delivered_by:
 ## What it is
 
 Defines the site-level provisioning and runtime enforcement capability that delivers uniform
-role-based access to every company ERPNext site (`project/erpnext-ops/adr/0003-site-blueprint-app`).
-Domain-level profile purpose and invariants live in `erpnext/spec/access-profiles` and
+role-based access to every company ERPNext site. Domain-level profile purpose, invariants, and
+configuration ownership live in `erpnext/spec/access-profiles` and
 `erpnext/principle/role-based-access`; this spec defines what operators and company users
 experience when the access blueprint is installed, re-applied on migration, and enforced at runtime.
 
@@ -32,27 +32,18 @@ experience when the access blueprint is installed, re-applied on migration, and 
 
 ### Runtime enforcement boundaries
 
-- **Company Admin reach and limits.** A `Company Admin` login operates and configures all
-  business areas, adds staff records, creates worker logins from staff records (with each new
-  login receiving the `Worker` profile automatically and zero per-person access records), and
-  marks departing staff as left. ERPNext refuses system-administrator acts, role/profile/access
-  changes, changes to other people's logins, system-settings and company-statement changes,
-  server-side customization (custom fields, scripts, workflows, print layouts), integrations,
-  and bulk imports.
-- **Worker reach and limits.** A `Worker` login reads shared operational context needed for
-  teamwork on site and writes only its own operational entries (submitting and cancelling own
-  hours, drafting material entries, recording leave requests, adding public calendar entries,
-  and writing notes through dedicated actions). Payroll, bank, private HR, and financial or
-  valuation rate fields remain hidden under a `Worker` login while remaining visible to a
-  `Company Admin` login. ERPNext refuses changes to other workers' entries, material submission,
-  self-approval of leave, login renaming, reading financial or ledger records or another person's
-  private attendance, and creating projects or tasks.
+- **Company Admin and Worker profile enforcement.** A provisioned site enforces the `Company Admin`
+  and `Worker` capability, refusal, field-hiding, and departing-staff boundaries defined by
+  `erpnext/spec/access-profiles` and verified by the closing acceptance check in
+  `project/erpnext-ops/procedure/customer-onboarding`.
+- **Scoped automatic `Worker` assignment.** Creating a login from a staff record assigns the
+  `Worker` profile automatically without creating per-person access records, and never overrides
+  an explicitly assigned `Company Admin` or system-administrator profile.
 - **System Administrator preservation.** Blueprint access rules preserve full expected reach for
   a system administrator login across all site record types (any difference limited to expected
-  built-in bootstrap-administrator, record-owner, or staff-only rules). Automatic `Worker`
-  assignment does not override explicitly assigned `Company Admin` or system-administrator
-  access, and login renaming remains temporarily toggleable under system-administrator authority
-  for controlled email-address changes (`project/erpnext-ops/procedure/customer-onboarding`).
+  built-in bootstrap-administrator, record-owner, or staff-only rules), and login renaming remains
+  temporarily toggleable under system-administrator authority for controlled email-address changes
+  (`project/erpnext-ops/procedure/customer-onboarding`).
 
 ## Use cases
 
@@ -150,14 +141,14 @@ Scenario: System administrator retains full expected reach and controlled profil
 
 ## Known caveats
 
-- Exact role assignments, DocType rules, and field permission levels live in the blueprint
-  configuration itself rather than duplicated in specification prose
-  (`project/erpnext-ops/adr/0003-site-blueprint-app`).
 - Company-specific setup (optional custom fields from company intake, company statements, and
   charts of accounts) remains outside this uniform blueprint and is applied per company during
   onboarding (`project/erpnext-ops/procedure/customer-onboarding`).
-- Blueprint installation, migration, and acceptance verification run exclusively on a dedicated
-  sandbox site, never against a live company site (`erpnext/policy/operating-disciplines`).
+- Pre-delivery and pre-rollout verification of blueprint changes runs exclusively on a dedicated
+  sandbox site, never against a live company site; installing and migrating the released blueprint
+  (`project/erpnext-ops/procedure/company-site-setup`) and accepting a company site's own access
+  before its people start (`project/erpnext-ops/procedure/customer-onboarding`) run on the
+  company site itself (`erpnext/policy/operating-disciplines`).
 
 ## See Also
 
