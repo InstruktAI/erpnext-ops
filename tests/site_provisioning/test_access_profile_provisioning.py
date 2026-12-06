@@ -290,7 +290,37 @@ def test_reapply_blueprint_idempotently_on_migration(
     }
     blueprint_ps_before = admin_client.count_docs("Property Setter", filters={"module": "Site Blueprint"})
 
-    # Toggle allow_rename to 1 so migration proves convergence back to 0.
+    # Perturb blueprint-owned rules before migration to prove convergence (not mere retention):
+    # 1. Flip Employee read=0 on Employee Custom DocPerm and add a stray Custom DocPerm row.
+    emp_perm_rows = admin_client.list_docs(
+        "Custom DocPerm",
+        fields=["name", "read"],
+        filters={"parent": "Employee", "role": "Employee", "permlevel": 0},
+    )
+    assert len(emp_perm_rows) == 1
+    assert _as_int(emp_perm_rows[0]["read"]) == 1
+    emp_perm_name = _as_str(emp_perm_rows[0]["name"])
+    admin_client.update_doc("Custom DocPerm", emp_perm_name, {"read": 0})
+    stray_perm = admin_client.create_doc(
+        "Custom DocPerm",
+        {
+            "parent": "Employee",
+            "parentfield": "permissions",
+            "parenttype": "DocType",
+            "role": "Guest",
+            "permlevel": 0,
+            "select": 1,
+        },
+    )
+    cleanup.track_doc("Custom DocPerm", _as_str(stray_perm["name"]))
+
+    # 2. Perturb a blueprint-owned field permlevel Property Setter on Employee.
+    admin_client.update_doc("Property Setter", "Employee-bank_ac_no-permlevel", {"value": "0"})
+    cleanup.track_restore(
+        lambda: admin_client.update_doc("Property Setter", "Employee-bank_ac_no-permlevel", {"value": "3"})
+    )
+
+    # 3. Toggle allow_rename to 1 so migration proves convergence back to 0.
     admin_client.update_doc("Property Setter", "User-main-allow_rename", {"value": "1"})
     cleanup.track_restore(lambda: admin_client.update_doc("Property Setter", "User-main-allow_rename", {"value": "0"}))
 
@@ -300,14 +330,23 @@ def test_reapply_blueprint_idempotently_on_migration(
     cdp_counts_after = {dt: admin_client.count_docs("Custom DocPerm", filters={"parent": dt}) for dt in governed_sample}
     assert cdp_counts_after == cdp_counts_before
     assert admin_client.count_docs("Property Setter", filters={"module": "Site Blueprint"}) == blueprint_ps_before
+    assert admin_client.count_docs("Custom DocPerm", filters={"parent": "Employee", "role": "Guest"}) == 0
 
-    assert _as_str(admin_client.get_doc("Property Setter", "User-main-allow_rename").get("value")) == "0"
+    emp_perm_after = admin_client.list_docs(
+        "Custom DocPerm",
+        fields=["read"],
+        filters={"parent": "Employee", "role": "Employee", "permlevel": 0},
+    )
+    assert len(emp_perm_after) == 1
+    assert _as_int(emp_perm_after[0]["read"]) == 1
+    assert _as_int(admin_client.get_doc("Property Setter", "Employee-bank_ac_no-permlevel").get("value")) == 3
+    assert _as_int(admin_client.get_doc("Property Setter", "User-main-allow_rename").get("value")) == 0
     assert (
         _as_str(admin_client.get_doc("Customer", customer_name).get("customer_name")) == f"Idempotency Customer {token}"
     )
     assert _extract_role_profiles(admin_client.get_doc("User", existing_email)) == {"Company Admin"}
     assert admin_client.get_doc_response("Custom Field", cf_name).status_code == 200
-    assert _as_str(admin_client.get_doc("Property Setter", unrelated_ps_name).get("value")) == "1"
+    assert _as_int(admin_client.get_doc("Property Setter", unrelated_ps_name).get("value")) == 1
 
 
 @pytest.mark.integration
