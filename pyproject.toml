@@ -6,7 +6,14 @@ requires-python = ">=3.12"
 dependencies = []
 
 [dependency-groups]
-dev = ["ruff==0.17.5", "mypy==2.4.1", "PyGithub==2.8.1"]
+dev = [
+  "ruff==0.17.5",
+  "mypy==2.4.1",
+  "PyGithub==2.8.1",
+  "pytest==9.2.0",
+  "requests==2.34.2",
+  "types-requests==2.33.0.20261030",
+]
 
 [tool.uv]
 package = false
@@ -18,3 +25,15 @@ target-version = "py312"
 [tool.mypy]
 strict = true
 python_version = "3.12"
+
+[[tool.mypy.overrides]]
+module = ["frappe", "frappe.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--strict-markers"
+markers = [
+  "spec(spec_id, use_case): binds a test to a feature spec use case",
+  "integration: runs end-to-end verification against a dedicated sandbox site",
+]

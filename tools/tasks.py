@@ -1,8 +1,8 @@
-"""The repository's tasks: install, format, lint, build, test and release.
+"""The repository's tasks: install, format, lint, build, test, e2e and release.
 
 The Makefile and the workflows call these by name and hold no logic of their own.
 
-Usage: python -m tools.tasks <install|format|lint|build|test|release> [version]
+Usage: python -m tools.tasks <install|format|lint|build|test|e2e|release> [version]
 """
 
 import os
@@ -22,6 +22,7 @@ from tools.build_skill import ROOT, BuildError, build
 PLUGIN = "erpnext"
 CLAUDE = ROOT / "node_modules" / ".bin" / "claude"
 VERSION = re.compile(r"^v\d+\.\d+\.\d+$")
+LINT_PATHS = ("tools", "apps/site_blueprint", "image/install_local_app.py")
 
 
 class Task(StrEnum):
@@ -30,6 +31,7 @@ class Task(StrEnum):
     LINT = "lint"
     BUILD = "build"
     TEST = "test"
+    E2E = "e2e"
     RELEASE = "release"
 
 
@@ -66,13 +68,13 @@ def install() -> None:
 
 
 def format_code() -> None:
-    run("uv", "run", "--frozen", "ruff", "format", "tools")
+    run("uv", "run", "--frozen", "ruff", "format", *LINT_PATHS)
 
 
 def lint() -> None:
-    run("uv", "run", "--frozen", "ruff", "check", "tools")
-    run("uv", "run", "--frozen", "ruff", "format", "--check", "tools")
-    run("uv", "run", "--frozen", "mypy", "tools")
+    run("uv", "run", "--frozen", "ruff", "check", *LINT_PATHS)
+    run("uv", "run", "--frozen", "ruff", "format", "--check", *LINT_PATHS)
+    run("uv", "run", "--frozen", "mypy", *LINT_PATHS)
 
 
 def validate(*paths: str) -> None:
@@ -88,6 +90,11 @@ def test() -> None:
     """Build the plugin from the documents and validate the plugin and the marketplace file."""
     build_plugin()
     validate(f"dist/{PLUGIN}", ".")
+
+
+def e2e() -> None:
+    """Run integration acceptance tests against a dedicated sandbox ERPNext site."""
+    run("uv", "run", "--frozen", "pytest", "-m", "integration")
 
 
 def is_released(repository: Repository, version: str) -> bool:
@@ -133,6 +140,7 @@ TASKS: dict[Task, Callable[[], None]] = {
     Task.LINT: lint,
     Task.BUILD: build_plugin,
     Task.TEST: test,
+    Task.E2E: e2e,
 }
 
 
