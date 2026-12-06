@@ -27,13 +27,14 @@ per-person `User Permission` records:
 
 - **Worker:** Follow `erpnext/procedure/add-a-person` — create the staff record with
   `Create User Permission` off and create the login from that staff record. Do not
-  pre-create a standalone `User` first. Where the site does not yet assign the `Worker`
-  profile on staff-login creation, the system administrator confirms the login holds the
-  site's configured `Worker` access.
+  pre-create a standalone `User` first. Where the site does not yet assign `Worker`
+  access automatically on staff-login creation, the system administrator assigns the
+  site's `Worker` Role Profile (or equivalent site-configured `Worker` role set) to that
+  login before proceeding to Step 2.
 - **Company Admin:** Under system administrator authority, create the ERPNext `User` (when
-  not already present) and assign the site's `Company Admin` profile (configuring the site's
-  business roles without `System Manager` if the named profile is not yet installed on the
-  site).
+  not already present) and assign the site's `Company Admin` Role Profile (or the site's
+  equivalent business role set without `System Manager` if the named profile is not yet
+  installed on the site).
 <!-- change:site-blueprint-app -->
 Choose the creation path by which predefined site role profile the person receives
 (`erpnext/principle/role-based-access`, `erpnext/spec/access-profiles`), never creating
@@ -55,8 +56,16 @@ the outgoing queue and the recipient; a successful User write does not prove mai
 
 ### 3. Verify access
 
-Confirm the user holds the intended role profile, can access the intended data, and has no
-per-person `User Permission` records.
+<!-- planned-change:site-blueprint-app -->
+Confirm the user holds the intended `Company Admin` or `Worker` access — the site's named
+Role Profile where configured on the site, or the site's equivalent role set without
+`System Manager` — can access the intended data, and has no per-person `User Permission`
+records. If access does not match, do not treat onboarding as complete; correct the role
+assignment or disable the user first.
+<!-- change:site-blueprint-app -->
+Confirm the user holds the intended `Company Admin` or `Worker` Role Profile, can access
+the intended data, and has no per-person `User Permission` records.
+<!-- /planned-change:site-blueprint-app -->
 
 ## Outputs
 

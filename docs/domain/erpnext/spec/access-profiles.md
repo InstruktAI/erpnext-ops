@@ -1,22 +1,22 @@
 ---
-description: The two predefined ERPNext role profiles on every company site — Company Admin and Worker — what each profile is for, how a person receives it, and the site access invariants.
+description: The two role-level access profiles on every company site — Company Admin and Worker — what each profile is for, how a person receives it, and the site access invariants.
 ---
 
 # Access Profiles — Spec
 
 ## What it is
 
-Defines the two predefined ERPNext role profiles — **Company Admin** and **Worker** — that realize `erpnext/principle/role-based-access` alongside `erpnext/principle/business-and-system`. This spec states what each profile is for, how a person receives it, and the site-level invariants; exact role lists, DocType rules, and field permission levels live in the site's configuration rather than in documentation.
+Defines the two role-level access profiles — **Company Admin** and **Worker** — that realize `erpnext/principle/role-based-access` alongside `erpnext/principle/business-and-system`. This spec states what each profile is for, how a person receives it, and the site-level invariants; exact role lists, DocType rules, and field permission levels live in the site's configuration rather than in documentation.
 
 ## Canonical fields
 
-### Predefined profiles
+### Role profiles
 
 <!-- planned-change:site-blueprint-app -->
 | Profile | Who it is for | What it covers | How a person receives it |
 | --- | --- | --- | --- |
-| `Company Admin` | People who run and configure the company's business in ERPNext | Full business operations and business configuration, including adding staff records, creating worker logins from them, and marking departing staff as left — everything except acts that change access itself (role profiles, user permissions, login renames, system settings) or run server code (custom fields, scripts, workflows, print layouts, integrations, bulk import) | Assigned by the system administrator on a site configured with this profile |
-| `Worker` | People who do the company's work on site and report their own hours, materials taken, and absences | Reading what working together on site needs (colleagues with contact, emergency, health, and team details, jobs, customers and addresses, materials and stock levels, hours, material entries, leave requests, and public calendar entries — without money, rates, or private HR/payroll fields) and writing only their own entries (hours, draft material entries, leave requests, calendar entries, and notes) | Received from a login created via a staff record once the site's `Worker` configuration is in place (`erpnext/procedure/add-a-person`) |
+| `Company Admin` | People who run and configure the company's business in ERPNext | Full business operations and business configuration, including adding staff records, creating worker logins from them, and marking departing staff as left — everything except acts that change access itself (role profiles, user permissions, login renames, system settings) or run server code (custom fields, scripts, workflows, print layouts, integrations, bulk import) | Assigned by the system administrator through the site's `Company Admin` Role Profile (or equivalent site-configured business roles without `System Manager` where the named profile is not yet installed) |
+| `Worker` | People who do the company's work on site and report their own hours, materials taken, and absences | Reading what working together on site needs (colleagues with contact, emergency, health, and team details, jobs, customers and addresses, materials and stock levels, hours, material entries, leave requests, and public calendar entries — without money, rates, or private HR/payroll fields) and writing only their own entries (hours, draft material entries, leave requests, calendar entries, and notes) | Received through a login created from a staff record where the site assigns `Worker` access on staff-login creation (`erpnext/procedure/add-a-person`), or assigned by the system administrator where staff-login creation does not yet assign it |
 <!-- change:site-blueprint-app -->
 | Profile | Who it is for | What it covers | How a person receives it |
 | --- | --- | --- | --- |
@@ -26,7 +26,11 @@ Defines the two predefined ERPNext role profiles — **Company Admin** and **Wor
 
 ### Access mechanism invariants
 
-- **Predefined profiles only.** Company users receive access solely through the site's `Company Admin` or `Worker` profile; `System Manager` stays exclusively with the system administrator and dedicated administrative identities (`erpnext/principle/business-and-system`).
+<!-- planned-change:site-blueprint-app -->
+- **Two role levels only.** Company users receive only the site's `Company Admin` or `Worker` access — via the site's named `Company Admin` and `Worker` Role Profiles where configured on the site, or the equivalent site-configured role sets until uniform site blueprint packaging is installed; `System Manager` stays exclusively with the system administrator and dedicated administrative identities (`erpnext/principle/business-and-system`).
+<!-- change:site-blueprint-app -->
+- **Predefined profiles only.** Company users receive access solely through the site's `Company Admin` or `Worker` Role Profile; `System Manager` stays exclusively with the system administrator and dedicated administrative identities (`erpnext/principle/business-and-system`).
+<!-- /planned-change:site-blueprint-app -->
 - **No per-person access records.** Company sites carry no per-person `User Permission` records (`erpnext/procedure/add-a-person`).
 - **Profile changes go to the system administrator.** Changing what a profile permits, or granting or removing `Company Admin`, is performed only by the system administrator (`erpnext/policy/operating-disciplines`).
 - **Login renaming stays disabled.** Renaming a `User` login is disabled on company sites so canonical email addresses stay aligned across systems; changes run only under system administrator authority (`erpnext/policy/operating-disciplines`).
@@ -35,7 +39,7 @@ Defines the two predefined ERPNext role profiles — **Company Admin** and **Wor
 ## Known caveats
 
 <!-- planned-change:site-blueprint-app -->
-- ERPNext as shipped does not bundle the `Company Admin` and `Worker` Role Profiles or assign a `Worker` Role Profile automatically when creating a login from a staff record; the system administrator configures the site's access rules and disables login renaming during site setup until uniform site blueprint packaging is installed on the site.
+- ERPNext as shipped does not bundle the `Company Admin` and `Worker` Role Profiles or assign a `Worker` Role Profile automatically when creating a login from a staff record; the system administrator configures the site's access rules and disables login renaming during site setup, and completes `Worker` access assignment where staff-login creation does not yet assign it, until uniform site blueprint packaging is installed on the site.
 <!-- change:site-blueprint-app -->
 <!-- /planned-change:site-blueprint-app -->
 - A field hidden by permission level under a `Worker` login reads back as zero for numeric amounts and empty for other fields; under a `Worker` login, a zero amount means not shown, while the underlying amounts remain preserved on submitted or drafted documents.

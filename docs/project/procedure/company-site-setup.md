@@ -64,14 +64,16 @@ changes nothing.
 <!-- planned-change:site-blueprint-app -->
 ### 5. Configure the site's access rules and login-rename lock
 
-Under system administrator authority, configure the site's `Company Admin` and `Worker`
-access rules (without per-person `User Permission` records) so the site satisfies
-`erpnext/spec/access-profiles` and passes the closing acceptance test of
-`project/erpnext-ops/procedure/customer-onboarding` Step 9: full business-area roles without
-`System Manager` (plus `User` read/create for `HR Manager` so staff-login creation works)
-for `Company Admin`; site-work reads and own-entry writes with money, rate, payroll, and
-private HR fields hidden by permission level for `Worker`; and a `User` Property Setter
-(`allow_rename = 0`) disabling login renaming (`project/erpnext-ops/adr/0003-site-blueprint-app`).
+Under system administrator authority, create or verify the site's `Company Admin` and
+`Worker` Role Profiles (or configure the equivalent role sets where named Role Profiles are
+not yet used), their DocType and field permission rules (without per-person `User
+Permission` records), and a `User` Property Setter (`allow_rename = 0`) disabling login
+renaming so the site satisfies `erpnext/spec/access-profiles` and passes the closing
+acceptance test of `project/erpnext-ops/procedure/customer-onboarding` Step 9: full
+business-area roles without `System Manager` (plus `User` read/create for `HR Manager` so
+staff-login creation works) for `Company Admin`, and site-work reads and own-entry writes
+with money, rate, payroll, and private HR fields hidden by permission level for `Worker`
+(`project/erpnext-ops/adr/0003-site-blueprint-app`).
 <!-- change:site-blueprint-app -->
 ### 5. Apply the site blueprint app
 
@@ -107,7 +109,7 @@ Every person operates ERPNext under their own ERPNext `User` matching the canoni
 address their messaging workspace shows — never first names or display names, and never a
 shared operator credential as a workaround for human callers. People receive their ERPNext
 logins in customer onboarding (`project/erpnext-ops/procedure/customer-onboarding`), through
-`erpnext/procedure/person-onboarding`, which grants each person the predefined role profile
+`erpnext/procedure/person-onboarding`, which grants each person the role-level access
 their company role carries; per-person sign-in proof completes once those logins exist. This
 setup is complete when its outputs are read back; the site's own Getting Started checklist
 also lists those logins, which this setup leaves to customer onboarding.

@@ -51,7 +51,7 @@ gave.
 | Name, key (general intake) | The site's name and the company on it (step 3) |
 | Company Admin recipient(s) | Logins assigned the `Company Admin` profile in ERPNext (step 5) |
 | Country | The country, currency and formats the site is set up with (step 3) |
-| Has workers | Staff administration is declared for the site; workers receive the `Worker` profile when added (`erpnext/spec/access-profiles`) |
+| Has workers | Staff administration is declared for the site; workers receive the site's `Worker` access (`erpnext/spec/access-profiles`) |
 | Works on location | Projects carry a place field; where the documents convention applies, the place is part of a folder's name (`erpnext/policy/documents-convention`); each new person is asked what their colleagues should be able to tell a medic (`erpnext/procedure/add-a-person`) |
 | Document storage, document mapping | Customers and projects carry a link field to their documents folder; the outcome of the document mapping is recorded (`erpnext/policy/documents-convention`) |
 | Legal invoicing in another system | ERPNext's standard chart of accounts; invoices and payments stay closed in the company's statement until how the two systems work together is settled |
@@ -168,10 +168,21 @@ set it where the Claude organization's settings offer the choice
 
 ### 9. Prove the access
 
+<!-- planned-change:site-blueprint-app -->
 Accept the site's access on the site itself (`erpnext/policy/operating-disciplines`,
-`erpnext/spec/access-profiles`). Create one test login with the `Company Admin` profile.
-Where the company has workers, have that login add two staff records and create their logins
-(confirming `Create User Permission` stays off and zero `User Permission` records exist).
+`erpnext/spec/access-profiles`). Create one test login with the site's `Company Admin`
+access. Where the company has workers, have that login add two staff records and create
+their logins (confirming `Create User Permission` stays off and zero `User Permission`
+records exist); where the site does not yet assign `Worker` access automatically on
+staff-login creation, have the system administrator assign the site's `Worker` access to
+those test logins before running the `Worker` rows.
+<!-- change:site-blueprint-app -->
+Accept the site's access on the site itself (`erpnext/policy/operating-disciplines`,
+`erpnext/spec/access-profiles`). Create one test login with the `Company Admin` Role
+Profile. Where the company has workers, have that login add two staff records and create
+their logins (confirming `Create User Permission` stays off, zero `User Permission`
+records exist, and each login receives the `Worker` Role Profile automatically).
+<!-- /planned-change:site-blueprint-app -->
 Under each login make the attempts below and compare the outcome with the table. Remove the
 test logins and everything they created. An outcome that differs is corrected and the test
 repeated before any person of the company starts. The system administrator's row is read
