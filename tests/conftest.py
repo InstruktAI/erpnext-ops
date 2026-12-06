@@ -75,6 +75,17 @@ def _as_json_list(value: object, context: str) -> list[JsonObject]:
     return [_as_json_object(item, f"{context}[]") for item in value]
 
 
+def _response_exc_type(response: requests.Response) -> str:
+    try:
+        payload = response.json()
+    except ValueError:
+        return ""
+    if isinstance(payload, dict):
+        exc_type = payload.get("exc_type")
+        return exc_type if isinstance(exc_type, str) else ""
+    return ""
+
+
 class FrappeSandboxClient:
     """Typed HTTP and bench client for a single authenticated user on the sandbox site."""
 
@@ -96,7 +107,7 @@ class FrappeSandboxClient:
         data: dict[str, str] | None = None,
     ) -> requests.Response:
         url = f"{self.config.base_url}{path}"
-        return self._session.request(
+        response = self._session.request(
             method=method,
             url=url,
             params=params,
@@ -104,6 +115,21 @@ class FrappeSandboxClient:
             data=data,
             timeout=60,
         )
+        # Frappe rolls back the entire HTTP transaction on MariaDB QueryDeadlockError
+        # (for example, concurrent bench worker writes to tabContact/tabVersion), so
+        # immediate bounded retry at this boundary is safe for rolled-back requests.
+        for _ in range(9):
+            if response.status_code < 500 or _response_exc_type(response) != "QueryDeadlockError":
+                break
+            response = self._session.request(
+                method=method,
+                url=url,
+                params=params,
+                json=json_body,
+                data=data,
+                timeout=60,
+            )
+        return response
 
     def _expect_ok(self, response: requests.Response, method: str, path: str) -> JsonObject:
         if response.status_code >= 400:
