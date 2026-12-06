@@ -62,12 +62,16 @@ fails until an income account exists. Re-running the step against a configured c
 changes nothing.
 
 <!-- planned-change:site-blueprint-app -->
-### 5. Configure the site's access profiles and login-rename lock
+### 5. Configure the site's access rules and login-rename lock
 
-Ensure the site carries the `Company Admin` and `Worker` Role Profiles matching
-`erpnext/spec/access-profiles` (with no per-person `User Permission` records) and switch off
-login renaming via a `User` Property Setter (`allow_rename = 0`). Verify both Role Profiles
-exist and `User.allow_rename` is `0` (`project/erpnext-ops/adr/0003-site-blueprint-app`).
+Under system administrator authority, configure the site's `Company Admin` and `Worker`
+access rules (without per-person `User Permission` records) so the site satisfies
+`erpnext/spec/access-profiles` and passes the closing acceptance test of
+`project/erpnext-ops/procedure/customer-onboarding` Step 9: full business-area roles without
+`System Manager` (plus `User` read/create for `HR Manager` so staff-login creation works)
+for `Company Admin`; site-work reads and own-entry writes with money, rate, payroll, and
+private HR fields hidden by permission level for `Worker`; and a `User` Property Setter
+(`allow_rename = 0`) disabling login renaming (`project/erpnext-ops/adr/0003-site-blueprint-app`).
 <!-- change:site-blueprint-app -->
 ### 5. Apply the site blueprint app
 

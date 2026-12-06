@@ -20,6 +20,21 @@ they need.
 
 ### 1. Create the login through the path that matches the person's profile
 
+<!-- planned-change:site-blueprint-app -->
+Choose the creation path by which site role profile the person receives
+(`erpnext/principle/role-based-access`, `erpnext/spec/access-profiles`), never creating
+per-person `User Permission` records:
+
+- **Worker:** Follow `erpnext/procedure/add-a-person` — create the staff record with
+  `Create User Permission` off and create the login from that staff record. Do not
+  pre-create a standalone `User` first. Where the site does not yet assign the `Worker`
+  profile on staff-login creation, the system administrator confirms the login holds the
+  site's configured `Worker` access.
+- **Company Admin:** Under system administrator authority, create the ERPNext `User` (when
+  not already present) and assign the site's `Company Admin` profile (configuring the site's
+  business roles without `System Manager` if the named profile is not yet installed on the
+  site).
+<!-- change:site-blueprint-app -->
 Choose the creation path by which predefined site role profile the person receives
 (`erpnext/principle/role-based-access`, `erpnext/spec/access-profiles`), never creating
 per-person `User Permission` records:
@@ -30,6 +45,7 @@ per-person `User Permission` records:
 - **Company Admin:** Under system administrator authority, create the ERPNext `User` (when
   not already present) and assign the `Company Admin` Role Profile — full business
   operations and configuration without `System Manager` or access/code administration.
+<!-- /planned-change:site-blueprint-app -->
 
 ### 2. Send the login email
 

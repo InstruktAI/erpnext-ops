@@ -73,9 +73,10 @@ job on a day) is answered from the submitted records and names any drafts separa
 ## Recovery
 
 - ERPNext refuses the record for lack of permission: report the refusal plainly as the
-  answer and stop; if the person asks to change access or get set up with a staff record,
-  record that wish as a to-do for the system administrator or point them to a company admin
-  (`erpnext/policy/operating-disciplines`, `erpnext/spec/access-profiles`).
+  answer and stop. If the person explicitly asks for an access or profile change, record
+  that wish as a to-do for the system administrator
+  (`erpnext/policy/operating-disciplines`); if they need a staff record set up, point them
+  to a company admin (`erpnext/spec/access-profiles`).
 - ERPNext refuses an overlap: read the existing stretch, tell the person what is already
   recorded, and record only what is missing.
 

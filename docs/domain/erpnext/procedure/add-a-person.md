@@ -48,19 +48,28 @@ read it back (`erpnext/principle/role-based-access`, `erpnext/spec/access-profil
 
 ### 4. Create the login from the staff record
 
+<!-- planned-change:site-blueprint-app -->
+Create the person's login from the staff record with ERPNext's own method for it — without
+setting `Create User Permission` — and read back that the staff record names the login, that
+no `User Permission` record was created for it, and that the login holds the site's
+configured `Worker` access (`erpnext/spec/access-profiles`). If the site does not yet assign
+`Worker` access on staff-login creation, report that gap clearly so the system administrator
+can complete site access setup.
+<!-- change:site-blueprint-app -->
 Create the person's login from the staff record with ERPNext's own method for it — without
 setting `Create User Permission` — so the login receives the `Worker` profile automatically
 (`erpnext/spec/access-profiles`), and read back that the staff record names the login and
 that no `User Permission` record was created for it.
+<!-- /planned-change:site-blueprint-app -->
 
 ### 5. Confirm
 
 Tell the company admin that the person is added and what the person can do once signed in:
 log their hours, the material they take and when they are away. Say that ERPNext mails the
 person a link to set a password when it creates a login, that this login cannot see whether
-that mail went out, and that the person confirms receiving it. If the person needs
-`Company Admin` instead of `Worker`, record a to-do for the system administrator
-(`erpnext/policy/operating-disciplines`).
+that mail went out, and that the person confirms receiving it. If the company admin asks to
+grant `Company Admin` instead of `Worker`, record that wish as a to-do for the system
+administrator (`erpnext/policy/operating-disciplines`).
 
 ## Outputs
 
@@ -70,9 +79,10 @@ that mail went out, and that the person confirms receiving it. If the person nee
 
 ## Recovery
 
-- **ERPNext refuses to create the login.** The login asking does not hold `Company Admin`, or
-  a login with that address exists. Report the refusal or continue from the existing login,
-  and record an access-change wish as a to-do for the system administrator
+- **ERPNext refuses to create the login.** When a login with that address already exists,
+  continue from the existing login. When ERPNext refuses for lack of permission, report the
+  refusal plainly as the answer and stop; record a to-do for the system administrator only
+  if the person explicitly asks for an access change
   (`erpnext/policy/operating-disciplines`).
 - **The mail did not arrive.** Where the site lets people sign in with a password, tell the
   person to request a new link for their address on the site's sign-in page. Otherwise

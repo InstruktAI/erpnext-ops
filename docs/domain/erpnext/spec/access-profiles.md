@@ -12,10 +12,17 @@ Defines the two predefined ERPNext role profiles — **Company Admin** and **Wor
 
 ### Predefined profiles
 
+<!-- planned-change:site-blueprint-app -->
+| Profile | Who it is for | What it covers | How a person receives it |
+| --- | --- | --- | --- |
+| `Company Admin` | People who run and configure the company's business in ERPNext | Full business operations and business configuration, including adding staff records, creating worker logins from them, and marking departing staff as left — everything except acts that change access itself (role profiles, user permissions, login renames, system settings) or run server code (custom fields, scripts, workflows, print layouts, integrations, bulk import) | Assigned by the system administrator on a site configured with this profile |
+| `Worker` | People who do the company's work on site and report their own hours, materials taken, and absences | Reading what working together on site needs (colleagues with contact, emergency, health, and team details, jobs, customers and addresses, materials and stock levels, hours, material entries, leave requests, and public calendar entries — without money, rates, or private HR/payroll fields) and writing only their own entries (hours, draft material entries, leave requests, calendar entries, and notes) | Received from a login created via a staff record once the site's `Worker` configuration is in place (`erpnext/procedure/add-a-person`) |
+<!-- change:site-blueprint-app -->
 | Profile | Who it is for | What it covers | How a person receives it |
 | --- | --- | --- | --- |
 | `Company Admin` | People who run and configure the company's business in ERPNext | Full business operations and business configuration, including adding staff records, creating worker logins from them, and marking departing staff as left — everything except acts that change access itself (role profiles, user permissions, login renames, system settings) or run server code (custom fields, scripts, workflows, print layouts, integrations, bulk import) | Assigned by the system administrator |
-| `Worker` | People who do the company's work on site and report their own hours, materials taken, and absences | Reading what working together on site needs (colleagues with contact, emergency, health, and team details, jobs, customers and addresses, materials and stock levels, hours, material entries, leave requests, and public calendar entries — without money, rates, or private HR/payroll fields) and writing only their own entries (hours, draft material entries, leave requests, calendar entries, and notes) | Received when a login is created from a staff record (`erpnext/procedure/add-a-person`) |
+| `Worker` | People who do the company's work on site and report their own hours, materials taken, and absences | Reading what working together on site needs (colleagues with contact, emergency, health, and team details, jobs, customers and addresses, materials and stock levels, hours, material entries, leave requests, and public calendar entries — without money, rates, or private HR/payroll fields) and writing only their own entries (hours, draft material entries, leave requests, calendar entries, and notes) | Received automatically when a login is created from a staff record (`erpnext/procedure/add-a-person`) |
+<!-- /planned-change:site-blueprint-app -->
 
 ### Access mechanism invariants
 
@@ -27,6 +34,10 @@ Defines the two predefined ERPNext role profiles — **Company Admin** and **Wor
 
 ## Known caveats
 
+<!-- planned-change:site-blueprint-app -->
+- ERPNext as shipped does not bundle the `Company Admin` and `Worker` Role Profiles or assign a `Worker` Role Profile automatically when creating a login from a staff record; the system administrator configures the site's access rules and disables login renaming during site setup until uniform site blueprint packaging is installed on the site.
+<!-- change:site-blueprint-app -->
+<!-- /planned-change:site-blueprint-app -->
 - A field hidden by permission level under a `Worker` login reads back as zero for numeric amounts and empty for other fields; under a `Worker` login, a zero amount means not shown, while the underlying amounts remain preserved on submitted or drafted documents.
 - A record created for a worker by someone else is read-only to that worker: they can read it and cannot edit or cancel it.
 - ERPNext refuses overlapping hours records for the same person and refuses material entries for items with no known valuation rate.
