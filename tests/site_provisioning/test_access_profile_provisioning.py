@@ -5,6 +5,7 @@ import uuid
 from collections import defaultdict
 
 import pytest
+import requests
 
 from tests.conftest import CleanupTracker, FrappeSandboxClient, JsonObject
 
@@ -59,6 +60,14 @@ def _as_dict_list(value: object) -> list[JsonObject]:
     if not isinstance(value, list):
         return []
     return [{str(k): v for k, v in item.items()} for item in value if isinstance(item, dict)]
+
+
+def _response_exc_type(response: requests.Response) -> str:
+    try:
+        payload = response.json()
+    except ValueError:
+        return ""
+    return _as_str(payload.get("exc_type")) if isinstance(payload, dict) else ""
 
 
 def _extract_role_profiles(user_doc: JsonObject) -> set[str]:
@@ -1252,10 +1261,15 @@ def test_system_administrator_reach_and_controlled_profile_assignment(
     cleanup.track_restore(lambda: admin_client.update_doc("Property Setter", "User-main-allow_rename", {"value": "0"}))
     admin_client.update_doc("Property Setter", "User-main-allow_rename", {"value": "1"})
     try:
-        rename_ok = admin_client.call_method(
-            "frappe.client.rename_doc",
-            json_body={"doctype": "User", "old_name": old_email, "new_name": new_email},
-        )
+        rename_ok: requests.Response | None = None
+        for _ in range(10):
+            rename_ok = admin_client.call_method(
+                "frappe.client.rename_doc",
+                json_body={"doctype": "User", "old_name": old_email, "new_name": new_email},
+            )
+            if rename_ok.status_code == 200 or _response_exc_type(rename_ok) != "QueryDeadlockError":
+                break
+        assert rename_ok is not None
         assert rename_ok.status_code == 200, f"admin rename failed: {rename_ok.text[:300]}"
     finally:
         admin_client.update_doc("Property Setter", "User-main-allow_rename", {"value": "0"})
