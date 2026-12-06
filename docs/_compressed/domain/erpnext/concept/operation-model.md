@@ -13,15 +13,15 @@ model: gemini-4-neon
 - MUST have coordinator maintain native work records, reconcile input and dispatch coherent focused outcomes.
 - MUST have workers select knowledge and actions within assigned scope.
 - MUST use catalogue descriptions and triggers for dispatch or self-selection.
-- MUST have dispatcher load procedure body only when selection or scope is unclear.
-- MUST have executor load procedure body and required reads.
+- MAY skip loading the procedure body when dispatching if selection and scope are clear.
+- MUST have executor load the chosen procedure body and its required reads.
 - MUST keep long-running sessions alive while responsibility continues -- turn, assignment and mandate completion differ.
 - MUST resume after wake, restart or compaction from current work record and relevant changes.
 - MUST use human input, delivered events, due expectations and worker outcomes to direct judgment, routing owned work to owner by configured route.
 - MUST self-select only self-service procedures.
 - NEVER duplicate job-owned or event-owned work.
 - MUST scale concurrent dispatch by independent actionable work, capacity, shared records and dependencies.
-- MUST reuse available workers.
+- MAY assign another bounded outcome to an available worker.
 - awaiting response/child = still assigned; inactivity prompts responsibility check.
 - MUST settle or explicitly transfer work, children and waiting obligations before closure under session contract.
 - TeleClaude = sessions, dispatch, subscriptions, history, reminders, scheduled jobs, identity and configured messaging/event delivery under published contracts.
@@ -38,7 +38,8 @@ model: gemini-4-neon
 - MUST read live fields, mandatory flags, links, child tables and custom fields before each write.
 - MUST draft posting document -> read back -> preview -> submit (`erpnext/policy/operating-disciplines`) -- native draft state carries sequence without tool enforcement.
 - MUST use site administrator for administrative setup, person's permission-scoped ERPNext login for their work, site operator for unattended work.
-- MUST use native Tasks, relationships and views for delegated outcomes and overview, native activity/follow-ups for business trail.
+- MUST use native Tasks, their relationships and available views for delegated outcomes and work overview.
+- MUST use native activity and follow-up records for the business trail.
 - NEVER make a second board authoritative.
 - MUST preserve integration ownership in code and use published contracts: ERP code maps records, operations and event meaning; TeleClaude owns shared identity, authorization, configuration, activation and delivery.
 - MUST let briefs orient responsibility, procedures supply knowledge and agent sequence individual native operations and ERP procedures -- site executes.
