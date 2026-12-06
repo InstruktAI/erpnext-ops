@@ -18,6 +18,7 @@ Defines the packaging structure, Frappe v16 synchronization mechanics, runtime h
   - `pyproject.toml`: Standard Frappe v16 package metadata using `flit_core` with zero third-party runtime dependencies.
   - `site_blueprint/__init__.py`: Declares `__version__` as required by Frappe's `change_log.get_versions()` and `flit_core` dynamic versioning.
   - `site_blueprint/modules.txt`: Declares the single `Site Blueprint` module.
+  - `site_blueprint/patches.txt`: Standard Frappe v16 patch manifest (`[pre_model_sync]` and `[post_model_sync]` sections, empty) required by `bench`'s `is_frappe_app()` registration check.
   - `site_blueprint/hooks.py`: Declares `required_apps = ["erpnext", "hrms"]`, `fixtures` targeting the `Company Admin` and `Worker` `Role Profile` records, and `doc_events = {"User": {"before_validate": "site_blueprint.user_hooks.assign_worker_profile_for_employee"}}`.
   - `site_blueprint/fixtures/role_profile.json`: Canonical `Company Admin` and `Worker` `Role Profile` records.
   - `site_blueprint/site_blueprint/custom/<doctype>.json`: One customization manifest per blueprint-governed DocType with `"sync_on_migrate": 1`, `"custom_fields": []`, `"property_setters": [...]`, and `"custom_perms": [...]`.
