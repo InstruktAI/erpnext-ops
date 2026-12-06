@@ -9,6 +9,7 @@ from urllib.parse import quote
 
 import pytest
 import requests
+from tenacity import RetryCallState, Retrying, retry_if_result, stop_after_attempt, wait_none
 
 JsonObject = dict[str, object]
 
@@ -86,6 +87,20 @@ def _response_exc_type(response: requests.Response) -> str:
     return ""
 
 
+def _is_deadlock_response(response: requests.Response) -> bool:
+    return response.status_code >= 500 and _response_exc_type(response) == "QueryDeadlockError"
+
+
+def _return_last_response(retry_state: RetryCallState) -> requests.Response:
+    outcome = retry_state.outcome
+    if outcome is None:
+        raise RuntimeError("tenacity retry completed without an outcome")
+    result = outcome.result()
+    if not isinstance(result, requests.Response):
+        raise TypeError(f"expected requests.Response from retry outcome, got {type(result).__name__}")
+    return result
+
+
 class FrappeSandboxClient:
     """Typed HTTP and bench client for a single authenticated user on the sandbox site."""
 
@@ -107,7 +122,17 @@ class FrappeSandboxClient:
         data: dict[str, str] | None = None,
     ) -> requests.Response:
         url = f"{self.config.base_url}{path}"
-        response = self._session.request(
+        # Frappe rolls back the entire HTTP transaction on MariaDB QueryDeadlockError
+        # (for example, concurrent bench worker writes to tabContact/tabVersion), so
+        # immediate bounded retry at this boundary is safe for rolled-back requests.
+        retrying = Retrying(
+            stop=stop_after_attempt(10),
+            wait=wait_none(),
+            retry=retry_if_result(_is_deadlock_response),
+            retry_error_callback=_return_last_response,
+        )
+        return retrying(
+            self._session.request,
             method=method,
             url=url,
             params=params,
@@ -115,21 +140,6 @@ class FrappeSandboxClient:
             data=data,
             timeout=60,
         )
-        # Frappe rolls back the entire HTTP transaction on MariaDB QueryDeadlockError
-        # (for example, concurrent bench worker writes to tabContact/tabVersion), so
-        # immediate bounded retry at this boundary is safe for rolled-back requests.
-        for _ in range(9):
-            if response.status_code < 500 or _response_exc_type(response) != "QueryDeadlockError":
-                break
-            response = self._session.request(
-                method=method,
-                url=url,
-                params=params,
-                json=json_body,
-                data=data,
-                timeout=60,
-            )
-        return response
 
     def _expect_ok(self, response: requests.Response, method: str, path: str) -> JsonObject:
         if response.status_code >= 400:
