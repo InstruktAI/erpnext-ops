@@ -10,4 +10,5 @@ model: gemini-4-neon
 - NEVER imply received stock, posted accounting, accepted orders or completed work from intent or uncertainty alone.
 - MUST link unresolved commitments to a `ToDo`, `Event`, task or equivalent follow-up on the relevant object.
 - MUST consult activity trails before answering recall questions.
-- MUST create clearly needed traces directly; uncertain business relevance -> carry open loop | ask focused resolving question.
+- MUST create clearly needed traces directly.
+- MUST carry uncertain business relevance as open loop | ask focused resolving question.
