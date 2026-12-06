@@ -1,6 +1,6 @@
 ---
-description: Add a person to the company — a staff record, a login created from it, and what their colleagues need to know about them — when the company's owner or organizer asks for it.
-activation_trigger: Use when an owner or organizer says a person joins the company, asks how to add an employee or a worker, or asks why a colleague cannot log in or log their work.
+description: Add a person to the company — a staff record, a Worker login created from it without per-person access records, and what their colleagues need to know about them — when a company admin asks for it.
+activation_trigger: Use when a company admin says a person joins the company, asks how to add an employee or a worker, or asks why a colleague cannot log in or log their work.
 ---
 
 # Add a Person — Procedure
@@ -11,13 +11,14 @@ activation_trigger: Use when an owner or organizer says a person joins the compa
 
 ## Goal
 
-A person who joins the company has a staff record and their own login, holds worker
-access, and their colleagues are shown what working together takes.
+A person who joins the company has a staff record and their own login with the `Worker`
+profile (`erpnext/spec/access-profiles`), no per-person `User Permission` records, and the
+details their colleagues need to work with them.
 
 ## Preconditions
 
-- The agent is connected to the company's site under a login with owner access
-  (`erpnext/spec/owner-access`).
+- The agent is connected to the company's site under a `Company Admin` login
+  (`erpnext/spec/access-profiles`).
 - The company has workers, by what it states about itself.
 
 ## Steps
@@ -37,47 +38,55 @@ that person is related. Where the company works on location, also ask whether th
 anything about their health that their colleagues should be able to tell a medic, such as an
 allergy, a condition or their blood type, and take only what the person wants their
 colleagues to know. Offer to record a few lines about themselves for their colleagues
-(`erpnext/spec/worker-access`).
+(`erpnext/spec/access-profiles`).
 
 ### 3. Add the staff record
 
-Create the staff record for the company with what steps 1 and 2 gave, and read it back.
+Create the staff record for the company with what steps 1 and 2 gave, ensuring
+`Create User Permission` (`create_user_permission`) is **never set** (left off / `0`), and
+read it back (`erpnext/principle/role-based-access`, `erpnext/spec/access-profiles`).
 
 ### 4. Create the login from the staff record
 
-Create the person's login from the staff record with ERPNext's own method for it
-(`erpnext/spec/owner-access`), and read back that the staff record names the login.
+Create the person's login from the staff record with ERPNext's own method for it — without
+setting `Create User Permission` — so the login receives the `Worker` profile automatically
+(`erpnext/spec/access-profiles`), and read back that the staff record names the login and
+that no `User Permission` record was created for it.
 
 ### 5. Confirm
 
-Tell the owner or organizer that the person is added and what the person can do once signed
-in: log their hours, the material they take and when they are away. Say that ERPNext mails
-the person a link to set a password when it creates a login, that this login cannot see
-whether that mail went out, and that the person confirms receiving it.
+Tell the company admin that the person is added and what the person can do once signed in:
+log their hours, the material they take and when they are away. Say that ERPNext mails the
+person a link to set a password when it creates a login, that this login cannot see whether
+that mail went out, and that the person confirms receiving it. If the person needs
+`Company Admin` instead of `Worker`, record a to-do for the system administrator
+(`erpnext/policy/operating-disciplines`).
 
 ## Outputs
 
-- A staff record for the person, linked to their own login.
-- The owner or organizer knows the person still has to confirm the mail with the link.
+- A staff record for the person, linked to their own `Worker` login, with no per-person
+  `User Permission` records.
+- The company admin knows the person still has to confirm the mail with the link.
 
 ## Recovery
 
-- **ERPNext refuses to create the login.** The login asking does not hold owner access, or
-  a login with that address exists. Read which, and continue from the existing login or
-  record the wish for the system administrator (`erpnext/policy/operating-disciplines`).
+- **ERPNext refuses to create the login.** The login asking does not hold `Company Admin`, or
+  a login with that address exists. Report the refusal or continue from the existing login,
+  and record an access-change wish as a to-do for the system administrator
+  (`erpnext/policy/operating-disciplines`).
 - **The mail did not arrive.** Where the site lets people sign in with a password, tell the
   person to request a new link for their address on the site's sign-in page. Otherwise
   record the wish for a new link for the system administrator
   (`erpnext/policy/operating-disciplines`).
 - **The address given for the person was wrong.** A login's address changes on every side
-  at once, under administrator authority (`erpnext/policy/operating-disciplines`).
+  at once, under system administrator authority (`erpnext/policy/operating-disciplines`).
 - **The person leaves the company.** Mark their staff record as left; ERPNext switches
-  their login off (`erpnext/spec/owner-access`).
+  their login off (`erpnext/spec/access-profiles`).
 
 ## See Also
 
-- [erpnext/spec/owner-access](../spec/owner-access.md)
-- [erpnext/spec/worker-access](../spec/worker-access.md)
+- [erpnext/principle/role-based-access](../principle/role-based-access.md)
+- [erpnext/spec/access-profiles](../spec/access-profiles.md)
 - [erpnext/procedure/resume-from-native-state](resume-from-native-state.md)
 - [erpnext/policy/operating-disciplines](../policy/operating-disciplines.md)
 - https://github.com/frappe/frappe/blob/v16.56.0/frappe/core/doctype/user/user.py

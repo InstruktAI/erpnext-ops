@@ -87,6 +87,5 @@ contribution led to without mistaking temporal proximity for causation.
 - [erpnext/procedure/resume-from-native-state](../procedure/resume-from-native-state.md)
 - [erpnext/procedure/prove-native-effect](../procedure/prove-native-effect.md)
 - [erpnext/spec/agent-surface](../spec/agent-surface.md)
-- general/concept/lineage-vs-authorship
 - https://docs.frappe.io/erpnext/tasks
 - https://docs.frappe.io/erpnext/project-views

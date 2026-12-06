@@ -15,7 +15,7 @@ description: The default way a company's documents are laid out in its document 
   company. Its result is written into what the company states about itself: its own
   mapping, or that it follows this convention.
 - **No record means nobody has looked.** An agent that finds neither establishes the
-  mapping with the company's owner before it creates the first folder.
+  mapping with a company admin before it creates the first folder.
 
 ### The convention
 
@@ -67,7 +67,7 @@ Reviewers of a company's onboarding look for the recorded outcome.
 ## Exceptions
 
 A single customer's or project's folder is shared with a party outside the company, such
-as that customer, when the company's owner asks for it.
+as that customer, when a company admin asks for it.
 
 ## See Also
 

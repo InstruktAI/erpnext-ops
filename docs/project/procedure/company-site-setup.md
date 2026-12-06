@@ -1,5 +1,5 @@
 ---
-description: Set a company up on its newly created ERPNext site — the setup wizard and Company record, outgoing mail, system settings, posting defaults, Frappe MCP and OAuth discovery, instrukt MCP server registration, and the dedicated agent-admin identity.
+description: Set a company up on its newly created ERPNext site — the setup wizard and Company record, outgoing mail, system settings, posting defaults, the site blueprint app, Frappe MCP and OAuth discovery, instrukt MCP server registration, and the dedicated agent-admin identity.
 ---
 
 # Company Site Setup — Procedure
@@ -19,7 +19,7 @@ exposing the bootstrap `Administrator` identity.
   `<company>.erpnext.instrukt.ai`), and its bootstrap `Administrator` credentials are
   reachable through the approved secret channel (`project/erpnext-ops/procedure/create-site`).
 - The company key (`<company>`) and required company details are known, and the company's
-  home exists in `instrukt` (`general/procedure/company-onboarding/overview`). Deployment
+  home exists in `instrukt` (`general/procedure/company/onboarding/overview`). Deployment
   state and bootstrap `Administrator` credentials live in itsUP; the company's MCP server
   declaration and any machine-local secrets live in the company's `instrukt` home, never in
   the company's repository (`erpnext/spec/company-layout`).
@@ -61,20 +61,29 @@ The setup wizard seeds a chart of accounts without binding revenue to it, so eve
 fails until an income account exists. Re-running the step against a configured company
 changes nothing.
 
-### 5. Enable Frappe MCP and OAuth metadata discovery
+### 5. Apply the site blueprint app
+
+Install and migrate the Frappe site blueprint app on the site so it carries the uniform
+`Company Admin` and `Worker` Role Profiles, their DocType and field permission fixtures, and
+the `User.allow_rename = 0` property setter (`project/erpnext-ops/adr/0003-site-blueprint-app`,
+`erpnext/principle/role-based-access`, `erpnext/spec/access-profiles`). Verify both Role
+Profiles exist and `User.allow_rename` is `0`. Re-running migration against an already
+installed site is idempotent.
+
+### 6. Enable Frappe MCP and OAuth metadata discovery
 
 Enable Frappe's built-in Streamable HTTP MCP server (`System Settings > AI Agents > Enable
 MCP`) and OAuth metadata discovery in `OAuth Settings` (`Show Auth Server Metadata` and
 `Show Protected Resource Metadata`) so the site serves `/api/v2/mcp` and exposes RFC 9728 /
-RFC 8414 metadata (`general/procedure/company-onboarding/services/erpnext`). Verify live
+RFC 8414 metadata (`general/procedure/company/onboarding/services/erpnext`). Verify live
 discovery against `https://<company>.erpnext.instrukt.ai/api/v2/mcp` (or
 `https://<site-fqdn>/api/v2/mcp`) with `instrukt mcp discover`.
 
-### 6. Register the site's MCP server in `instrukt`
+### 7. Register the site's MCP server in `instrukt`
 
 Register the tenant site in the company's `instrukt` `mcp` declarations through
-`general/procedure/company-onboarding/services/erpnext` and
-`general/procedure/company-onboarding/service-connection`: use the site's `/api/v2/mcp`
+`general/procedure/company/onboarding/services/erpnext` and
+`general/procedure/company/onboarding/service-connection`: use the site's `/api/v2/mcp`
 endpoint (`https://<company>.erpnext.instrukt.ai/api/v2/mcp` or
 `https://<site-fqdn>/api/v2/mcp`), per-site OAuth issuer scope (`https://<site-fqdn>`), and
 `speaker_login: sign-in`, then validate the company home (`instrukt config validate
@@ -85,12 +94,12 @@ Every person operates ERPNext under their own ERPNext `User` matching the canoni
 address their messaging workspace shows — never first names or display names, and never a
 shared operator credential as a workaround for human callers. People receive their ERPNext
 logins in customer onboarding (`project/erpnext-ops/procedure/customer-onboarding`), through
-`erpnext/procedure/person-onboarding`, which grants each person the roles their company role
-carries; per-person sign-in proof completes once those logins exist. This setup is complete
-when its outputs are read back; the site's own Getting Started checklist also lists those
-logins, which this setup leaves to customer onboarding.
+`erpnext/procedure/person-onboarding`, which grants each person the predefined role profile
+their company role carries; per-person sign-in proof completes once those logins exist. This
+setup is complete when its outputs are read back; the site's own Getting Started checklist
+also lists those logins, which this setup leaves to customer onboarding.
 
-### 7. Create the dedicated `agent-admin` user
+### 8. Create the dedicated `agent-admin` user
 
 Use the infrastructure-held bootstrap `Administrator` identity once to create a distinct
 system user for explicit agent administration, identified by its own canonical email
@@ -98,7 +107,7 @@ address. Grant `System Manager` and the business-manager roles required by the c
 declared capabilities. Do not use this identity for routine human business work; human
 callers always authenticate through their own ERPNext logins (`speaker_login: sign-in`).
 
-### 8. Mint and store the `agent-admin` API credentials
+### 9. Mint and store the `agent-admin` API credentials
 
 Generate the dedicated `agent-admin` user's API key and one-time API secret. Store them only
 in the company home's machine-local `instrukt` secrets (`instrukt secrets set --company
@@ -107,7 +116,7 @@ in the company home's machine-local `instrukt` secrets (`instrukt secrets set --
 `agent-admin` secret entry. This uses Frappe's native per-user token and role model; the
 setup introduces no parallel authentication or credential-brokering mechanism.
 
-### 9. Verify the `agent-admin` identity and MCP declaration
+### 10. Verify the `agent-admin` identity and MCP declaration
 
 Authenticate once with the `agent-admin` credentials and read the live authenticated user,
 its roles, and the company it reaches. Require the authenticated identity to be the
@@ -146,7 +155,7 @@ work begins. Confirm `instrukt config validate --company <company>` is clean and
   is incomplete even when user creation succeeded; repair the sender and resend the native
   password-reset message.
 - If `/api/v2/mcp` returns 404 or `instrukt mcp discover` finds no OAuth metadata, follow
-  the recovery steps in `general/procedure/company-onboarding/services/erpnext` (confirm
+  the recovery steps in `general/procedure/company/onboarding/services/erpnext` (confirm
   Frappe v16+, `Enable MCP`, and `OAuth Settings` metadata flags) before retrying.
 - If an existing API secret cannot decrypt, inspect the site's encryption key before treating
   the credential as wrong.
@@ -170,13 +179,15 @@ logs, or shell history.
 
 ## See Also
 
+- [project/erpnext-ops/adr/0003-site-blueprint-app](../adr/0003-site-blueprint-app.md)
 - [project/erpnext-ops/procedure/customer-onboarding](customer-onboarding.md)
 - [project/erpnext-ops/procedure/create-site](create-site.md)
 - [project/erpnext-ops/procedure/email-account](email-account.md)
-- general/procedure/company-onboarding/overview
-- general/procedure/company-onboarding/service-connection
-- general/procedure/company-onboarding/services/erpnext
+- general/procedure/company/onboarding/overview
+- general/procedure/company/onboarding/service-connection
+- general/procedure/company/onboarding/services/erpnext
 - [erpnext/concept/multi-tenancy](../../domain/erpnext/concept/multi-tenancy.md)
+- [erpnext/spec/access-profiles](../../domain/erpnext/spec/access-profiles.md)
 - [erpnext/spec/company-layout](../../domain/erpnext/spec/company-layout.md)
 - [erpnext/procedure/person-onboarding](../../domain/erpnext/procedure/person-onboarding.md)
 - https://docs.frappe.io/framework/guides-integration/mcp

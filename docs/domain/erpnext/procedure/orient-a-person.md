@@ -18,10 +18,10 @@ without being handed a list of everything the system holds.
 
 ### 1. Establish who is asking
 
-Read the signed-in user and their roles. What they may read and write decides what is
-offered: a person with worker access hears about their hours, their jobs and the material
-they take; a person who runs the business hears about the business, and that changes to
-the system itself go to its administrator (`erpnext/spec/owner-access`).
+Read the signed-in user and their role profile. What they may read and write decides what
+is offered: a person with the `Worker` profile hears about their hours, their jobs and the
+material they take; a company admin hears about the business, and that changes to the
+system or access profiles go to the system administrator (`erpnext/spec/access-profiles`).
 
 ### 2. Establish what the company uses and what is ready
 

@@ -157,8 +157,6 @@ records, and the site's own refusals instead of a fixed model of the application
 - [erpnext/concept/operating-state](operating-state.md)
 - [erpnext/concept/business-relationships](business-relationships.md)
 - [erpnext/procedure/operating-cycle](../procedure/operating-cycle.md)
-- general/procedure/ai-to-ai-operations
-- general/principle/session-lifecycle
 - [erpnext/concept/multi-tenancy](multi-tenancy.md)
 - [erpnext/concept/business-activity-trail](business-activity-trail.md)
 - [erpnext/concept/composable-business-procedures](composable-business-procedures.md)

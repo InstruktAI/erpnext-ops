@@ -24,16 +24,16 @@ Create an ERPNext user for the person on the company's site.
 
 ### 2. Scope permissions
 
-Assign only the roles and permission rules the person needs. When the site hosts multiple
-companies of the business group, scope the user to the intended company's data.
+Assign one of the two predefined site role profiles (`erpnext/principle/role-based-access`,
+`erpnext/spec/access-profiles`) rather than hand-picking roles or creating per-person
+`User Permission` records:
 
-Where the company's own access mandate gives the people who report their work on site
-this reach, such a person receives worker access. The company's owner or organizer adds the
-person (`erpnext/procedure/add-a-person`); the login created that way holds worker access
-without anything further being assigned (`erpnext/spec/worker-access`).
-
-The company's owner and its organizer receive owner access: the business roles without the
-administrator role (`erpnext/spec/owner-access`).
+- **Worker:** Added by a company admin through `erpnext/procedure/add-a-person` (never
+  setting `Create User Permission`); the login created from the staff record holds the
+  `Worker` profile without anything further being assigned.
+- **Company Admin:** Assigned the `Company Admin` role profile by the system administrator
+  — full business operations and configuration without `System Manager` or access/code
+  administration.
 
 ### 3. Send the login email
 
@@ -43,7 +43,8 @@ does not prove mail delivery.
 
 ### 4. Verify access
 
-Confirm the user can access the intended data and holds no roles beyond those assigned.
+Confirm the user holds the intended role profile, can access the intended data, and has no
+per-person `User Permission` records.
 
 ## Outputs
 
@@ -68,5 +69,5 @@ not send passwords or secrets through chat.
 ## See Also
 
 - [erpnext/concept/multi-tenancy](../concept/multi-tenancy.md)
-- [erpnext/spec/worker-access](../spec/worker-access.md)
-- [erpnext/spec/owner-access](../spec/owner-access.md)
+- [erpnext/principle/role-based-access](../principle/role-based-access.md)
+- [erpnext/spec/access-profiles](../spec/access-profiles.md)

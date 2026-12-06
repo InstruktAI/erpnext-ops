@@ -66,7 +66,6 @@ draft, preview, and apply loop.
 
 - [erpnext/concept/operation-model](operation-model.md)
 - [erpnext/procedure/operating-cycle](../procedure/operating-cycle.md)
-- general/procedure/ai-to-ai-operations
 - [erpnext/principle/business-input-traceability](../principle/business-input-traceability.md)
 - [erpnext/concept/business-activity-trail](business-activity-trail.md)
 - [erpnext/policy/operating-disciplines](../policy/operating-disciplines.md)

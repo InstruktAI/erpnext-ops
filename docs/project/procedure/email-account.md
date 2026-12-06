@@ -7,7 +7,7 @@ description: Give one ERPNext site its own outgoing sender, overriding the bench
 ## Required reads
 
 - [erpnext/principle/business-and-system](../../domain/erpnext/principle/business-and-system.md)
-- [erpnext/spec/owner-access](../../domain/erpnext/spec/owner-access.md)
+- [erpnext/spec/access-profiles](../../domain/erpnext/spec/access-profiles.md)
 
 ## Goal
 
@@ -35,7 +35,7 @@ Both paths also require:
   invoices depend on it.
 - The operator runs under the site's `System Manager` authority — the system administrator
   or the dedicated `agent-admin` identity (`erpnext/principle/business-and-system`,
-  `erpnext/spec/owner-access`). Neither a company's owner login nor its routine operator
+  `erpnext/spec/access-profiles`). Neither a company admin login nor a routine operator
   identity holds this authority and neither performs this procedure.
 - The company's owner has decided the sender identity, which is a business decision about
   how the company appears to its customers.

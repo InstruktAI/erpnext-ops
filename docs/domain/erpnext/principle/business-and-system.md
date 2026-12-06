@@ -60,6 +60,6 @@ left to an agent's judgment in a conversation.
 
 ## See Also
 
-- [erpnext/spec/owner-access](../spec/owner-access.md)
-- [erpnext/spec/worker-access](../spec/worker-access.md)
+- [erpnext/principle/role-based-access](role-based-access.md)
+- [erpnext/spec/access-profiles](../spec/access-profiles.md)
 - [erpnext/policy/operating-disciplines](../policy/operating-disciplines.md)

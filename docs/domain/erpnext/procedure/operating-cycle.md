@@ -97,10 +97,9 @@ Record a material priority change with its reason in the work trail.
 
 ### 5. Execute or delegate a focused outcome
 
-For delegation, activate `general/procedure/ai-to-ai-operations`. Select a suitable
-procedure from the self-service ERP catalogue's description and activation condition; read its
-body when needed to resolve scope. Send the native work reference, the canonical
-procedure ID and `instrukt docs get <id> --closure` instruction, expected outcome,
+When delegating a focused outcome to a worker session, select a suitable procedure from the
+self-service ERP catalogue's description and activation condition; read its body when needed
+to resolve scope. Send the native work reference, the canonical procedure ID, expected outcome,
 business references, and constraints. Record the returned session reference with
 the assignment. Do not reproduce the procedure body or invent a command wrapper.
 For work already assigned to a configured job or event owner, route the relevant
@@ -165,5 +164,3 @@ closure only after accounting for their obligations and descendants.
 - [erpnext/procedure/relationship-follow-up](relationship-follow-up.md)
 - [erpnext/procedure/resume-from-native-state](resume-from-native-state.md)
 - [erpnext/procedure/prove-native-effect](prove-native-effect.md)
-- general/procedure/ai-to-ai-operations
-- general/principle/session-lifecycle

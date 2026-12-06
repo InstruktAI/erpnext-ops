@@ -64,9 +64,10 @@ and the ledger preview show the expected effect.
 
 - The person corrects their own draft; a submitted movement is corrected by a person who
   administers stock.
-- ERPNext refuses for lack of permission: hand it to the company's administrator
-  (`erpnext/spec/worker-access`).
+- ERPNext refuses for lack of permission: report the refusal and record a to-do for the
+  system administrator (`erpnext/policy/operating-disciplines`,
+  `erpnext/spec/access-profiles`).
 
 ## See Also
 
-- [erpnext/spec/worker-access](../spec/worker-access.md)
+- [erpnext/spec/access-profiles](../spec/access-profiles.md)

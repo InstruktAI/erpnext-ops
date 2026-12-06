@@ -5,6 +5,7 @@ expanded:
   - erpnext/principle/business-input-traceability
   - erpnext/principle/determinate-autonomy
   - erpnext/principle/business-and-system
+  - erpnext/principle/role-based-access
   - erpnext/concept/operation-model
   - erpnext/concept/multi-tenancy
   - erpnext/policy/operating-disciplines
@@ -38,7 +39,6 @@ listed:
   - erpnext/procedure/relationship-follow-up
   - erpnext/procedure/resume-from-native-state
   - erpnext/procedure/supplier-invoice-and-payment
+  - erpnext/spec/access-profiles
   - erpnext/spec/agent-surface
   - erpnext/spec/company-layout
-  - erpnext/spec/owner-access
-  - erpnext/spec/worker-access

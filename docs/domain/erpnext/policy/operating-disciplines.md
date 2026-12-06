@@ -91,22 +91,29 @@ description: Disciplines for agents acting on ERPNext site data through the site
   credentials are reserved for documented administrative setup.
 - **The business is the company's, the system is its administrator's.** A person's agent
   carries out what that person asks about their own business, its configuration included,
-  within what their login allows. The system itself, such as the company's statement and
-  the shape of its forms, changes under administrator authority
-  (`erpnext/principle/business-and-system`). Asked for such a change under another login,
-  or refused one by ERPNext, the agent records the wish as a to-do assigned to the system
-  administrator and tells the person it is with them.
+  within what their login allows. The system itself — including role profiles, access
+  changes, the company's statement, and the shape of its forms — changes under system
+  administrator authority (`erpnext/principle/business-and-system`,
+  `erpnext/principle/role-based-access`). Asked for a system change or an access change
+  under another login, or refused one by ERPNext, the agent records the wish as a to-do
+  assigned to the system administrator and tells the person it is with them.
+- **A permission refusal is the answer.** When ERPNext refuses a read or write under the
+  signed-in person's login, report that refusal plainly as the answer and stop — never retry
+  under another identity, never probe around the restriction, and never claim a record does
+  not exist when permission was denied (`erpnext/principle/role-based-access`).
+- **Write system-entry records only through their dedicated actions.** Notes, comments, and
+  communications are written exclusively through ERPNext's dedicated actions for those
+  entries, never by mutating system-entry records directly.
 - **A login's address changes on every side at once.** The address is how a person is
   recognized by ERPNext and by whatever else the company's people reach it from, such as a
-  messaging app. Whether a person's address changes is the company's owner's or
-  organizer's to say; anyone else who asks is told to ask them. ERPNext lets only a system
-  administrator rename another person's login, so the rename is done under administrator
-  authority: asked by an owner or organizer, their agent does not
-  attempt it, records the change as a to-do assigned to the system administrator and
-  tells them it is with them. The agent that carries the change out keeps the sides in
-  line itself: it reads every place that knows the person by the old address, changes
-  each one its access reaches, tells the person exactly what only they can change, and
-  reads back that every side holds the same address.
+  messaging app. Whether a person's address changes is the company admin's to say; anyone
+  else who asks is told to ask them. ERPNext lets only a system administrator rename another
+  person's login, so the rename is done under system administrator authority: asked by a
+  company admin, their agent does not attempt it, records the change as a to-do assigned to
+  the system administrator and tells them it is with them. The agent that carries the change
+  out keeps the sides in line itself: it reads every place that knows the person by the old
+  address, changes each one its access reaches, tells the person exactly what only they can
+  change, and reads back that every side holds the same address.
 - **Preserve business input traces.** Human input that creates, influences, or may later
   justify ERP state is recorded as activity linked to the relevant business object when one
   is known.
@@ -199,7 +206,6 @@ None.
 - [erpnext/concept/operating-state](../concept/operating-state.md)
 - [erpnext/concept/business-relationships](../concept/business-relationships.md)
 - [erpnext/procedure/operating-cycle](../procedure/operating-cycle.md)
-- general/procedure/ai-to-ai-operations
 - [erpnext/concept/operation-model](../concept/operation-model.md)
 - [erpnext/concept/multi-tenancy](../concept/multi-tenancy.md)
 - [erpnext/principle/determinate-autonomy](../principle/determinate-autonomy.md)
@@ -207,5 +213,6 @@ None.
 - [erpnext/concept/business-activity-trail](../concept/business-activity-trail.md)
 - [erpnext/spec/agent-surface](../spec/agent-surface.md)
 - [erpnext/principle/business-and-system](../principle/business-and-system.md)
-- [erpnext/spec/owner-access](../spec/owner-access.md)
+- [erpnext/principle/role-based-access](../principle/role-based-access.md)
+- [erpnext/spec/access-profiles](../spec/access-profiles.md)
 - [erpnext/policy/documents-convention](documents-convention.md)

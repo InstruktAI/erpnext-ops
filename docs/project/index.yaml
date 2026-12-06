@@ -4,6 +4,7 @@ expanded:
   - project/erpnext-ops/adr/0001-frappe-mcp-server-is-the-erp-agent-surface
 listed:
   - project/erpnext-ops/adr/0002-plugin-reaches-an-organization-through-its-own-private-catalog
+  - project/erpnext-ops/adr/0003-site-blueprint-app
   - project/erpnext-ops/policy/chart-before-booking
   - project/erpnext-ops/policy/model-floor
   - project/erpnext-ops/procedure/company-site-setup

@@ -46,7 +46,7 @@ name. Say which time was used.
 ### 4. Establish that it is not recorded yet
 
 Search the person's hours for that day and job (`erpnext/procedure/resume-from-native-state`).
-Where the site refuses an overlapping stretch (`erpnext/spec/worker-access`), the hours are
+Where the site refuses an overlapping stretch (`erpnext/spec/access-profiles`), the hours are
 already there or the times need the person's correction.
 
 ### 5. Record and submit
@@ -72,13 +72,13 @@ job on a day) is answered from the submitted records and names any drafts separa
 
 ## Recovery
 
-- ERPNext refuses the record for lack of permission: the person's login has no worker
-  access or no staff record; hand it to the company's administrator
-  (`erpnext/spec/worker-access`).
+- ERPNext refuses the record for lack of permission: report the refusal and record a to-do
+  for the system administrator (`erpnext/policy/operating-disciplines`,
+  `erpnext/spec/access-profiles`).
 - ERPNext refuses an overlap: read the existing stretch, tell the person what is already
   recorded, and record only what is missing.
 
 ## See Also
 
-- [erpnext/spec/worker-access](../spec/worker-access.md)
+- [erpnext/spec/access-profiles](../spec/access-profiles.md)
 - [erpnext/procedure/project-work-to-invoice](project-work-to-invoice.md)

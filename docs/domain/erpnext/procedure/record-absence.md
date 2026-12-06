@@ -43,7 +43,7 @@ Search the person's leave requests and calendar entries for an overlapping perio
 Record the leave request and leave it open: a person who approves leave decides it. Record
 a calendar entry as public, covering the whole period.
 
-Record the reason as the person gives it; colleagues read it (`erpnext/spec/worker-access`).
+Record the reason as the person gives it; colleagues read it (`erpnext/spec/access-profiles`).
 
 ### 5. Confirm
 
@@ -69,4 +69,4 @@ overlap the period asked about. Say which absences still wait for approval.
 
 ## See Also
 
-- [erpnext/spec/worker-access](../spec/worker-access.md)
+- [erpnext/spec/access-profiles](../spec/access-profiles.md)

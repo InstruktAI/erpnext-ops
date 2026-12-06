@@ -9,24 +9,21 @@ description: Site, company identity, and instrukt MCP connection layout for oper
 Defines the identity, tenancy, and MCP connection contract agents use when operating
 ERPNext. The Frappe site is the tenant and authentication boundary; ERPNext `Company`
 documents exist inside a site as legal and accounting scopes. A company's ERPNext site is
-registered in `instrukt` as an MCP server at its Streamable HTTP `/api/v2/mcp` endpoint
-(`general/procedure/company-onboarding/services/erpnext`), and every person operates under
-their own ERPNext login matching their canonical email address (`speaker_login: sign-in`).
+registered as an MCP server at its Streamable HTTP `/api/v2/mcp` endpoint, and every person
+operates under their own ERPNext login matching their canonical email address
+(`speaker_login: sign-in`).
 
 ## Canonical fields
 
 - **site FQDN** — the site's fully qualified domain name; resolves the tenant, its database,
   and its per-site OAuth authorization server (`<company>.erpnext.instrukt.ai` for
-  instrukt-hosted sites, or `<site-fqdn>` for self-hosted and custom-domain sites).
+  hosted sites, or `<site-fqdn>` for self-hosted and custom-domain sites).
 - **MCP endpoint** — `https://<company>.erpnext.instrukt.ai/api/v2/mcp` (or
-  `https://<site-fqdn>/api/v2/mcp`), registered in the company's `instrukt` `mcp`
-  declarations with `speaker_login: sign-in` through
-  `general/procedure/company-onboarding/services/erpnext` and
-  `general/procedure/company-onboarding/service-connection`.
-- **company key** — stable lowercase kebab-case identity for a company in `instrukt`
-  (`general/procedure/company-onboarding/overview`); scopes the company home and its `mcp`
-  configuration, and is distinct from its GitHub repository name (`company-<key>`) and from
-  ERPNext `Company` names inside the site.
+  `https://<site-fqdn>/api/v2/mcp`), registered in the company's MCP declarations with
+  `speaker_login: sign-in`.
+- **company key** — stable lowercase kebab-case identity for a company; scopes the company
+  home and its `mcp` configuration, and is distinct from its repository name
+  (`company-<key>`) and from ERPNext `Company` names inside the site.
 - **Company record** — ERPNext `Company` document inside the site; a legal and accounting
   scope, not a tenancy boundary.
 - **Person login (canonical email)** — each person's enabled ERPNext `User` on the site,
@@ -49,9 +46,8 @@ their own ERPNext login matching their canonical email address (`speaker_login: 
 
 - `site FQDN`: lower-case DNS name routed to the site.
 - `MCP endpoint`: `https://<company>.erpnext.instrukt.ai/api/v2/mcp` (or
-  `https://<site-fqdn>/api/v2/mcp`), declared in the company's `instrukt` `mcp`
-  configuration with `speaker_login: sign-in`
-  (`general/procedure/company-onboarding/services/erpnext`).
+  `https://<site-fqdn>/api/v2/mcp`), declared in the company's MCP configuration with
+  `speaker_login: sign-in`.
 - `company key`: lower-case kebab-case (`a-z`, `0-9`, `-`), unique among company homes in
   `instrukt`.
 - `Person login`: canonical email address matching the person's messaging workspace account.
@@ -71,15 +67,11 @@ their own ERPNext login matching their canonical email address (`speaker_login: 
 - Bootstrap `Administrator` credentials never belong in `instrukt` company configuration or
   company secrets; they remain secrets of the deployment that hosts the site.
 - Each Frappe site acts as its own OAuth authorization server (`https://<site-fqdn>`), so
-  OAuth discovery and any pre-registered OAuth client are scoped to that single site
-  (`general/procedure/company-onboarding/services/erpnext`).
+  OAuth discovery and any pre-registered OAuth client are scoped to that single site.
 - Companies sharing one site belong to the same business group and share that site's MCP
   endpoint and OAuth issuer.
 
 ## See Also
 
-- general/procedure/company-onboarding/overview
-- general/procedure/company-onboarding/service-connection
-- general/procedure/company-onboarding/services/erpnext
 - [erpnext/concept/multi-tenancy](../concept/multi-tenancy.md)
 - [erpnext/spec/agent-surface](agent-surface.md)

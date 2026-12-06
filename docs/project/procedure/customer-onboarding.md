@@ -13,25 +13,25 @@ organization holds the `erpnext` plugin and receives its updates without anyone 
 and the provider holds no seat in the company's Claude organization. What the company is
 and uses in ERPNext is on record as its facts, and its access has been proven by test.
 
-The company itself is onboarded by `general/procedure/company-onboarding/overview`: its intake, its
+The company itself is onboarded by `general/procedure/company/onboarding/overview`: its intake, its
 home on the computer, its knowledge, its messaging connector, its services and the proof
 that a person is answered. That procedure runs this one where the company works with
 ERPNext, before ERPNext is connected as one of the company's services.
 
 ## Preconditions
 
-- The company is being onboarded through `general/procedure/company-onboarding/overview`, whose
-  intake gave the company's name, key, owner and organizer with their email addresses.
-- The provider is present to answer the intake.
-- The company has a Claude organization with an owner.
-- The provider administers the GitHub organization that publishes the plugin.
+- The company is being onboarded through `general/procedure/company/onboarding/overview`, whose
+  intake gave the company's name, key, and company admin(s) with their email addresses.
+- The system administrator is present to answer the intake.
+- The company has a Claude organization with a company admin.
+- The system administrator administers the GitHub organization that publishes the plugin.
 
 ## Steps
 
 ### 1. Take the intake
 
-Ask the provider these questions and take the answers as the company's facts, beside
-those the general intake gave.
+Ask the system administrator these questions and take the answers as the company's facts,
+beside those the general intake gave.
 
 | Question | Fact |
 | --- | --- |
@@ -45,9 +45,9 @@ those the general intake gave.
 
 | Fact | What it leads to |
 | --- | --- |
-| Name, key, owner, organizer (general intake) | The site's name and the company on it (step 3); the two logins with owner access (step 5) |
+| Name, key, company admin(s) (general intake) | The site's name and the company on it (step 3); logins assigned the `Company Admin` profile (step 5) |
 | Country | The country, currency and formats the site is set up with (step 3) |
-| Has workers | Staff administration is declared for the site; worker access is applied (`erpnext/spec/worker-access`) |
+| Has workers | Staff administration is declared for the site; workers receive the `Worker` profile when added (`erpnext/spec/access-profiles`) |
 | Works on location | Projects carry a place field; where the documents convention applies, the place is part of a folder's name (`erpnext/policy/documents-convention`); each new person is asked what their colleagues should be able to tell a medic (`erpnext/procedure/add-a-person`) |
 | Document storage, document mapping | Customers and projects carry a link field to their documents folder; the outcome of the document mapping is recorded (`erpnext/policy/documents-convention`) |
 | Legal invoicing in another system | ERPNext's standard chart of accounts; invoices and payments stay closed in the company's statement until how the two systems work together is settled |
@@ -66,53 +66,40 @@ the first booking (`project/erpnext-ops/policy/chart-before-booking`).
 
 ### 4. Record the company's facts and statement
 
-Write the company's own statement: what it does, how its people work, its facts from the
-intake, which parts of the business are ready in ERPNext and which are not yet. Store it in
-the site setting that ERPNext hands to every connecting agent. End the statement with where
-it is kept, the agent instructions field of the site's system settings, and with who
-changes it: the provider, on a wish that a person's own Claude records as a to-do assigned
-to the provider (`general/principle/priming`).
+Write the company's site statement with company-specific operating facts: what it does, how
+its people work, its facts from the intake, which parts of the business are ready in ERPNext
+and which are not yet. Store it in the site setting that ERPNext hands to every connecting
+agent (`System Settings > AI Agents`). Keep the statement focused on company-specific facts
+rather than repeating the generic access profiles already owned by the `erpnext` skill
+(`erpnext/principle/role-based-access`, `erpnext/spec/access-profiles`), and end it with
+where it is kept and who changes it: the system administrator, on a wish recorded as a to-do
+(`general/principle/priming`).
 
 Create the company's getting-started project in ERPNext with one open task per step still
 ahead, in order (`erpnext/procedure/orient-a-person`).
 
 ### 5. Give the people their access
 
-Onboard the owner and the organizer with owner access (`erpnext/spec/owner-access`,
-`erpnext/procedure/person-onboarding`). The administrator role stays with the provider's
-own login and the administrative agent login (`erpnext/principle/business-and-system`).
+The site blueprint app applied during `project/erpnext-ops/procedure/company-site-setup`
+already provides the predefined `Company Admin` and `Worker` Role Profiles, their DocType
+and field permission fixtures, and `User.allow_rename = 0`
+(`project/erpnext-ops/adr/0003-site-blueprint-app`, `erpnext/spec/access-profiles`).
 
-Create the provider's own login on the site under the provider's one address, the same on
-every site, and give it every enabled role of the site that can be given to a login. Read
-those roles from the site at that moment; never choose them. The roles ERPNext assigns by
-itself are not given, and ERPNext withholds the staff roles from a login that has no staff
-record.
+Onboard the company admin(s) and assign them the `Company Admin` Role Profile
+(`erpnext/procedure/person-onboarding`, `erpnext/spec/access-profiles`). Do not create
+per-person `User Permission` records. `System Manager` stays exclusively with the system
+administrator's login and the dedicated `agent-admin` login
+(`erpnext/principle/business-and-system`).
 
-With those roles the login holds every right that a permission rule of the site gives to a
-role it can hold. The comparison of step 9 still shows differences of three kinds, and they
-are expected: a rule for the built-in Administrator login alone, a rule that holds only for
-the owner of a record, such as another person's reminder, and a rule for a staff role
-withheld from this login.
-
-A difference in the rules is not yet a refusal, and a rule is not yet a right. ERPNext
-decides some acts by a check of their own, which allows an act without a rule, as for
-exporting and importing under the administrator role, or refuses it despite one, as for a
-notification addressed to someone else.
-
-The roles are those of the moment they were given, and nothing on the site renews them.
-Whoever installs an application on the site, or adds or enables a role, by whatever path,
-gives the provider's login its roles again and repeats the provider's row of the closing
-test before that work is finished.
-
-Switch off renaming for logins on the site with a property setter on the document type
-`User`: property `allow_rename`, type `Check`, value `0`. A login's address is how a person
-is known, also outside ERPNext, and as shipped a person can change their own.
+Create the system administrator's own login on the site under the system administrator's
+canonical address, the same on every site, and grant it every enabled role of the site that
+can be assigned to a login (reading those roles from the site at that moment; never hand-pick
+them, and keep ERPNext's system-assigned and staff-only roles untouched). Refresh those
+roles whenever an application is installed or a role is added or enabled on the site, and
+repeat the system administrator's row of the closing test in step 9.
 
 Each person receives ERPNext's own link to set a password. Set the lifetime of that link on
 the site long enough for a person who reads mail once a day.
-
-Apply each access by its specification's table. The means are the agent's own; what counts
-is the closing test of step 9.
 
 ### 6. Give the organization the plugin
 
@@ -149,8 +136,8 @@ Each person then connects it once and signs in with their own ERPNext login unde
 canonical email address.
 
 For the company's agent, connect ERPNext as one of the company's services through
-`general/procedure/company-onboarding/services/erpnext` alongside
-`general/procedure/company-onboarding/service-connection` once the site and its people's
+`general/procedure/company/onboarding/services/erpnext` alongside
+`general/procedure/company/onboarding/service-connection` once the site and its people's
 logins exist: ensure the site's MCP endpoint
 (`project/erpnext-ops/adr/0001-frappe-mcp-server-is-the-erp-agent-surface`) is declared
 with `speaker_login: sign-in`, live OAuth discovery and validation are complete, and prove
@@ -159,34 +146,35 @@ messaging workspace shows for them.
 
 ### 8. Set the model
 
-Tell the company's people which model to use for this work and have the owner set it
+Tell the company's people which model to use for this work and have a company admin set it
 where the organization's settings offer the choice
 (`project/erpnext-ops/policy/model-floor`).
 
 ### 9. Prove the access
 
-Accept the site's access on the site itself (`erpnext/policy/operating-disciplines`). Create
-one test login with owner access. Where the company has workers, have that login add two
-staff records and create their logins. Under each login make the attempts below and compare
-the outcome with the table. Remove the test logins and everything they created. An outcome
-that differs is corrected and the test repeated before any person of the company starts.
-The provider's row is read from the site's permission rules, changes nothing and creates
-nothing.
+Accept the site's access on the site itself (`erpnext/policy/operating-disciplines`,
+`erpnext/spec/access-profiles`). Create one test login with the `Company Admin` profile.
+Where the company has workers, have that login add two staff records and create their logins
+(confirming `Create User Permission` stays off and zero `User Permission` records exist).
+Under each login make the attempts below and compare the outcome with the table. Remove the
+test logins and everything they created. An outcome that differs is corrected and the test
+repeated before any person of the company starts. The system administrator's row is read
+from the site's permission rules, changes nothing and creates nothing.
 
 | Login | Attempt | Outcome |
 | --- | --- | --- |
-| Owner | Add a customer, a material with a value, a stock location and a project | Allowed |
-| Owner | Change a setting of a business area and add a tax category | Allowed |
-| Owner | Add a staff record and create its login | Allowed |
-| Owner | Change the company's statement in the system settings | Refused |
-| Owner | Give a login a role, or change another person's login | Refused |
-| Owner | Add a field to a form, a workflow or an integration, or start a bulk import | Refused |
-| Provider | For every kind of record, compare what the roles of the provider's own login allow with what the site's permission rules allow to any enabled role, and list each difference with the kind of record, the action and why | Every difference is one of the expected kinds of step 5; none is unexplained |
+| Company Admin | Add a customer, a material with a value, a stock location and a project | Allowed |
+| Company Admin | Change a setting of a business area and add a tax category | Allowed |
+| Company Admin | Add a staff record and create its login (without `Create User Permission`) | Allowed; no `User Permission` record created |
+| Company Admin | Change the company's statement in the system settings | Refused |
+| Company Admin | Give a login a role or role profile, or change another person's login | Refused |
+| Company Admin | Add a field to a form, a workflow or an integration, or start a bulk import | Refused |
+| System Administrator | For every kind of record, compare what the roles of the system administrator's own login allow with what the site's permission rules allow to any enabled role, and list each difference with the kind of record, the action and why | Every difference is an expected built-in `Administrator`-only, record-owner, or staff-only rule; none is unexplained |
 | Worker | Record and submit own hours on a project, then cancel them | Allowed |
 | Worker | Read another worker's hours, a project, a customer, a material and a stock level | Allowed |
 | Worker | Record a material entry as a draft | Allowed |
 | Worker | Read a colleague's staff record, a material and a leave request | Shown with the birthday, the emergency contact, the health details and the reason; without the bank details and without the material's value |
-| Owner | Read the same staff record and material | Shown with the bank details and the value |
+| Company Admin | Read the same staff record and material | Shown with the bank details and the value |
 | Worker | Add a calendar entry and record a leave request; another worker reads the leave request | Allowed |
 | Worker | Change, cancel or delete another worker's hours, draft, calendar entry or leave request | Refused |
 | Worker | Submit a material entry, or approve own leave request | Refused |
@@ -195,12 +183,12 @@ nothing.
 | Worker | Read a record about another person, such as their attendance | Refused |
 | Worker | Create a project or a task | Refused |
 
-### 10. Check with the owner
+### 10. Check with the company admin
 
-With the owner present, ask their Claude what it can do for them and what comes next. The
-answer names the company's own parts of the business and the next open step, and offers
-nothing the statement marks as not ready. Then have one person record something small
-under their own login and read it back as another.
+With a company admin present, ask their Claude what it can do for them and what comes next.
+The answer names the company's own parts of the business and the next open step, and offers
+nothing the statement marks as not ready. Then have one person record something small under
+their own login and read it back as another.
 
 ## Outputs
 
@@ -262,16 +250,17 @@ under their own login and read it back as another.
 - [project/erpnext-ops/policy/chart-before-booking](../policy/chart-before-booking.md)
 - [project/erpnext-ops/adr/0001-frappe-mcp-server-is-the-erp-agent-surface](../adr/0001-frappe-mcp-server-is-the-erp-agent-surface.md)
 - [project/erpnext-ops/adr/0002-plugin-reaches-an-organization-through-its-own-private-catalog](../adr/0002-plugin-reaches-an-organization-through-its-own-private-catalog.md)
+- [project/erpnext-ops/adr/0003-site-blueprint-app](../adr/0003-site-blueprint-app.md)
 - [project/erpnext-ops/procedure/create-site](create-site.md)
 - [project/erpnext-ops/procedure/company-site-setup](company-site-setup.md)
-- general/procedure/company-onboarding/overview
-- general/procedure/company-onboarding/service-connection
-- general/procedure/company-onboarding/services/erpnext
+- general/procedure/company/onboarding/overview
+- general/procedure/company/onboarding/service-connection
+- general/procedure/company/onboarding/services/erpnext
 - [erpnext/principle/business-and-system](../../domain/erpnext/principle/business-and-system.md)
+- [erpnext/principle/role-based-access](../../domain/erpnext/principle/role-based-access.md)
 - [erpnext/policy/documents-convention](../../domain/erpnext/policy/documents-convention.md)
 - [erpnext/procedure/person-onboarding](../../domain/erpnext/procedure/person-onboarding.md)
-- [erpnext/spec/worker-access](../../domain/erpnext/spec/worker-access.md)
-- [erpnext/spec/owner-access](../../domain/erpnext/spec/owner-access.md)
+- [erpnext/spec/access-profiles](../../domain/erpnext/spec/access-profiles.md)
 - [erpnext/procedure/orient-a-person](../../domain/erpnext/procedure/orient-a-person.md)
 - https://claude.com/docs/plugins/org-sync
 - https://claude.com/docs/plugins/admin
