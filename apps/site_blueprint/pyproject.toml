@@ -1,0 +1,17 @@
+[project]
+name = "site_blueprint"
+authors = [
+    { name = "InstruktAI", email = "ops@instrukt.ai" }
+]
+description = "Uniform Company Admin and Worker access profiles, field visibility rules, and login-rename protection for company ERPNext sites"
+requires-python = ">=3.10"
+readme = "README.md"
+dynamic = ["version"]
+license = { text = "GPL-3.0-or-later" }
+dependencies = []
+
+[build-system]
+requires = ["flit_core >=3.4,<4"]
+build-backend = "flit_core.buildapi"
+
+[tool.bench.dev-dependencies]
