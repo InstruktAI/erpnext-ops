@@ -10,7 +10,7 @@ Defines the identity, tenancy, and MCP connection contract agents use when opera
 ERPNext. The Frappe site is the tenant and authentication boundary; ERPNext `Company`
 documents exist inside a site as legal and accounting scopes. A company's ERPNext site is
 registered in `instrukt` as an MCP server at its Streamable HTTP `/api/v2/mcp` endpoint
-(`general/procedure/company-onboarding/services/erpnext`), and every person operates under
+(`general/procedure/company/onboarding/services/erpnext`), and every person operates under
 their own ERPNext login matching their canonical email address (`speaker_login: sign-in`).
 
 ## Canonical fields
@@ -21,10 +21,10 @@ their own ERPNext login matching their canonical email address (`speaker_login: 
 - **MCP endpoint** — `https://<company>.erpnext.instrukt.ai/api/v2/mcp` (or
   `https://<site-fqdn>/api/v2/mcp`), registered in the company's `instrukt` `mcp`
   declarations with `speaker_login: sign-in` through
-  `general/procedure/company-onboarding/services/erpnext` and
-  `general/procedure/company-onboarding/service-connection`.
+  `general/procedure/company/onboarding/services/erpnext` and
+  `general/procedure/company/onboarding/service-connection`.
 - **company key** — stable lowercase kebab-case identity for a company in `instrukt`
-  (`general/procedure/company-onboarding/overview`); scopes the company home and its `mcp`
+  (`general/procedure/company/onboarding/overview`); scopes the company home and its `mcp`
   configuration, and is distinct from its GitHub repository name (`company-<key>`) and from
   ERPNext `Company` names inside the site.
 - **Company record** — ERPNext `Company` document inside the site; a legal and accounting
@@ -51,7 +51,7 @@ their own ERPNext login matching their canonical email address (`speaker_login: 
 - `MCP endpoint`: `https://<company>.erpnext.instrukt.ai/api/v2/mcp` (or
   `https://<site-fqdn>/api/v2/mcp`), declared in the company's `instrukt` `mcp`
   configuration with `speaker_login: sign-in`
-  (`general/procedure/company-onboarding/services/erpnext`).
+  (`general/procedure/company/onboarding/services/erpnext`).
 - `company key`: lower-case kebab-case (`a-z`, `0-9`, `-`), unique among company homes in
   `instrukt`.
 - `Person login`: canonical email address matching the person's messaging workspace account.
@@ -72,14 +72,14 @@ their own ERPNext login matching their canonical email address (`speaker_login: 
   company secrets; they remain secrets of the deployment that hosts the site.
 - Each Frappe site acts as its own OAuth authorization server (`https://<site-fqdn>`), so
   OAuth discovery and any pre-registered OAuth client are scoped to that single site
-  (`general/procedure/company-onboarding/services/erpnext`).
+  (`general/procedure/company/onboarding/services/erpnext`).
 - Companies sharing one site belong to the same business group and share that site's MCP
   endpoint and OAuth issuer.
 
 ## See Also
 
-- general/procedure/company-onboarding/overview
-- general/procedure/company-onboarding/service-connection
-- general/procedure/company-onboarding/services/erpnext
+- general/procedure/company/onboarding/overview
+- general/procedure/company/onboarding/service-connection
+- general/procedure/company/onboarding/services/erpnext
 - [erpnext/concept/multi-tenancy](../concept/multi-tenancy.md)
 - [erpnext/spec/agent-surface](agent-surface.md)

@@ -1,0 +1,25 @@
+---
+source_sha256: 0991511457fff750e369ed40e9c4ee6c20421b29315fe90b65d829af418966af
+model: gpt-6.2-astra
+---
+- MUST publish ERP knowledge from owning repository for discovery in any context, small global entry -> domain baseline -> procedure bodies on demand -- publication grants neither project identity nor data access.
+- MUST name company on every ERP command; human request establishes business company, development/test uses sandbox company -- remote site follows company on every host.
+- MAY inspect state within mandate or delegate sustained work to business coordinator from any project; provide session link when needed -- publisher checkout is development home only.
+- coordinator = human's continuing contact for agreed site, company scope, standing responsibilities and mandate; no TeleClaude fleet-coordinator role.
+- MUST retain established business lineage and organization/project scope from platform-resolved context; explicitly associate company membership, project assignment, ERP site, accounting Company and ERP operator in configuration.
+- MUST maintain native work records, reconcile input and dispatch coherent focused outcomes; workers select knowledge and actions in scope. Use catalogue descriptions/triggers for dispatch or self-selection; dispatcher needs body only if selection/scope unclear, executor loads procedure and required reads.
+- MUST keep long-running sessions while responsibility continues; resume after wake, restart or compaction from current work record and relevant changes -- turn, assignment and mandate completion differ.
+- MUST use human input, delivered events, due expectations and worker outcomes to direct judgment; route owned work to owner by configured route. Self-select only self-service procedures; NEVER duplicate job/event-owned work.
+- MUST scale concurrent dispatch by independent actionable work, capacity, shared records and dependencies; reuse available workers. Awaiting response/child = still assigned; inactivity prompts responsibility check; settle or explicitly transfer work, children and waiting obligations before closure under session contract.
+- TeleClaude = sessions, dispatch, subscriptions, history, reminders, scheduled jobs, identity and configured messaging/event delivery under published contracts.
+- MUST use reminders for future attention in existing session; scheduled jobs run declared procedure under own reporting contract without assuming coordinator session reuse. Periodic assignment inspects unmet expectations and stale work, resolves or hands to standing owner per scope.
+- MUST inspect work record on child turn notification; recorded outcome can settle assignment without routine transcript reading -- notification alone cannot.
+- MUST use system session identity, never self-assert authentication; distinguish executing session, ERP operator and human/external source. External events/outbound channels require configured integration and addressable recipients.
+- tenant boundary = Frappe site provisioned by hosting deployment; companies within site = legal/accounting scopes.
+- MUST operate provisioned site through its MCP server in cloud or on computer for metadata, resolution, documents, native methods, activity and reports (`erpnext/spec/agent-surface`); read live fields, mandatory flags, links, child tables and custom fields before each write.
+- MUST draft posting document -> read back -> preview -> submit (`erpnext/policy/operating-disciplines`) -- native draft state carries sequence without tool enforcement.
+- MUST use site administrator for administrative setup, person's permission-scoped ERPNext login for their work, site operator for unattended work.
+- MUST use native Tasks, relationships and views for delegated outcomes and overview, native activity/follow-ups for business trail; NEVER make second board authoritative.
+- MUST preserve integration ownership in code and use published contracts: ERP code maps records, operations and event meaning; TeleClaude owns shared identity, authorization, configuration, activation and delivery.
+- MUST let briefs orient responsibility, procedures supply knowledge and agent sequence individual native operations and ERP procedures; site executes.
+- MUST project ERP state outward through adapter in company `apps/` home outside tenant site; NEVER sync bidirectionally -- ERP is system of record.
