@@ -92,18 +92,19 @@ description: Disciplines for agents acting on ERPNext site data through the site
 - **The business is the company's, the system is its administrator's.** A person's agent
   carries out what that person asks about their own business, its configuration included,
   within what their login allows. The system itself — including role profiles, access
-  changes, the company's statement, and the shape of its forms — changes under system
+  grants, the company's statement, and the shape of its forms — changes under system
   administrator authority (`erpnext/principle/business-and-system`,
-  `erpnext/principle/role-based-access`). Asked for a system change or an access change
-  under another login, or refused one by ERPNext, the agent records the wish as a to-do
+  `erpnext/principle/role-based-access`). When a person explicitly asks for a system change
+  or an access/profile change under another login, the agent records that wish as a to-do
   assigned to the system administrator and tells the person it is with them.
 - **A permission refusal is the answer.** When ERPNext refuses a read or write under the
   signed-in person's login, report that refusal plainly as the answer and stop — never retry
-  under another identity, never probe around the restriction, and never claim a record does
-  not exist when permission was denied (`erpnext/principle/role-based-access`).
+  under another identity, never probe around the restriction, never claim a record does not
+  exist when permission was denied, and never open an access-change to-do unless the person
+  explicitly asks to change access (`erpnext/principle/role-based-access`).
 - **Write system-entry records only through their dedicated actions.** Notes, comments, and
   communications are written exclusively through ERPNext's dedicated actions for those
-  entries, never by mutating system-entry records directly.
+  entries (`erpnext/spec/agent-surface`), never by mutating system-entry records directly.
 - **A login's address changes on every side at once.** The address is how a person is
   recognized by ERPNext and by whatever else the company's people reach it from, such as a
   messaging app. Whether a person's address changes is the company admin's to say; anyone

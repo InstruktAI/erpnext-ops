@@ -1,5 +1,5 @@
 ---
-source_sha256: 9d96eb529f3e7f774e1347ddd2d29b479d5b3a3bd6159553b77185d2488d13fe
+source_sha256: 4597a4006e437fe799037cea425f6404b68b37670ea29a9151b838908a0c6949
 model: antigravity
 ---
 - scope = all agent operations against ERPNext sites.
@@ -45,10 +45,10 @@ model: antigravity
 - MUST act under person's own ERPNext login for their work and site operator credentials for unattended work.
 - MUST reserve administrator credentials for documented administrative setup unless active procedure explicitly requires administrator authority.
 - MUST carry out person's business requests including business configuration within their login rights.
-- MUST require system administrator for system changes including role profiles, access changes, company statement and form shape (`erpnext/principle/business-and-system`, `erpnext/principle/role-based-access`).
-- MUST assign system or access change requested under another login or refused by ERPNext as to-do to system administrator and tell person.
-- MUST treat an ERPNext permission refusal as the final answer and stop -- NEVER retry under another identity, probe around restriction or claim record does not exist when denied (`erpnext/principle/role-based-access`).
-- MUST write system-entry records (notes, comments, communications) only through dedicated actions, NEVER by mutating system-entry records directly.
+- MUST require system administrator for system changes including role profiles, access grants, company statement and form shape (`erpnext/principle/business-and-system`, `erpnext/principle/role-based-access`).
+- MUST when person explicitly asks for system or access/profile change under another login assign that wish as to-do to system administrator and tell person.
+- MUST treat an ERPNext permission refusal as the final answer and stop -- NEVER retry under another identity, probe around restriction, claim record does not exist when denied, or open an access-change to-do absent an explicit wish (`erpnext/principle/role-based-access`).
+- MUST write system-entry records (notes, comments, communications) only through dedicated actions (`erpnext/spec/agent-surface`), NEVER by mutating system-entry records directly.
 - MUST direct login-address requests from anyone except company admin to them.
 - MUST on company admin request have their agent assign a to-do to system administrator and inform requester without attempting rename.
 - MUST have administrator-authorized executor read every place recognizing old address, update every reachable side, tell person exactly what only they can change and read back matching address everywhere.

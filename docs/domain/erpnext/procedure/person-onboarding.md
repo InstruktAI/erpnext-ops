@@ -18,30 +18,26 @@ they need.
 
 ## Steps
 
-### 1. Create the ERPNext user
+### 1. Create the login through the path that matches the person's profile
 
-Create an ERPNext user for the person on the company's site.
+Choose the creation path by which predefined site role profile the person receives
+(`erpnext/principle/role-based-access`, `erpnext/spec/access-profiles`), never creating
+per-person `User Permission` records:
 
-### 2. Scope permissions
+- **Worker:** Follow `erpnext/procedure/add-a-person` — create the staff record with
+  `Create User Permission` off and create the login from that staff record so it receives
+  the `Worker` profile automatically. Do not pre-create a standalone `User` first.
+- **Company Admin:** Under system administrator authority, create the ERPNext `User` (when
+  not already present) and assign the `Company Admin` Role Profile — full business
+  operations and configuration without `System Manager` or access/code administration.
 
-Assign one of the two predefined site role profiles (`erpnext/principle/role-based-access`,
-`erpnext/spec/access-profiles`) rather than hand-picking roles or creating per-person
-`User Permission` records:
+### 2. Send the login email
 
-- **Worker:** Added by a company admin through `erpnext/procedure/add-a-person` (never
-  setting `Create User Permission`); the login created from the staff record holds the
-  `Worker` profile without anything further being assigned.
-- **Company Admin:** Assigned the `Company Admin` role profile by the system administrator
-  — full business operations and configuration without `System Manager` or access/code
-  administration.
+Trigger ERPNext's welcome or password-reset email (or confirm the invite sent by staff-record
+login creation) so the person can set credentials and sign in. Verify the message reaches
+the outgoing queue and the recipient; a successful User write does not prove mail delivery.
 
-### 3. Send the login email
-
-Trigger ERPNext's welcome or password-reset email so the person can set credentials and sign
-in. Verify the message reaches the outgoing queue and the recipient; a successful User write
-does not prove mail delivery.
-
-### 4. Verify access
+### 3. Verify access
 
 Confirm the user holds the intended role profile, can access the intended data, and has no
 per-person `User Permission` records.

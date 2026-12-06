@@ -1,5 +1,5 @@
 ---
-description: Set a company up on its newly created ERPNext site — the setup wizard and Company record, outgoing mail, system settings, posting defaults, the site blueprint app, Frappe MCP and OAuth discovery, instrukt MCP server registration, and the dedicated agent-admin identity.
+description: Set a company up on its newly created ERPNext site — the setup wizard and Company record, outgoing mail, system settings, posting defaults, access profiles, Frappe MCP and OAuth discovery, instrukt MCP server registration, and the dedicated agent-admin identity.
 ---
 
 # Company Site Setup — Procedure
@@ -61,6 +61,14 @@ The setup wizard seeds a chart of accounts without binding revenue to it, so eve
 fails until an income account exists. Re-running the step against a configured company
 changes nothing.
 
+<!-- planned-change:site-blueprint-app -->
+### 5. Configure the site's access profiles and login-rename lock
+
+Ensure the site carries the `Company Admin` and `Worker` Role Profiles matching
+`erpnext/spec/access-profiles` (with no per-person `User Permission` records) and switch off
+login renaming via a `User` Property Setter (`allow_rename = 0`). Verify both Role Profiles
+exist and `User.allow_rename` is `0` (`project/erpnext-ops/adr/0003-site-blueprint-app`).
+<!-- change:site-blueprint-app -->
 ### 5. Apply the site blueprint app
 
 Install and migrate the Frappe site blueprint app on the site so it carries the uniform
@@ -69,6 +77,7 @@ the `User.allow_rename = 0` property setter (`project/erpnext-ops/adr/0003-site-
 `erpnext/principle/role-based-access`, `erpnext/spec/access-profiles`). Verify both Role
 Profiles exist and `User.allow_rename` is `0`. Re-running migration against an already
 installed site is idempotent.
+<!-- /planned-change:site-blueprint-app -->
 
 ### 6. Enable Frappe MCP and OAuth metadata discovery
 

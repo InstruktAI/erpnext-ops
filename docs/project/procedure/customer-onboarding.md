@@ -21,20 +21,23 @@ ERPNext, before ERPNext is connected as one of the company's services.
 ## Preconditions
 
 - The company is being onboarded through `general/procedure/company/onboarding/overview`, whose
-  intake gave the company's name, key, and company admin(s) with their email addresses.
+  intake gave the company's name, key, business owner, organizer, and area owners with their
+  canonical email addresses.
 - The system administrator is present to answer the intake.
-- The company has a Claude organization with a company admin.
+- The company has a Claude organization with an organization owner.
 - The system administrator administers the GitHub organization that publishes the plugin.
 
 ## Steps
 
 ### 1. Take the intake
 
-Ask the system administrator these questions and take the answers as the company's facts,
-beside those the general intake gave.
+Ask the system administrator (confirming business-authorized access choices with the company)
+these questions and take the answers as the company's facts, beside those the general intake
+gave.
 
 | Question | Fact |
 | --- | --- |
+| Who is authorized by the company to hold the `Company Admin` profile in ERPNext (with canonical email addresses)? | Company Admin recipient(s) |
 | In which country does it operate? | Country |
 | Does it have people who do its work and report it themselves? | Has workers |
 | Does it work on location? | Works on location |
@@ -45,7 +48,8 @@ beside those the general intake gave.
 
 | Fact | What it leads to |
 | --- | --- |
-| Name, key, company admin(s) (general intake) | The site's name and the company on it (step 3); logins assigned the `Company Admin` profile (step 5) |
+| Name, key (general intake) | The site's name and the company on it (step 3) |
+| Company Admin recipient(s) | Logins assigned the `Company Admin` profile in ERPNext (step 5) |
 | Country | The country, currency and formats the site is set up with (step 3) |
 | Has workers | Staff administration is declared for the site; workers receive the `Worker` profile when added (`erpnext/spec/access-profiles`) |
 | Works on location | Projects carry a place field; where the documents convention applies, the place is part of a folder's name (`erpnext/policy/documents-convention`); each new person is asked what their colleagues should be able to tell a medic (`erpnext/procedure/add-a-person`) |
@@ -80,16 +84,22 @@ ahead, in order (`erpnext/procedure/orient-a-person`).
 
 ### 5. Give the people their access
 
+<!-- planned-change:site-blueprint-app -->
+Confirm `project/erpnext-ops/procedure/company-site-setup` has configured the site's
+`Company Admin` and `Worker` Role Profiles and `User.allow_rename = 0`
+(`erpnext/spec/access-profiles`, `project/erpnext-ops/adr/0003-site-blueprint-app`).
+<!-- change:site-blueprint-app -->
 The site blueprint app applied during `project/erpnext-ops/procedure/company-site-setup`
 already provides the predefined `Company Admin` and `Worker` Role Profiles, their DocType
 and field permission fixtures, and `User.allow_rename = 0`
 (`project/erpnext-ops/adr/0003-site-blueprint-app`, `erpnext/spec/access-profiles`).
+<!-- /planned-change:site-blueprint-app -->
 
-Onboard the company admin(s) and assign them the `Company Admin` Role Profile
-(`erpnext/procedure/person-onboarding`, `erpnext/spec/access-profiles`). Do not create
-per-person `User Permission` records. `System Manager` stays exclusively with the system
-administrator's login and the dedicated `agent-admin` login
-(`erpnext/principle/business-and-system`).
+Onboard the confirmed `Company Admin` recipient(s) from step 1 and assign them the
+`Company Admin` Role Profile (`erpnext/procedure/person-onboarding`,
+`erpnext/spec/access-profiles`). Do not create per-person `User Permission` records.
+`System Manager` stays exclusively with the system administrator's login and the dedicated
+`agent-admin` login (`erpnext/principle/business-and-system`).
 
 Create the system administrator's own login on the site under the system administrator's
 canonical address, the same on every site, and grant it every enabled role of the site that
@@ -146,8 +156,8 @@ messaging workspace shows for them.
 
 ### 8. Set the model
 
-Tell the company's people which model to use for this work and have a company admin set it
-where the organization's settings offer the choice
+Tell the company's people which model to use for this work and have the organization's owner
+set it where the Claude organization's settings offer the choice
 (`project/erpnext-ops/policy/model-floor`).
 
 ### 9. Prove the access
