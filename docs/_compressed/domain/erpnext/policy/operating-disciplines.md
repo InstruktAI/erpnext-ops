@@ -1,33 +1,48 @@
 ---
 source_sha256: f62a7288aeeccca1e628fd12d733f457ac002b7b3e693d083c6a058dd4c24203
-model: gpt-6.2-astra
+model: gemini-4-neon
 ---
 - scope = all agent operations against ERPNext sites.
 - MUST recover scoped work and relevant changes on activation/resumption before selecting action -- standing mandate needs no fresh request.
 - MUST keep independently delegated outcomes in native ERPNext Tasks, retaining references through dispatch/reassignment; current brief names constraints, records, outstanding contributions and executor references -- local reasoning cannot replace plan.
-- MUST preserve correction source, revise unstarted work and notify affected executors before continuing affected work; establish in-flight effects before repeating/correcting -- message delivery cannot prove executor stopped.
+- MUST preserve correction source, revise unstarted work and notify affected executors before continuing affected work.
+- MUST establish in-flight effects before repeating or correcting work -- message delivery cannot prove executor stopped.
 - MUST delegate bounded outcome with durable work reference, procedure ID and fetch instruction, expected result and specific constraints; executor loads closure and chooses operations in scope; parallelize independent work.
-- MUST record material result and evidence references before completing Task; waiting/failed reports name partial effects and missing contribution. Coordinator accepts complete attributable report without routine rechecking/transcript inspection; resolve absent or contradictory evidence before dependent work.
+- MUST record material result and evidence references before completing Task; waiting/failed reports name partial effects and missing contribution.
+- MUST have coordinator accept complete attributable report without routine rechecking/transcript inspection, and resolve absent or contradictory evidence before dependent work.
 - NEVER infer business success from turn ending, accepted dispatch or delivered message.
-- MUST preserve native work IDs and assigned session references; caller identity is system-provided, never agent-authored authentication -- ERP operator alone identifies neither human source nor each executor.
-- MUST keep expected event, attention condition and next contributor with waiting work; use owner's configured reminder, job or event route; settle or transfer obligations before reassignment/closure regardless of inactivity.
-- MUST retain source-backed party preferences and observations; outreach needs delegated communication authority and appropriate available channel, never inferred from learned response patterns; preserve open loop on owner handoff.
-- MUST use dedicated sandbox company/site without business books for development, exercise, demonstration and verification; human request establishes business site. Before each write establish connected site, user and company.
-- MUST accept site's specified access on that site before people start, using explicitly named test logins and records removed afterwards; NEVER attempt posting to books during acceptance -- sole business-site verification.
+- MUST preserve native work IDs and assigned session references; caller identity is system-provided -- ERP operator alone identifies neither human source nor each executor.
+- NEVER self-author authentication.
+- MUST keep expected event, attention condition and next contributor with waiting work; use owner's configured reminder, job or event route.
+- MUST settle or transfer obligations before reassignment/closure regardless of inactivity.
+- MUST retain source-backed party preferences and observations and preserve open loops on owner handoff.
+- MUST have delegated communication authority and an appropriate available channel for outreach.
+- NEVER infer outreach authority from learned response patterns.
+- MUST use dedicated sandbox company/site without business books for development, exercise, demonstration and verification; human request establishes business site.
+- MUST establish connected site, user and company before each write.
+- MUST accept site's specified access on that site before people start, using explicitly named test logins and records removed afterwards -- sole business-site verification.
+- NEVER attempt posting to books during acceptance.
 - MUST follow company's stated document location and folder mapping; absent mapping use `erpnext/policy/documents-convention`, including first action with nothing recorded.
 - MUST operate through site's MCP server as authenticated user (`erpnext/spec/agent-surface`) unless active procedure explicitly authorizes another path.
-- MUST draft new business documents while state incomplete/uncertain; for posting to books or stock create draft -> read back -> preview ledger and stock effects -> submit when correct, resolving doubt through evidence, configuration, standard practice or genuine human decision -> read back. Proceed when determined event calls for submission.
+- MUST draft new business documents while state incomplete/uncertain; for posting to books or stock create draft -> read back -> preview ledger and stock effects -> submit when correct, resolving doubt through evidence, configuration, standard practice or genuine human decision -> read back; proceed when determined event calls for submission.
 - MUST state intended master change -> write -> read back -- masters have no draft.
-- MUST compose writes from live document type, compare stored record to intent -- server silently drops unknown fields; ERPNext owns validation, permissions and transactions. Reviewers inspect read-back for each write and preview for submission.
-- MUST carry reviewed version on change or submission so ERPNext refuses concurrent changes; read immediately before cancellation and cancel only reviewed state -- cancellation cannot carry version.
+- MUST compose writes from live document type and compare stored record to intent -- server silently drops unknown fields; ERPNext owns validation, permissions and transactions.
+- MUST have reviewers inspect read-back for each write and preview for submission.
+- MUST carry reviewed version on change or submission so ERPNext refuses concurrent changes.
+- MUST read immediately before cancellation and cancel only reviewed state -- cancellation cannot carry version.
 - MUST search native records by natural key and resolve likely duplicates/ambiguous references before master or business-document create -- repeated creates duplicate.
 - MUST act under person's own ERPNext login for their work, site operator credentials unattended; reserve administrator credentials for documented administrative setup unless active procedure explicitly requires administrator authority.
-- MUST carry out person's business requests including business configuration within login rights; system changes including company statement and form shape require administrator (`erpnext/principle/business-and-system`). System change requested under another login or refused by ERPNext -> assign wish as to-do to system administrator and tell person.
-- MUST direct login-address requests from anyone except company owner/organizer to them; on their request their agent assigns to-do to system administrator and informs requester without attempting rename. Administrator-authorized executor reads every place recognizing old address, updates every reachable side, tells person exactly what only they can change and reads back matching address everywhere.
+- MUST carry out person's business requests including business configuration within login rights; system changes including company statement and form shape require administrator (`erpnext/principle/business-and-system`).
+- MUST assign system change requested under another login or refused by ERPNext as to-do to system administrator and tell person.
+- MUST direct login-address requests from anyone except company owner/organizer to them; on their request their agent assigns to-do to system administrator and informs requester without attempting rename.
+- MUST have administrator-authorized executor read every place recognizing old address, update every reachable side, tell person exactly what only they can change and read back matching address everywhere.
 - MUST record human instruction or informal business input causing, influencing or potentially justifying ERP state as traceable activity linked to known business object.
 - MUST resolve unresolved commitments, missing details, expected deliveries, callbacks and future checks now | retain follow-up work.
 - MUST interrupt only for missing business intent, conflicting evidence, ambiguous targets, absent authority or configuration gaps unresolved from evidence, configuration, party preferences, templates, ERPNext state or standard practice -- importance alone requires no decision.
-- `docstatus` = `0` draft, `1` submitted, `2` cancelled; MUST change submitted financial documents through cancel-and-amend.
+- `docstatus` = `0` draft, `1` submitted, `2` cancelled.
+- MUST change submitted financial documents through cancel-and-amend.
 - MUST establish submission, cancellation, deletion or outbound message as expected effect before applying.
-- MUST before mutation of undetermined correctness read target submittability and `docstatus` from live metadata, establish supported correction on that site from native state and vendor source, name dependencies to clear and proving read-back; no supported correction -> irreversible under applicable safety gate. Correction inside ERPNext never recalls external effect.
-- MUST write API keys, secrets and login links only to credential destination | send through documented ERPNext channel; NEVER expose in output.
+- MUST before mutation of undetermined correctness read target submittability and `docstatus` from live metadata, establish supported correction on that site from native state and vendor source, name dependencies to clear and proving read-back; no supported correction -> irreversible under applicable safety gate.
+- correction inside ERPNext = never recalls external effect.
+- MUST write API keys, secrets and login links only to credential destination | send through documented ERPNext channel.
+- NEVER expose API keys, secrets or login links in output.
