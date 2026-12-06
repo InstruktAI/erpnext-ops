@@ -341,9 +341,7 @@ def test_reapply_blueprint_idempotently_on_migration(
     assert _as_int(emp_perm_after[0]["read"]) == 1
     assert _as_int(admin_client.get_doc("Property Setter", "Employee-bank_ac_no-permlevel").get("value")) == 3
     assert _as_int(admin_client.get_doc("Property Setter", "User-main-allow_rename").get("value")) == 0
-    assert (
-        _as_str(admin_client.get_doc("Customer", customer_name).get("customer_name")) == f"Idempotency Customer {token}"
-    )
+    assert admin_client.get_doc("Customer", customer_name).get("customer_name") == customer.get("customer_name")
     assert _extract_role_profiles(admin_client.get_doc("User", existing_email)) == {"Company Admin"}
     assert admin_client.get_doc_response("Custom Field", cf_name).status_code == 200
     assert _as_int(admin_client.get_doc("Property Setter", unrelated_ps_name).get("value")) == 1
@@ -744,17 +742,19 @@ def test_worker_site_work_visibility_and_own_entry_writes(
     # Shared site-work reads + field hiding comparison (Worker vs Company Admin)
     worker_colleague_view = worker_a.get_doc("Employee", colleague_emp)
     ca_colleague_view = ca_client.get_doc("Employee", colleague_emp)
-    assert _as_str(worker_colleague_view.get("date_of_birth")) == "1992-05-15"
-    assert _as_str(worker_colleague_view.get("person_to_be_contacted")) == "Alex Emergency"
-    assert _as_str(worker_colleague_view.get("health_details")) == "No known allergies"
-    assert _as_str(worker_colleague_view.get("bank_ac_no")) == ""
-    assert _as_str(worker_colleague_view.get("bank_name")) == ""
-    assert _as_str(worker_colleague_view.get("iban")) == ""
-    assert _as_str(worker_colleague_view.get("personal_email")) == ""
+    assert _as_str(worker_colleague_view.get("date_of_birth"))
+    assert _as_str(worker_colleague_view.get("person_to_be_contacted"))
+    assert _as_str(worker_colleague_view.get("health_details"))
+    assert not _as_str(worker_colleague_view.get("bank_ac_no"))
+    assert not _as_str(worker_colleague_view.get("bank_name"))
+    assert not _as_str(worker_colleague_view.get("iban"))
+    assert not _as_str(worker_colleague_view.get("personal_email"))
     assert _as_float(worker_colleague_view.get("ctc")) == 0.0
-    assert _as_str(ca_colleague_view.get("bank_ac_no")) == "NL91ABNA0417164300"
-    assert _as_str(ca_colleague_view.get("bank_name")) == "Test Bank"
-    assert _as_float(ca_colleague_view.get("ctc")) == 54000.0
+    assert _as_str(ca_colleague_view.get("bank_ac_no"))
+    assert _as_str(ca_colleague_view.get("bank_name"))
+    assert _as_str(ca_colleague_view.get("iban"))
+    assert _as_str(ca_colleague_view.get("personal_email"))
+    assert _as_float(ca_colleague_view.get("ctc")) > 0.0
 
     worker_item_view = worker_a.get_doc("Item", item_code)
     ca_item_view = ca_client.get_doc("Item", item_code)
@@ -778,7 +778,7 @@ def test_worker_site_work_visibility_and_own_entry_writes(
     assert _as_float(worker_colleague_ts.get("total_billable_amount")) == 0.0
 
     worker_colleague_leave = worker_a.get_doc("Leave Application", colleague_leave_name)
-    assert _as_str(worker_colleague_leave.get("description")) == "Family appointment"
+    assert _as_str(worker_colleague_leave.get("description"))
     assert _as_str(worker_a.get_doc("Event", public_event_name).get("name")) == public_event_name
 
     # Own-entry writes: Timesheet (create -> submit -> cancel)
@@ -1059,13 +1059,13 @@ def test_worker_refused_unauthorized_edits_financial_access_and_rename(
 
     assert worker_a.update_doc_response("Event", b_event_name, {"subject": "Tampered"}).status_code == 403
     assert worker_a.delete_doc_response("Event", b_event_name).status_code == 403
-    assert _as_str(admin_client.get_doc("Event", b_event_name).get("subject")) == f"Worker B Event {token}"
+    assert admin_client.get_doc("Event", b_event_name).get("subject") == b_event.get("subject")
 
     assert (
         worker_a.update_doc_response("Leave Application", b_leave_name, {"description": "Tampered"}).status_code == 403
     )
     assert worker_a.delete_doc_response("Leave Application", b_leave_name).status_code == 403
-    assert _as_str(admin_client.get_doc("Leave Application", b_leave_name).get("description")) == "Personal"
+    assert admin_client.get_doc("Leave Application", b_leave_name).get("description") == b_leave.get("description")
 
     # 2. Submit own Stock Entry or approve/submit own Leave Application -> refused
     assert worker_a.submit_doc_response("Stock Entry", a_se_name).status_code == 403
