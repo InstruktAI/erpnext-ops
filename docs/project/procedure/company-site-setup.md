@@ -61,24 +61,9 @@ The setup wizard seeds a chart of accounts without binding revenue to it, so eve
 fails until an income account exists. Re-running the step against a configured company
 changes nothing.
 
-<!-- planned-change:site-blueprint-app -->
-### 5. Configure the site's access rules and login-rename lock
-
-Under system administrator authority, create or verify the site's `Company Admin` and
-`Worker` Role Profiles (or configure the equivalent role sets where named Role Profiles are
-not yet used), their DocType and field permission rules (without per-person `User
-Permission` records), and a `User` Property Setter (`allow_rename = 0`) disabling login
-renaming so the site satisfies `erpnext/spec/access-profiles` and passes the closing
-acceptance test of `project/erpnext-ops/procedure/customer-onboarding` Step 9: full
-business-area roles without `System Manager` (plus `User` read/create for `HR Manager` so
-staff-login creation works) for `Company Admin`, and site-work reads and own-entry writes
-with money, rate, payroll, and private HR fields hidden by permission level for `Worker`
-(`project/erpnext-ops/adr/0003-site-blueprint-app`).
-<!-- change:site-blueprint-app -->
 ### 5. Apply the site blueprint app
 
 Install and migrate the `site_blueprint` Frappe app on the site (`bench --site <site> install-app site_blueprint` and `bench --site <site> migrate`; requires `erpnext` and `hrms` on the site) so it carries the uniform `Company Admin` and `Worker` Role Profiles, their DocType and field permission rules, automatic `Worker` profile assignment on staff-login creation, and the `User.allow_rename = 0` property setter (`project/erpnext-ops/adr/0003-site-blueprint-app`, `project/erpnext-ops/design/architecture/site-blueprint-packaging`, `erpnext/principle/role-based-access`, `erpnext/spec/access-profiles`). Verify both Role Profiles exist and `User.allow_rename` is `0`. Re-running migration against an already installed site is idempotent.
-<!-- /planned-change:site-blueprint-app -->
 
 ### 6. Enable Frappe MCP and OAuth metadata discovery
 

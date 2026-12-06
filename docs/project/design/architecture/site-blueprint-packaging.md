@@ -1,7 +1,5 @@
 ---
 description: Structural design for the site_blueprint Frappe app layout, native Frappe fixture and customization sync mechanics, scoped Worker login assignment hook, and bench container image build.
-delivered_by:
-  - site-blueprint-app
 ---
 
 # Site Blueprint Packaging — Design

@@ -1,7 +1,5 @@
 ---
 description: Repeatable provisioning and runtime enforcement of uniform Company Admin and Worker access profiles, automatic Worker onboarding assignment, and login-rename protection on company ERPNext sites.
-delivered_by:
-  - site-blueprint-app
 ---
 
 # Access Profile Provisioning — Spec

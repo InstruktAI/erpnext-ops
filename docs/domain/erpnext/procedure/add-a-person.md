@@ -46,41 +46,6 @@ Create the staff record for the company with what steps 1 and 2 gave, ensuring
 `Create User Permission` (`create_user_permission`) is **never set** (left off / `0`), and
 read it back (`erpnext/principle/role-based-access`, `erpnext/spec/access-profiles`).
 
-<!-- planned-change:site-blueprint-app -->
-### 4. Create the login from the staff record
-
-Create the person's login from the staff record with ERPNext's own method for it — without
-setting `Create User Permission` — and read back that the staff record names the login, that
-no `User Permission` record was created for it, and whether the login holds the site's
-configured `Worker` access (`erpnext/spec/access-profiles`).
-
-### 5. Confirm or report incomplete access
-
-- **When step 4 confirmed `Worker` access is present:** Tell the company admin that the
-  person is added and what the person can do once signed in: log their hours, the material
-  they take and when they are away. Say that ERPNext mails the person a link to set a
-  password when it creates a login, that this login cannot see whether that mail went out,
-  and that the person confirms receiving it.
-- **When step 4 found that the site did not assign `Worker` access on staff-login
-  creation:** Do not treat onboarding as complete or tell the company admin that the person
-  can already log hours, materials, or absences once signed in. Report clearly that the
-  staff record and login exist without per-person `User Permission` records, and that
-  `Worker` access is still missing and needs the system administrator to complete it before
-  the person can work in ERPNext.
-- In either case, if the company admin explicitly asks to grant `Company Admin` instead of
-  `Worker`, record that wish as a to-do for the system administrator
-  (`erpnext/policy/operating-disciplines`).
-
-## Outputs
-
-- When `Worker` access is confirmed: a staff record for the person, linked to their own
-  `Worker` login with no per-person `User Permission` records, and the company admin knows
-  the person still has to confirm the mail with the link.
-- When the site did not assign `Worker` access on staff-login creation: a staff record
-  linked to the created login with no per-person `User Permission` records, and a clear
-  incomplete-access report awaiting system administrator completion (never reported as
-  completed `Worker` access).
-<!-- change:site-blueprint-app -->
 ### 4. Create the login from the staff record
 
 Create the person's login from the staff record with ERPNext's own method for it — without
@@ -103,7 +68,6 @@ for the system administrator (`erpnext/policy/operating-disciplines`).
 - A staff record for the person, linked to their own `Worker` login, with no per-person
   `User Permission` records.
 - The company admin knows the person still has to confirm the mail with the link.
-<!-- /planned-change:site-blueprint-app -->
 
 ## Recovery
 

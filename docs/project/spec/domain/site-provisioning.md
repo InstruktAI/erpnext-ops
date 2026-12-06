@@ -1,7 +1,5 @@
 ---
 description: Domain model, ownership boundary, and access-provisioning invariants for the site-provisioning bounded context delivering the Frappe site blueprint app.
-delivered_by:
-  - site-blueprint-app
 ---
 
 # Site Provisioning — Spec
