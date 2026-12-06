@@ -1,0 +1,1232 @@
+"""Scenario-bound sandbox acceptance tests for site_blueprint (UC-APP1 through UC-APP7)."""
+
+import json
+import uuid
+from collections import defaultdict
+
+import pytest
+
+from tests.conftest import CleanupTracker, FrappeSandboxClient, JsonObject
+
+SPEC_ID = "project/erpnext-ops/spec/feature/site-provisioning/access-profile-provisioning"
+PERM_ACTIONS = (
+    "select",
+    "read",
+    "write",
+    "create",
+    "delete",
+    "submit",
+    "cancel",
+    "amend",
+    "report",
+    "export",
+    "import",
+    "share",
+    "print",
+    "email",
+)
+SYSTEM_ASSIGNED_ROLES = frozenset({"Administrator", "All", "Desk User", "Guest"})
+STAFF_ONLY_ROLES = frozenset({"Employee", "Employee Self Service"})
+
+
+def _uid() -> str:
+    return uuid.uuid4().hex[:8]
+
+
+def _as_str(value: object) -> str:
+    return value if isinstance(value, str) else ""
+
+
+def _as_int(value: object) -> int:
+    if isinstance(value, bool):
+        return int(value)
+    if isinstance(value, int):
+        return value
+    if isinstance(value, (float, str)):
+        return int(float(value))
+    return 0
+
+
+def _as_float(value: object) -> float:
+    if isinstance(value, (int, float)):
+        return float(value)
+    if isinstance(value, str) and value:
+        return float(value)
+    return 0.0
+
+
+def _as_dict_list(value: object) -> list[JsonObject]:
+    if not isinstance(value, list):
+        return []
+    return [{str(k): v for k, v in item.items()} for item in value if isinstance(item, dict)]
+
+
+def _extract_role_profiles(user_doc: JsonObject) -> set[str]:
+    profiles = {_as_str(row.get("role_profile")) for row in _as_dict_list(user_doc.get("role_profiles"))}
+    profiles.discard("")
+    return profiles
+
+
+def _extract_roles(doc: JsonObject) -> set[str]:
+    roles = {_as_str(row.get("role")) for row in _as_dict_list(doc.get("roles"))}
+    roles.discard("")
+    return roles
+
+
+def _ensure_sandbox_company(admin: FrappeSandboxClient) -> tuple[str, str]:
+    """Return (company_name, company_abbr) from the sandbox site, failing if none exists."""
+    companies = admin.list_docs("Company", fields=["name", "abbr"])
+    for company in companies:
+        if _as_str(company.get("name")) == admin.config.company:
+            return _as_str(company["name"]), _as_str(company["abbr"])
+    if companies:
+        return _as_str(companies[0]["name"]), _as_str(companies[0]["abbr"])
+    raise RuntimeError("sandbox site has no Company configured; run setup wizard before running acceptance tests")
+
+
+def _create_profile_user(
+    admin: FrappeSandboxClient,
+    cleanup: CleanupTracker,
+    *,
+    prefix: str,
+    role_profile: str,
+    password: str,
+) -> tuple[str, FrappeSandboxClient]:
+    email = f"{prefix}-{_uid()}@sandbox.invalid"
+    admin.create_doc(
+        "User",
+        {
+            "email": email,
+            "first_name": prefix.title(),
+            "send_welcome_email": 0,
+            "enabled": 1,
+            "user_type": "System User",
+            "new_password": password,
+            "role_profiles": [{"role_profile": role_profile}],
+        },
+    )
+    cleanup.track_doc("User", email)
+    client = cleanup.track_client(admin.new_session_for(email, password))
+    return email, client
+
+
+def _create_worker_via_company_admin(
+    admin: FrappeSandboxClient,
+    company_admin: FrappeSandboxClient,
+    cleanup: CleanupTracker,
+    *,
+    company: str,
+    prefix: str,
+    password: str,
+    mixed_case_email: bool = False,
+    with_hr_fields: bool = False,
+) -> tuple[str, str, FrappeSandboxClient]:
+    token = _uid()
+    raw_email = f"{prefix.title()}.{token}@Sandbox.Invalid" if mixed_case_email else f"{prefix}-{token}@sandbox.invalid"
+    canonical_email = raw_email.lower()
+
+    emp_payload: JsonObject = {
+        "first_name": f"{prefix.title()}{token}",
+        "gender": _first_doc_name(admin, "Gender"),
+        "date_of_birth": "1992-05-15",
+        "date_of_joining": "2026-01-10",
+        "company": company,
+        "status": "Active",
+    }
+    if with_hr_fields:
+        emp_payload.update(
+            {
+                "person_to_be_contacted": "Alex Emergency",
+                "emergency_phone_number": "+31600000001",
+                "relation": "Partner",
+                "health_details": "No known allergies",
+                "bank_name": "Test Bank",
+                "bank_ac_no": "NL91ABNA0417164300",
+                "iban": "NL91ABNA0417164300",
+                "ctc": 54000,
+                "personal_email": f"private-{token}@sandbox.invalid",
+            }
+        )
+
+    emp = company_admin.create_doc("Employee", emp_payload)
+    emp_name = _as_str(emp["name"])
+    cleanup.track_doc("Employee", emp_name)
+
+    assert _as_int(emp.get("create_user_permission")) == 0
+
+    resp = company_admin.call_method(
+        "erpnext.setup.doctype.employee.employee.create_user",
+        json_body={"employee": emp_name, "email": raw_email, "create_user_permission": 0},
+    )
+    assert resp.status_code == 200, f"create_user failed ({resp.status_code}): {resp.text[:400]}"
+    cleanup.track_doc("User", canonical_email)
+
+    # Set password as Administrator without touching roles or role_profiles.
+    admin.update_doc("User", canonical_email, {"new_password": password, "send_welcome_email": 0})
+    worker_client = cleanup.track_client(admin.new_session_for(canonical_email, password))
+    return emp_name, canonical_email, worker_client
+
+
+def _first_doc_name(admin: FrappeSandboxClient, doctype: str, *, filters: object = None) -> str:
+    rows = admin.list_docs(doctype, fields=["name"], filters=filters, limit=1)
+    if not rows:
+        raise RuntimeError(f"sandbox site is missing required master record for {doctype}")
+    return _as_str(rows[0]["name"])
+
+
+@pytest.mark.integration
+@pytest.mark.spec(SPEC_ID, "UC-APP1")
+def test_provision_uniform_access_profiles(admin_client: FrappeSandboxClient) -> None:
+    """UC-APP1: Installing site_blueprint provisions both profiles, rules, and User.allow_rename=0."""
+    companies_before = {c["name"] for c in admin_client.list_docs("Company", fields=["name"])}
+    users_before = {u["name"] for u in admin_client.list_docs("User", fields=["name"])}
+
+    installed_apps = admin_client.run_bench("list-apps")
+    if "site_blueprint" not in installed_apps.split():
+        admin_client.run_bench("install-app", "site_blueprint")
+
+    company_admin_rp = admin_client.get_doc("Role Profile", "Company Admin")
+    worker_rp = admin_client.get_doc("Role Profile", "Worker")
+    ca_roles = _extract_roles(company_admin_rp)
+    worker_roles = _extract_roles(worker_rp)
+
+    assert "HR Manager" in ca_roles
+    assert "Accounts Manager" in ca_roles
+    assert "Stock Manager" in ca_roles
+    assert "System Manager" not in ca_roles
+    assert worker_roles == {"Employee"}
+    assert "System Manager" not in worker_roles
+
+    user_cdp = admin_client.list_docs(
+        "Custom DocPerm",
+        fields=["role", "permlevel", "read", "create", "write"],
+        filters={"parent": "User", "role": "HR Manager", "permlevel": 0},
+    )
+    assert len(user_cdp) == 1
+    assert _as_int(user_cdp[0]["read"]) == 1
+    assert _as_int(user_cdp[0]["create"]) == 1
+    assert _as_int(user_cdp[0]["write"]) == 0
+
+    allow_rename_ps = admin_client.get_doc("Property Setter", "User-main-allow_rename")
+    assert _as_str(allow_rename_ps.get("value")) == "0"
+
+    cup_default_ps = admin_client.get_doc("Property Setter", "Employee-create_user_permission-default")
+    assert _as_str(cup_default_ps.get("value")) == "0"
+
+    bank_ps = admin_client.get_doc("Property Setter", "Employee-bank_ac_no-permlevel")
+    assert _as_str(bank_ps.get("value")) == "3"
+
+    val_ps = admin_client.get_doc("Property Setter", "Item-valuation_rate-permlevel")
+    assert _as_str(val_ps.get("value")) == "3"
+
+    assert admin_client.count_docs("User Permission") == 0
+    companies_after = {c["name"] for c in admin_client.list_docs("Company", fields=["name"])}
+    users_after = {u["name"] for u in admin_client.list_docs("User", fields=["name"])}
+    assert companies_after == companies_before
+    assert users_after == users_before
+
+
+@pytest.mark.integration
+@pytest.mark.spec(SPEC_ID, "UC-APP2")
+def test_reapply_blueprint_idempotently_on_migration(
+    admin_client: FrappeSandboxClient,
+    cleanup: CleanupTracker,
+) -> None:
+    """UC-APP2: Repeated bench migrate converges blueprint rules without duplicates or disturbing site data."""
+    token = _uid()
+    customer_group = _first_doc_name(admin_client, "Customer Group", filters={"is_group": 0})
+    territory = _first_doc_name(admin_client, "Territory", filters={"is_group": 0})
+
+    customer = admin_client.create_doc(
+        "Customer",
+        {
+            "customer_name": f"Idempotency Customer {token}",
+            "customer_type": "Company",
+            "customer_group": customer_group,
+            "territory": territory,
+        },
+    )
+    customer_name = _as_str(customer["name"])
+    cleanup.track_doc("Customer", customer_name)
+
+    existing_email, _ = _create_profile_user(
+        admin_client,
+        cleanup,
+        prefix="migrate-check",
+        role_profile="Company Admin",
+        password=f"MigratePw!{token}",
+    )
+
+    custom_field = admin_client.create_doc(
+        "Custom Field",
+        {
+            "dt": "Customer",
+            "fieldname": f"sandbox_note_{token}",
+            "label": f"Sandbox Note {token}",
+            "fieldtype": "Data",
+            "insert_after": "customer_name",
+        },
+    )
+    cf_name = _as_str(custom_field["name"])
+    cleanup.track_doc("Custom Field", cf_name)
+
+    unrelated_ps = admin_client.create_doc(
+        "Property Setter",
+        {
+            "doctype_or_field": "DocField",
+            "doc_type": "Customer",
+            "field_name": "customer_name",
+            "property": "bold",
+            "property_type": "Check",
+            "value": "1",
+        },
+    )
+    unrelated_ps_name = _as_str(unrelated_ps["name"])
+    cleanup.track_doc("Property Setter", unrelated_ps_name)
+
+    governed_sample = ("User", "Employee", "Item", "Timesheet", "Stock Entry", "Leave Application")
+    cdp_counts_before = {
+        dt: admin_client.count_docs("Custom DocPerm", filters={"parent": dt}) for dt in governed_sample
+    }
+    blueprint_ps_before = admin_client.count_docs("Property Setter", filters={"module": "Site Blueprint"})
+
+    # Toggle allow_rename to 1 so migration proves convergence back to 0.
+    admin_client.update_doc("Property Setter", "User-main-allow_rename", {"value": "1"})
+    cleanup.track_restore(lambda: admin_client.update_doc("Property Setter", "User-main-allow_rename", {"value": "0"}))
+
+    admin_client.run_bench("migrate")
+    admin_client.run_bench("migrate")
+
+    cdp_counts_after = {dt: admin_client.count_docs("Custom DocPerm", filters={"parent": dt}) for dt in governed_sample}
+    assert cdp_counts_after == cdp_counts_before
+    assert admin_client.count_docs("Property Setter", filters={"module": "Site Blueprint"}) == blueprint_ps_before
+
+    assert _as_str(admin_client.get_doc("Property Setter", "User-main-allow_rename").get("value")) == "0"
+    assert (
+        _as_str(admin_client.get_doc("Customer", customer_name).get("customer_name")) == f"Idempotency Customer {token}"
+    )
+    assert _extract_role_profiles(admin_client.get_doc("User", existing_email)) == {"Company Admin"}
+    assert admin_client.get_doc_response("Custom Field", cf_name).status_code == 200
+    assert _as_str(admin_client.get_doc("Property Setter", unrelated_ps_name).get("value")) == "1"
+
+
+@pytest.mark.integration
+@pytest.mark.spec(SPEC_ID, "UC-APP3")
+def test_company_admin_business_operations_and_worker_onboarding(
+    admin_client: FrappeSandboxClient,
+    cleanup: CleanupTracker,
+) -> None:
+    """UC-APP3: Company Admin runs business ops, configures business settings, and onboards/offboards staff."""
+    company, abbr = _ensure_sandbox_company(admin_client)
+    token = _uid()
+    _, ca_client = _create_profile_user(
+        admin_client,
+        cleanup,
+        prefix="ca-ops",
+        role_profile="Company Admin",
+        password=f"CaOpsPw!{token}",
+    )
+
+    customer_group = _first_doc_name(admin_client, "Customer Group", filters={"is_group": 0})
+    territory = _first_doc_name(admin_client, "Territory", filters={"is_group": 0})
+    item_group = _first_doc_name(admin_client, "Item Group", filters={"is_group": 0})
+    uom = _first_doc_name(admin_client, "UOM")
+
+    customer = ca_client.create_doc(
+        "Customer",
+        {
+            "customer_name": f"Ops Customer {token}",
+            "customer_type": "Company",
+            "customer_group": customer_group,
+            "territory": territory,
+        },
+    )
+    cleanup.track_doc("Customer", _as_str(customer["name"]))
+
+    item = ca_client.create_doc(
+        "Item",
+        {
+            "item_code": f"OPS-ITEM-{token}",
+            "item_name": f"Ops Item {token}",
+            "item_group": item_group,
+            "stock_uom": uom,
+            "is_stock_item": 1,
+            "valuation_rate": 42.5,
+            "standard_rate": 85.0,
+        },
+    )
+    cleanup.track_doc("Item", _as_str(item["name"]))
+
+    warehouse = ca_client.create_doc(
+        "Warehouse",
+        {
+            "warehouse_name": f"Ops Store {token}",
+            "company": company,
+            "parent_warehouse": f"All Warehouses - {abbr}",
+        },
+    )
+    cleanup.track_doc("Warehouse", _as_str(warehouse["name"]))
+
+    project = ca_client.create_doc(
+        "Project",
+        {
+            "project_name": f"Ops Project {token}",
+            "company": company,
+            "customer": _as_str(customer["name"]),
+        },
+    )
+    cleanup.track_doc("Project", _as_str(project["name"]))
+
+    selling_before = _as_int(ca_client.get_doc("Selling Settings", "Selling Settings").get("allow_multiple_items"))
+    toggled = 0 if selling_before else 1
+    ca_client.update_doc("Selling Settings", "Selling Settings", {"allow_multiple_items": toggled})
+    cleanup.track_restore(
+        lambda: admin_client.update_doc(
+            "Selling Settings", "Selling Settings", {"allow_multiple_items": selling_before}
+        )
+    )
+    assert _as_int(ca_client.get_doc("Selling Settings", "Selling Settings").get("allow_multiple_items")) == toggled
+
+    tax_cat = ca_client.create_doc("Tax Category", {"title": f"Ops Tax Cat {token}"})
+    cleanup.track_doc("Tax Category", _as_str(tax_cat["name"]))
+
+    # Staff onboarding with mixed-case email input proves case-insensitive Employee lookup + Worker assignment.
+    _, worker_email, _ = _create_worker_via_company_admin(
+        admin_client,
+        ca_client,
+        cleanup,
+        company=company,
+        prefix="onboarded",
+        password=f"WorkerPw!{token}",
+        mixed_case_email=True,
+    )
+    worker_user = admin_client.get_doc("User", worker_email)
+    assert _extract_role_profiles(worker_user) == {"Worker"}
+    assert "Employee" in _extract_roles(worker_user)
+    assert admin_client.count_docs("User Permission", filters={"user": worker_email}) == 0
+
+    # Departing staff: marking Employee Left disables the linked User login.
+    departing_emp, departing_email, _ = _create_worker_via_company_admin(
+        admin_client,
+        ca_client,
+        cleanup,
+        company=company,
+        prefix="departing",
+        password=f"DepartPw!{token}",
+    )
+    ca_client.update_doc(
+        "Employee",
+        departing_emp,
+        {"status": "Left", "relieving_date": "2026-12-01"},
+    )
+    assert _as_int(admin_client.get_doc("User", departing_email).get("enabled")) == 0
+
+
+@pytest.mark.integration
+@pytest.mark.spec(SPEC_ID, "UC-APP4")
+def test_company_admin_refused_system_and_access_changes(
+    admin_client: FrappeSandboxClient,
+    cleanup: CleanupTracker,
+) -> None:
+    """UC-APP4: Company Admin is refused system settings, access/user mutations, code/layout, integrations, imports."""
+    company, _ = _ensure_sandbox_company(admin_client)
+    token = _uid()
+    _, ca_client = _create_profile_user(
+        admin_client,
+        cleanup,
+        prefix="ca-deny",
+        role_profile="Company Admin",
+        password=f"CaDenyPw!{token}",
+    )
+    _, worker_email, _ = _create_worker_via_company_admin(
+        admin_client,
+        ca_client,
+        cleanup,
+        company=company,
+        prefix="target-worker",
+        password=f"TargetPw!{token}",
+    )
+
+    # 1. Change company statement / system settings
+    sys_settings_before = admin_client.get_doc("System Settings", "System Settings")
+    resp_sys = ca_client.update_doc_response(
+        "System Settings",
+        "System Settings",
+        {"system_name": f"Unauthorized-{token}"},
+    )
+    assert resp_sys.status_code == 403
+    assert admin_client.get_doc("System Settings", "System Settings").get("system_name") == sys_settings_before.get(
+        "system_name"
+    )
+
+    # 2. Assign/change roles or role profiles or create User Permission
+    resp_rp = ca_client.update_doc_response(
+        "User",
+        worker_email,
+        {"role_profiles": [{"role_profile": "Company Admin"}]},
+    )
+    assert resp_rp.status_code == 403
+    assert _extract_role_profiles(admin_client.get_doc("User", worker_email)) == {"Worker"}
+
+    resp_up = ca_client.create_doc_response(
+        "User Permission",
+        {"user": worker_email, "allow": "Company", "for_value": company},
+    )
+    assert resp_up.status_code == 403
+    assert admin_client.count_docs("User Permission", filters={"user": worker_email}) == 0
+
+    # 3. Modify another person's login or rename a login
+    before_first_name = admin_client.get_doc("User", worker_email).get("first_name")
+    resp_mod_user = ca_client.update_doc_response("User", worker_email, {"first_name": "Tampered"})
+    assert resp_mod_user.status_code == 403
+    assert admin_client.get_doc("User", worker_email).get("first_name") == before_first_name
+
+    renamed_email = f"renamed-{token}@sandbox.invalid"
+    resp_rename = ca_client.call_method(
+        "frappe.client.rename_doc",
+        json_body={"doctype": "User", "old_name": worker_email, "new_name": renamed_email},
+    )
+    assert resp_rename.status_code >= 400
+    assert admin_client.get_doc_response("User", worker_email).status_code == 200
+    assert admin_client.get_doc_response("User", renamed_email).status_code == 404
+
+    # 4. Add a custom field, script, workflow, or print layout
+    assert (
+        ca_client.create_doc_response(
+            "Custom Field",
+            {"dt": "Customer", "fieldname": f"denied_{token}", "label": "Denied", "fieldtype": "Data"},
+        ).status_code
+        == 403
+    )
+    assert (
+        ca_client.create_doc_response(
+            "Client Script",
+            {"name": f"denied-script-{token}", "dt": "Customer", "script": "console.log(1);"},
+        ).status_code
+        == 403
+    )
+    assert (
+        ca_client.create_doc_response(
+            "Workflow",
+            {"workflow_name": f"denied-wf-{token}", "document_type": "Customer"},
+        ).status_code
+        == 403
+    )
+    assert (
+        ca_client.create_doc_response(
+            "Print Format",
+            {"name": f"denied-pf-{token}", "doc_type": "Customer", "custom_format": 1},
+        ).status_code
+        == 403
+    )
+
+    # 5. Configure an integration or start a bulk import
+    assert (
+        ca_client.create_doc_response(
+            "Webhook",
+            {
+                "webhook_doctype": "Customer",
+                "webhook_docevent": "after_insert",
+                "request_url": "https://example.invalid/hook",
+            },
+        ).status_code
+        == 403
+    )
+    assert (
+        ca_client.create_doc_response(
+            "Data Import",
+            {"reference_doctype": "Customer", "import_type": "Insert New Records"},
+        ).status_code
+        == 403
+    )
+
+
+@pytest.mark.integration
+@pytest.mark.spec(SPEC_ID, "UC-APP5")
+def test_worker_site_work_visibility_and_own_entry_writes(
+    admin_client: FrappeSandboxClient,
+    cleanup: CleanupTracker,
+) -> None:
+    """UC-APP5: Worker reads shared site context with private/financial fields hidden and writes own entries."""
+    company, abbr = _ensure_sandbox_company(admin_client)
+    token = _uid()
+    _, ca_client = _create_profile_user(
+        admin_client,
+        cleanup,
+        prefix="ca-w5",
+        role_profile="Company Admin",
+        password=f"CaW5Pw!{token}",
+    )
+
+    worker_a_emp, worker_a_email, worker_a = _create_worker_via_company_admin(
+        admin_client,
+        ca_client,
+        cleanup,
+        company=company,
+        prefix="worker-a",
+        password=f"WorkerAPw!{token}",
+    )
+    colleague_emp, _, colleague = _create_worker_via_company_admin(
+        admin_client,
+        ca_client,
+        cleanup,
+        company=company,
+        prefix="worker-b",
+        password=f"WorkerBPw!{token}",
+        with_hr_fields=True,
+    )
+
+    customer_group = _first_doc_name(admin_client, "Customer Group", filters={"is_group": 0})
+    territory = _first_doc_name(admin_client, "Territory", filters={"is_group": 0})
+    item_group = _first_doc_name(admin_client, "Item Group", filters={"is_group": 0})
+    uom = _first_doc_name(admin_client, "UOM")
+    activity_type = _first_doc_name(admin_client, "Activity Type")
+
+    customer = ca_client.create_doc(
+        "Customer",
+        {
+            "customer_name": f"Site Customer {token}",
+            "customer_type": "Company",
+            "customer_group": customer_group,
+            "territory": territory,
+        },
+    )
+    customer_name = _as_str(customer["name"])
+    cleanup.track_doc("Customer", customer_name)
+
+    address = ca_client.create_doc(
+        "Address",
+        {
+            "address_title": f"Site Address {token}",
+            "address_type": "Office",
+            "address_line1": "100 Main Street",
+            "city": "Utrecht",
+            "country": _first_doc_name(admin_client, "Country"),
+            "links": [{"link_doctype": "Customer", "link_name": customer_name}],
+        },
+    )
+    address_name = _as_str(address["name"])
+    cleanup.track_doc("Address", address_name)
+
+    item = ca_client.create_doc(
+        "Item",
+        {
+            "item_code": f"SITE-MAT-{token}",
+            "item_name": f"Site Material {token}",
+            "item_group": item_group,
+            "stock_uom": uom,
+            "is_stock_item": 1,
+            "valuation_rate": 37.5,
+            "standard_rate": 75.0,
+        },
+    )
+    item_code = _as_str(item["name"])
+    cleanup.track_doc("Item", item_code)
+
+    src_wh = ca_client.create_doc(
+        "Warehouse",
+        {
+            "warehouse_name": f"Source Store {token}",
+            "company": company,
+            "parent_warehouse": f"All Warehouses - {abbr}",
+        },
+    )
+    src_wh_name = _as_str(src_wh["name"])
+    cleanup.track_doc("Warehouse", src_wh_name)
+
+    dst_wh = ca_client.create_doc(
+        "Warehouse",
+        {
+            "warehouse_name": f"Van Store {token}",
+            "company": company,
+            "parent_warehouse": f"All Warehouses - {abbr}",
+        },
+    )
+    dst_wh_name = _as_str(dst_wh["name"])
+    cleanup.track_doc("Warehouse", dst_wh_name)
+
+    project = ca_client.create_doc(
+        "Project",
+        {
+            "project_name": f"Site Job {token}",
+            "company": company,
+            "customer": customer_name,
+            "estimated_costing": 12500.0,
+        },
+    )
+    project_name = _as_str(project["name"])
+    cleanup.track_doc("Project", project_name)
+
+    colleague_ts = colleague.create_doc(
+        "Timesheet",
+        {
+            "company": company,
+            "employee": colleague_emp,
+            "time_logs": [
+                {
+                    "activity_type": activity_type,
+                    "from_time": "2026-12-01 08:00:00",
+                    "hours": 2.0,
+                    "project": project_name,
+                    "billing_rate": 95.0,
+                    "costing_rate": 45.0,
+                }
+            ],
+        },
+    )
+    colleague_ts_name = _as_str(colleague_ts["name"])
+    cleanup.track_doc("Timesheet", colleague_ts_name)
+
+    colleague_leave = colleague.create_doc(
+        "Leave Application",
+        {
+            "employee": colleague_emp,
+            "leave_type": "Leave Without Pay",
+            "from_date": "2026-12-18",
+            "to_date": "2026-12-18",
+            "description": "Family appointment",
+            "company": company,
+        },
+    )
+    colleague_leave_name = _as_str(colleague_leave["name"])
+    cleanup.track_doc("Leave Application", colleague_leave_name)
+
+    public_event = colleague.create_doc(
+        "Event",
+        {
+            "subject": f"Site Briefing {token}",
+            "starts_on": "2026-12-19 09:00:00",
+            "event_type": "Public",
+        },
+    )
+    public_event_name = _as_str(public_event["name"])
+    cleanup.track_doc("Event", public_event_name)
+
+    # Shared site-work reads + field hiding comparison (Worker vs Company Admin)
+    worker_colleague_view = worker_a.get_doc("Employee", colleague_emp)
+    ca_colleague_view = ca_client.get_doc("Employee", colleague_emp)
+    assert _as_str(worker_colleague_view.get("date_of_birth")) == "1992-05-15"
+    assert _as_str(worker_colleague_view.get("person_to_be_contacted")) == "Alex Emergency"
+    assert _as_str(worker_colleague_view.get("health_details")) == "No known allergies"
+    assert _as_str(worker_colleague_view.get("bank_ac_no")) == ""
+    assert _as_str(worker_colleague_view.get("bank_name")) == ""
+    assert _as_str(worker_colleague_view.get("iban")) == ""
+    assert _as_str(worker_colleague_view.get("personal_email")) == ""
+    assert _as_float(worker_colleague_view.get("ctc")) == 0.0
+    assert _as_str(ca_colleague_view.get("bank_ac_no")) == "NL91ABNA0417164300"
+    assert _as_str(ca_colleague_view.get("bank_name")) == "Test Bank"
+    assert _as_float(ca_colleague_view.get("ctc")) == 54000.0
+
+    worker_item_view = worker_a.get_doc("Item", item_code)
+    ca_item_view = ca_client.get_doc("Item", item_code)
+    assert _as_float(worker_item_view.get("valuation_rate")) == 0.0
+    assert _as_float(worker_item_view.get("standard_rate")) == 0.0
+    assert _as_float(ca_item_view.get("valuation_rate")) == 37.5
+    assert _as_float(ca_item_view.get("standard_rate")) == 75.0
+
+    assert (
+        worker_a.list_docs_response("Bin", fields=["name", "item_code", "warehouse", "actual_qty"]).status_code == 200
+    )
+    assert _as_str(worker_a.get_doc("Customer", customer_name).get("name")) == customer_name
+    assert _as_str(worker_a.get_doc("Address", address_name).get("name")) == address_name
+
+    worker_project_view = worker_a.get_doc("Project", project_name)
+    assert _as_str(worker_project_view.get("name")) == project_name
+    assert _as_float(worker_project_view.get("estimated_costing")) == 0.0
+
+    worker_colleague_ts = worker_a.get_doc("Timesheet", colleague_ts_name)
+    assert _as_str(worker_colleague_ts.get("name")) == colleague_ts_name
+    assert _as_float(worker_colleague_ts.get("total_billable_amount")) == 0.0
+
+    worker_colleague_leave = worker_a.get_doc("Leave Application", colleague_leave_name)
+    assert _as_str(worker_colleague_leave.get("description")) == "Family appointment"
+    assert _as_str(worker_a.get_doc("Event", public_event_name).get("name")) == public_event_name
+
+    # Own-entry writes: Timesheet (create -> submit -> cancel)
+    own_ts = worker_a.create_doc(
+        "Timesheet",
+        {
+            "company": company,
+            "employee": worker_a_emp,
+            "time_logs": [
+                {
+                    "activity_type": activity_type,
+                    "from_time": "2026-12-02 08:00:00",
+                    "hours": 3.0,
+                    "project": project_name,
+                }
+            ],
+        },
+    )
+    own_ts_name = _as_str(own_ts["name"])
+    cleanup.track_doc("Timesheet", own_ts_name)
+
+    submit_resp = worker_a.submit_doc_response("Timesheet", own_ts_name)
+    assert submit_resp.status_code == 200
+    assert _as_int(worker_a.get_doc("Timesheet", own_ts_name).get("docstatus")) == 1
+
+    cancel_resp = worker_a.cancel_doc_response("Timesheet", own_ts_name)
+    assert cancel_resp.status_code == 200
+    assert _as_int(worker_a.get_doc("Timesheet", own_ts_name).get("docstatus")) == 2
+
+    # Draft Stock Entry (never submitted -> zero Stock Ledger Entry postings)
+    own_se = worker_a.create_doc(
+        "Stock Entry",
+        {
+            "stock_entry_type": "Material Transfer",
+            "company": company,
+            "items": [
+                {
+                    "item_code": item_code,
+                    "qty": 2,
+                    "s_warehouse": src_wh_name,
+                    "t_warehouse": dst_wh_name,
+                    "allow_zero_valuation_rate": 1,
+                }
+            ],
+        },
+    )
+    own_se_name = _as_str(own_se["name"])
+    cleanup.track_doc("Stock Entry", own_se_name)
+    assert _as_int(own_se.get("docstatus")) == 0
+
+    # Own Leave Application
+    own_leave = worker_a.create_doc(
+        "Leave Application",
+        {
+            "employee": worker_a_emp,
+            "leave_type": "Leave Without Pay",
+            "from_date": "2026-12-21",
+            "to_date": "2026-12-21",
+            "description": "Dentist",
+            "company": company,
+        },
+    )
+    cleanup.track_doc("Leave Application", _as_str(own_leave["name"]))
+    assert _as_int(own_leave.get("docstatus")) == 0
+
+    # Own Event
+    own_event = worker_a.create_doc(
+        "Event",
+        {
+            "subject": f"Worker Calendar {token}",
+            "starts_on": "2026-12-22 10:00:00",
+            "event_type": "Public",
+        },
+    )
+    cleanup.track_doc("Event", _as_str(own_event["name"]))
+
+    # Dedicated-action note via add_comment
+    comment_resp = worker_a.call_method(
+        "frappe.desk.form.utils.add_comment",
+        json_body={
+            "reference_doctype": "Project",
+            "reference_name": project_name,
+            "content": "Completed site walk-through",
+            "comment_email": worker_a_email,
+            "comment_by": "Worker A",
+        },
+    )
+    assert comment_resp.status_code == 200
+    comment_msg = comment_resp.json().get("message")
+    if isinstance(comment_msg, dict) and isinstance(comment_msg.get("name"), str):
+        cleanup.track_doc("Comment", comment_msg["name"])
+
+
+@pytest.mark.integration
+@pytest.mark.spec(SPEC_ID, "UC-APP6")
+def test_worker_refused_unauthorized_edits_financial_access_and_rename(
+    admin_client: FrappeSandboxClient,
+    cleanup: CleanupTracker,
+) -> None:
+    """UC-APP6: Worker is refused colleague edits, stock submit, leave self-approval, rename, finance, attendance, projects."""
+    company, abbr = _ensure_sandbox_company(admin_client)
+    token = _uid()
+    _, ca_client = _create_profile_user(
+        admin_client,
+        cleanup,
+        prefix="ca-w6",
+        role_profile="Company Admin",
+        password=f"CaW6Pw!{token}",
+    )
+
+    worker_a_emp, worker_a_email, worker_a = _create_worker_via_company_admin(
+        admin_client,
+        ca_client,
+        cleanup,
+        company=company,
+        prefix="w6-a",
+        password=f"W6APw!{token}",
+    )
+    worker_b_emp, _, worker_b = _create_worker_via_company_admin(
+        admin_client,
+        ca_client,
+        cleanup,
+        company=company,
+        prefix="w6-b",
+        password=f"W6BPw!{token}",
+    )
+
+    item_group = _first_doc_name(admin_client, "Item Group", filters={"is_group": 0})
+    uom = _first_doc_name(admin_client, "UOM")
+    activity_type = _first_doc_name(admin_client, "Activity Type")
+
+    item = ca_client.create_doc(
+        "Item",
+        {
+            "item_code": f"W6-ITEM-{token}",
+            "item_name": f"W6 Item {token}",
+            "item_group": item_group,
+            "stock_uom": uom,
+            "is_stock_item": 1,
+            "valuation_rate": 25.0,
+        },
+    )
+    item_code = _as_str(item["name"])
+    cleanup.track_doc("Item", item_code)
+
+    wh_a = ca_client.create_doc(
+        "Warehouse",
+        {"warehouse_name": f"W6 Store A {token}", "company": company, "parent_warehouse": f"All Warehouses - {abbr}"},
+    )
+    wh_a_name = _as_str(wh_a["name"])
+    cleanup.track_doc("Warehouse", wh_a_name)
+
+    wh_b = ca_client.create_doc(
+        "Warehouse",
+        {"warehouse_name": f"W6 Store B {token}", "company": company, "parent_warehouse": f"All Warehouses - {abbr}"},
+    )
+    wh_b_name = _as_str(wh_b["name"])
+    cleanup.track_doc("Warehouse", wh_b_name)
+
+    project = ca_client.create_doc("Project", {"project_name": f"W6 Project {token}", "company": company})
+    project_name = _as_str(project["name"])
+    cleanup.track_doc("Project", project_name)
+
+    # Records owned by worker_b
+    b_ts = worker_b.create_doc(
+        "Timesheet",
+        {
+            "company": company,
+            "employee": worker_b_emp,
+            "time_logs": [
+                {
+                    "activity_type": activity_type,
+                    "from_time": "2026-12-03 08:00:00",
+                    "hours": 1.0,
+                    "project": project_name,
+                }
+            ],
+        },
+    )
+    b_ts_name = _as_str(b_ts["name"])
+    cleanup.track_doc("Timesheet", b_ts_name)
+    assert worker_b.submit_doc_response("Timesheet", b_ts_name).status_code == 200
+
+    b_se = worker_b.create_doc(
+        "Stock Entry",
+        {
+            "stock_entry_type": "Material Transfer",
+            "company": company,
+            "items": [
+                {
+                    "item_code": item_code,
+                    "qty": 1,
+                    "s_warehouse": wh_a_name,
+                    "t_warehouse": wh_b_name,
+                    "allow_zero_valuation_rate": 1,
+                }
+            ],
+        },
+    )
+    b_se_name = _as_str(b_se["name"])
+    cleanup.track_doc("Stock Entry", b_se_name)
+
+    b_event = worker_b.create_doc(
+        "Event",
+        {"subject": f"Worker B Event {token}", "starts_on": "2026-12-23 09:00:00", "event_type": "Public"},
+    )
+    b_event_name = _as_str(b_event["name"])
+    cleanup.track_doc("Event", b_event_name)
+
+    b_leave = worker_b.create_doc(
+        "Leave Application",
+        {
+            "employee": worker_b_emp,
+            "leave_type": "Leave Without Pay",
+            "from_date": "2026-12-24",
+            "to_date": "2026-12-24",
+            "description": "Personal",
+            "company": company,
+        },
+    )
+    b_leave_name = _as_str(b_leave["name"])
+    cleanup.track_doc("Leave Application", b_leave_name)
+
+    # Private attendance record for worker_b
+    b_att = admin_client.create_doc(
+        "Attendance",
+        {
+            "employee": worker_b_emp,
+            "attendance_date": "2026-12-04",
+            "status": "Present",
+            "company": company,
+        },
+    )
+    b_att_name = _as_str(b_att["name"])
+    cleanup.track_doc("Attendance", b_att_name)
+
+    # Own draft Stock Entry and Leave Application for worker_a
+    a_se = worker_a.create_doc(
+        "Stock Entry",
+        {
+            "stock_entry_type": "Material Transfer",
+            "company": company,
+            "items": [
+                {
+                    "item_code": item_code,
+                    "qty": 1,
+                    "s_warehouse": wh_a_name,
+                    "t_warehouse": wh_b_name,
+                    "allow_zero_valuation_rate": 1,
+                }
+            ],
+        },
+    )
+    a_se_name = _as_str(a_se["name"])
+    cleanup.track_doc("Stock Entry", a_se_name)
+
+    a_leave = worker_a.create_doc(
+        "Leave Application",
+        {
+            "employee": worker_a_emp,
+            "leave_type": "Leave Without Pay",
+            "from_date": "2026-12-28",
+            "to_date": "2026-12-28",
+            "description": "Own request",
+            "company": company,
+        },
+    )
+    a_leave_name = _as_str(a_leave["name"])
+    cleanup.track_doc("Leave Application", a_leave_name)
+
+    # 1. Change, cancel, or delete colleague's records -> refused
+    assert worker_a.cancel_doc_response("Timesheet", b_ts_name).status_code == 403
+    assert worker_a.delete_doc_response("Timesheet", b_ts_name).status_code == 403
+    assert _as_int(admin_client.get_doc("Timesheet", b_ts_name).get("docstatus")) == 1
+
+    assert worker_a.update_doc_response("Stock Entry", b_se_name, {"remarks": "tampered"}).status_code == 403
+    assert worker_a.delete_doc_response("Stock Entry", b_se_name).status_code == 403
+
+    assert worker_a.update_doc_response("Event", b_event_name, {"subject": "Tampered"}).status_code == 403
+    assert worker_a.delete_doc_response("Event", b_event_name).status_code == 403
+    assert _as_str(admin_client.get_doc("Event", b_event_name).get("subject")) == f"Worker B Event {token}"
+
+    assert (
+        worker_a.update_doc_response("Leave Application", b_leave_name, {"description": "Tampered"}).status_code == 403
+    )
+    assert worker_a.delete_doc_response("Leave Application", b_leave_name).status_code == 403
+    assert _as_str(admin_client.get_doc("Leave Application", b_leave_name).get("description")) == "Personal"
+
+    # 2. Submit own Stock Entry or approve/submit own Leave Application -> refused
+    assert worker_a.submit_doc_response("Stock Entry", a_se_name).status_code == 403
+    assert _as_int(admin_client.get_doc("Stock Entry", a_se_name).get("docstatus")) == 0
+
+    worker_a.update_doc_response("Leave Application", a_leave_name, {"status": "Approved"})
+    assert _as_str(admin_client.get_doc("Leave Application", a_leave_name).get("status")) == "Open"
+    assert worker_a.submit_doc_response("Leave Application", a_leave_name).status_code == 403
+    assert _as_int(admin_client.get_doc("Leave Application", a_leave_name).get("docstatus")) == 0
+
+    # 3. Rename own login to an unused valid email -> refused
+    unused_email = f"worker-renamed-{token}@sandbox.invalid"
+    rename_resp = worker_a.call_method(
+        "frappe.client.rename_doc",
+        json_body={"doctype": "User", "old_name": worker_a_email, "new_name": unused_email},
+    )
+    assert rename_resp.status_code >= 400
+    assert admin_client.get_doc_response("User", worker_a_email).status_code == 200
+    assert admin_client.get_doc_response("User", unused_email).status_code == 404
+
+    # 4. Read Sales Invoice, Payment Entry, GL Entry -> refused
+    assert worker_a.list_docs_response("Sales Invoice").status_code == 403
+    assert worker_a.list_docs_response("Payment Entry").status_code == 403
+    assert worker_a.list_docs_response("GL Entry").status_code == 403
+
+    # 5. Read another person's Attendance -> refused
+    assert worker_a.get_doc_response("Attendance", b_att_name).status_code == 403
+
+    # 6. Create Project or Task -> refused
+    assert (
+        worker_a.create_doc_response(
+            "Project", {"project_name": f"Denied Proj {token}", "company": company}
+        ).status_code
+        == 403
+    )
+    assert worker_a.create_doc_response("Task", {"subject": f"Denied Task {token}"}).status_code == 403
+
+
+@pytest.mark.integration
+@pytest.mark.spec(SPEC_ID, "UC-APP7")
+def test_system_administrator_reach_and_controlled_profile_assignment(
+    admin_client: FrappeSandboxClient,
+    cleanup: CleanupTracker,
+) -> None:
+    """UC-APP7: System Admin keeps full expected reach, Company Admin is never overridden, rename recovery works."""
+    company, _ = _ensure_sandbox_company(admin_client)
+    token = _uid()
+
+    enabled_roles = {
+        _as_str(row["name"])
+        for row in admin_client.list_docs("Role", fields=["name"], filters={"disabled": 0})
+        if _as_str(row.get("name"))
+    }
+    assignable_roles = enabled_roles - SYSTEM_ASSIGNED_ROLES - STAFF_ONLY_ROLES
+    sysadmin_effective_roles = assignable_roles | {"All", "Desk User"}
+
+    sysadmin_email = f"sysadmin-{token}@sandbox.invalid"
+    admin_client.create_doc(
+        "User",
+        {
+            "email": sysadmin_email,
+            "first_name": "SysAdmin",
+            "send_welcome_email": 0,
+            "enabled": 1,
+            "user_type": "System User",
+            "new_password": f"SysAdminPw!{token}",
+            "roles": [{"role": role} for role in sorted(assignable_roles)],
+        },
+    )
+    cleanup.track_doc("User", sysadmin_email)
+    created_sysadmin = admin_client.get_doc("User", sysadmin_email)
+    assert assignable_roles.issubset(_extract_roles(created_sysadmin))
+
+    # Effective-reach diff across every DocType on the site (Custom DocPerm overrides standard DocPerm per DocType).
+    all_doctypes = {
+        _as_str(row["name"])
+        for row in admin_client.list_docs("DocType", fields=["name"], filters={"istable": 0})
+        if _as_str(row.get("name"))
+    }
+    raw_custom_perms = admin_client.list_docs("Custom DocPerm", fields=["*"])
+    custom_by_dt: dict[str, list[JsonObject]] = defaultdict(list)
+    for row in raw_custom_perms:
+        parent = _as_str(row.get("parent"))
+        if parent in all_doctypes:
+            custom_by_dt[parent].append(row)
+
+    # Read standard DocPerm rows via bench execute (DocPerm is a child table not exposed on /api/resource).
+    std_perms_json = admin_client.run_bench(
+        "execute",
+        "frappe.get_all",
+        "--args",
+        json.dumps(["DocPerm"]),
+        "--kwargs",
+        json.dumps({"fields": ["parent", "role", "permlevel", *PERM_ACTIONS], "limit_page_length": 0}),
+    )
+    std_rows = _as_dict_list(json.loads(std_perms_json))
+    std_by_dt: dict[str, list[JsonObject]] = defaultdict(list)
+    for row in std_rows:
+        parent = _as_str(row.get("parent"))
+        if parent in all_doctypes:
+            std_by_dt[parent].append(row)
+
+    unexplained_gaps: list[tuple[str, int, str, list[tuple[str, int]]]] = []
+    for dt in sorted(all_doctypes):
+        effective_rows = custom_by_dt[dt] if dt in custom_by_dt else std_by_dt.get(dt, [])
+        by_key_all: dict[tuple[int, str], set[tuple[str, int]]] = defaultdict(set)
+        by_key_sysadmin: set[tuple[int, str]] = set()
+        for row in effective_rows:
+            role = _as_str(row.get("role"))
+            if role not in enabled_roles:
+                continue
+            lvl = _as_int(row.get("permlevel"))
+            if_owner = _as_int(row.get("if_owner"))
+            for action in PERM_ACTIONS:
+                if _as_int(row.get(action)):
+                    by_key_all[(lvl, action)].add((role, if_owner))
+                    if role in sysadmin_effective_roles and if_owner == 0:
+                        by_key_sysadmin.add((lvl, action))
+        for (lvl, action), grants in sorted(by_key_all.items()):
+            if (lvl, action) in by_key_sysadmin:
+                continue
+            unexpected = [
+                (role, if_owner)
+                for role, if_owner in grants
+                if role != "Administrator" and role not in STAFF_ONLY_ROLES and if_owner == 0
+            ]
+            if unexpected:
+                unexplained_gaps.append((dt, lvl, action, sorted(unexpected)))
+
+    assert unexplained_gaps == [], f"unexplained System Administrator reach gaps: {unexplained_gaps}"
+
+    # Assigning Company Admin to an authorized login (even with an Employee record) is never overridden by Worker hook.
+    auth_email = f"authorized-ca-{token}@sandbox.invalid"
+    auth_emp = admin_client.create_doc(
+        "Employee",
+        {
+            "first_name": f"AuthCA{token}",
+            "gender": _first_doc_name(admin_client, "Gender"),
+            "date_of_birth": "1985-03-10",
+            "date_of_joining": "2026-01-01",
+            "company": company,
+            "status": "Active",
+        },
+    )
+    auth_emp_name = _as_str(auth_emp["name"])
+    cleanup.track_doc("Employee", auth_emp_name)
+
+    admin_client.create_doc(
+        "User",
+        {
+            "email": auth_email,
+            "first_name": "AuthorizedCA",
+            "send_welcome_email": 0,
+            "enabled": 1,
+            "user_type": "System User",
+            "new_password": f"AuthCaPw!{token}",
+            "role_profiles": [{"role_profile": "Company Admin"}],
+        },
+    )
+    cleanup.track_doc("User", auth_email)
+    admin_client.update_doc("Employee", auth_emp_name, {"user_id": auth_email})
+    auth_user = admin_client.get_doc("User", auth_email)
+    assert _extract_role_profiles(auth_user) == {"Company Admin"}
+
+    # Controlled admin rename recovery: enable allow_rename, rename throwaway user, restore to 0, confirm non-admin refused.
+    old_email = f"rename-old-{token}@sandbox.invalid"
+    new_email = f"rename-new-{token}@sandbox.invalid"
+    throwaway_pw = f"RenamePw!{token}"
+    admin_client.create_doc(
+        "User",
+        {
+            "email": old_email,
+            "first_name": "RenameMe",
+            "send_welcome_email": 0,
+            "enabled": 1,
+            "user_type": "System User",
+            "new_password": throwaway_pw,
+            "role_profiles": [{"role_profile": "Worker"}],
+        },
+    )
+    cleanup.track_doc("User", old_email)
+    cleanup.track_doc("User", new_email)
+
+    cleanup.track_restore(lambda: admin_client.update_doc("Property Setter", "User-main-allow_rename", {"value": "0"}))
+    admin_client.update_doc("Property Setter", "User-main-allow_rename", {"value": "1"})
+    try:
+        rename_ok = admin_client.call_method(
+            "frappe.client.rename_doc",
+            json_body={"doctype": "User", "old_name": old_email, "new_name": new_email},
+        )
+        assert rename_ok.status_code == 200, f"admin rename failed: {rename_ok.text[:300]}"
+    finally:
+        admin_client.update_doc("Property Setter", "User-main-allow_rename", {"value": "0"})
+
+    assert admin_client.get_doc_response("User", new_email).status_code == 200
+    assert _as_str(admin_client.get_doc("Property Setter", "User-main-allow_rename").get("value")) == "0"
+
+    renamed_client = cleanup.track_client(admin_client.new_session_for(new_email, throwaway_pw))
+    refused_again = renamed_client.call_method(
+        "frappe.client.rename_doc",
+        json_body={"doctype": "User", "old_name": new_email, "new_name": f"rename-denied-{token}@sandbox.invalid"},
+    )
+    assert refused_again.status_code >= 400

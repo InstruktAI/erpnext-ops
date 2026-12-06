@@ -22,7 +22,7 @@ from tools.build_skill import ROOT, BuildError, build
 PLUGIN = "erpnext"
 CLAUDE = ROOT / "node_modules" / ".bin" / "claude"
 VERSION = re.compile(r"^v\d+\.\d+\.\d+$")
-LINT_PATHS = ("tools", "apps/site_blueprint", "image/install_local_app.py")
+LINT_PATHS = ("tools", "apps/site_blueprint", "image/install_local_app.py", "tests")
 
 
 class Task(StrEnum):

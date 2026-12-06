@@ -1,0 +1,306 @@
+"""Typed sandbox client, fail-fast boundary configuration, and cleanup fixtures for e2e tests."""
+
+import json
+import os
+import subprocess
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
+from urllib.parse import quote
+
+import pytest
+import requests
+
+JsonObject = dict[str, object]
+
+
+class FrappeRequestError(RuntimeError):
+    """Raised when a Frappe HTTP API call returns an unexpected error status."""
+
+    def __init__(self, method: str, path: str, status_code: int, body: str) -> None:
+        super().__init__(f"{method} {path} returned HTTP {status_code}: {body[:400]}")
+        self.status_code = status_code
+        self.body = body
+
+
+@dataclass(frozen=True)
+class SandboxConfig:
+    """Validated runtime coordinates for the dedicated sandbox ERPNext site."""
+
+    base_url: str
+    site: str
+    admin_password: str
+    bench_container: str
+    company: str
+
+    @classmethod
+    def from_environment(cls) -> "SandboxConfig":
+        base_url = os.environ.get("ERPNEXT_SANDBOX_URL", "").strip().rstrip("/")
+        site = os.environ.get("ERPNEXT_SANDBOX_SITE", "").strip()
+        admin_password = os.environ.get("ERPNEXT_SANDBOX_ADMIN_PASSWORD", "").strip()
+        bench_container = os.environ.get("ERPNEXT_SANDBOX_BENCH_CONTAINER", "").strip()
+        company = os.environ.get("ERPNEXT_SANDBOX_COMPANY", "Sandbox Co").strip()
+
+        missing = [
+            name
+            for name, value in (
+                ("ERPNEXT_SANDBOX_URL", base_url),
+                ("ERPNEXT_SANDBOX_SITE", site),
+                ("ERPNEXT_SANDBOX_ADMIN_PASSWORD", admin_password),
+                ("ERPNEXT_SANDBOX_BENCH_CONTAINER", bench_container),
+            )
+            if not value
+        ]
+        if missing:
+            raise RuntimeError(f"missing required sandbox environment variables: {', '.join(missing)}")
+        if "sandbox" not in site.lower():
+            raise RuntimeError(f"refusing to run acceptance tests against non-sandbox site '{site}'")
+        return cls(
+            base_url=base_url,
+            site=site,
+            admin_password=admin_password,
+            bench_container=bench_container,
+            company=company,
+        )
+
+
+def _as_json_object(value: object, context: str) -> JsonObject:
+    if not isinstance(value, dict):
+        raise TypeError(f"expected JSON object for {context}, got {type(value).__name__}")
+    return {str(k): v for k, v in value.items()}
+
+
+def _as_json_list(value: object, context: str) -> list[JsonObject]:
+    if not isinstance(value, list):
+        raise TypeError(f"expected JSON list for {context}, got {type(value).__name__}")
+    return [_as_json_object(item, f"{context}[]") for item in value]
+
+
+class FrappeSandboxClient:
+    """Typed HTTP and bench client for a single authenticated user on the sandbox site."""
+
+    def __init__(self, config: SandboxConfig) -> None:
+        self.config = config
+        self._session = requests.Session()
+        self._session.headers.update({"Host": config.site, "Accept": "application/json"})
+
+    def close(self) -> None:
+        self._session.close()
+
+    def request(
+        self,
+        method: str,
+        path: str,
+        *,
+        params: dict[str, str] | None = None,
+        json_body: JsonObject | None = None,
+        data: dict[str, str] | None = None,
+    ) -> requests.Response:
+        url = f"{self.config.base_url}{path}"
+        return self._session.request(
+            method=method,
+            url=url,
+            params=params,
+            json=json_body,
+            data=data,
+            timeout=60,
+        )
+
+    def _expect_ok(self, response: requests.Response, method: str, path: str) -> JsonObject:
+        if response.status_code >= 400:
+            raise FrappeRequestError(method, path, response.status_code, response.text)
+        return _as_json_object(response.json(), f"{method} {path}")
+
+    def login(self, user: str, password: str) -> None:
+        response = self.request("POST", "/api/method/login", data={"usr": user, "pwd": password})
+        self._expect_ok(response, "POST", "/api/method/login")
+
+    def new_session_for(self, user: str, password: str) -> "FrappeSandboxClient":
+        client = FrappeSandboxClient(self.config)
+        client.login(user, password)
+        return client
+
+    def get_doc(self, doctype: str, name: str) -> JsonObject:
+        path = f"/api/resource/{quote(doctype, safe='')}/{quote(name, safe='')}"
+        payload = self._expect_ok(self.request("GET", path), "GET", path)
+        return _as_json_object(payload.get("data"), f"GET {path} data")
+
+    def get_doc_response(self, doctype: str, name: str) -> requests.Response:
+        path = f"/api/resource/{quote(doctype, safe='')}/{quote(name, safe='')}"
+        return self.request("GET", path)
+
+    def list_docs(
+        self,
+        doctype: str,
+        *,
+        fields: list[str] | None = None,
+        filters: object = None,
+        limit: int = 0,
+    ) -> list[JsonObject]:
+        path = f"/api/resource/{quote(doctype, safe='')}"
+        params: dict[str, str] = {"limit_page_length": str(limit)}
+        if fields is not None:
+            params["fields"] = json.dumps(fields)
+        if filters is not None:
+            params["filters"] = json.dumps(filters)
+        payload = self._expect_ok(self.request("GET", path, params=params), "GET", path)
+        return _as_json_list(payload.get("data"), f"GET {path} data")
+
+    def list_docs_response(
+        self,
+        doctype: str,
+        *,
+        fields: list[str] | None = None,
+        filters: object = None,
+        limit: int = 20,
+    ) -> requests.Response:
+        path = f"/api/resource/{quote(doctype, safe='')}"
+        params: dict[str, str] = {"limit_page_length": str(limit)}
+        if fields is not None:
+            params["fields"] = json.dumps(fields)
+        if filters is not None:
+            params["filters"] = json.dumps(filters)
+        return self.request("GET", path, params=params)
+
+    def count_docs(self, doctype: str, *, filters: object = None) -> int:
+        body: JsonObject = {"doctype": doctype}
+        if filters is not None:
+            body["filters"] = filters
+        response = self.call_method("frappe.client.get_count", json_body=body)
+        payload = self._expect_ok(response, "POST", "/api/method/frappe.client.get_count")
+        raw = payload.get("message")
+        if not isinstance(raw, int):
+            raise TypeError(f"expected integer count for {doctype}, got {raw!r}")
+        return raw
+
+    def create_doc(self, doctype: str, payload: JsonObject) -> JsonObject:
+        path = f"/api/resource/{quote(doctype, safe='')}"
+        result = self._expect_ok(self.request("POST", path, json_body=payload), "POST", path)
+        return _as_json_object(result.get("data"), f"POST {path} data")
+
+    def create_doc_response(self, doctype: str, payload: JsonObject) -> requests.Response:
+        path = f"/api/resource/{quote(doctype, safe='')}"
+        return self.request("POST", path, json_body=payload)
+
+    def update_doc(self, doctype: str, name: str, payload: JsonObject) -> JsonObject:
+        path = f"/api/resource/{quote(doctype, safe='')}/{quote(name, safe='')}"
+        result = self._expect_ok(self.request("PUT", path, json_body=payload), "PUT", path)
+        return _as_json_object(result.get("data"), f"PUT {path} data")
+
+    def update_doc_response(self, doctype: str, name: str, payload: JsonObject) -> requests.Response:
+        path = f"/api/resource/{quote(doctype, safe='')}/{quote(name, safe='')}"
+        return self.request("PUT", path, json_body=payload)
+
+    def delete_doc_response(self, doctype: str, name: str) -> requests.Response:
+        path = f"/api/resource/{quote(doctype, safe='')}/{quote(name, safe='')}"
+        return self.request("DELETE", path)
+
+    def delete_doc(self, doctype: str, name: str) -> None:
+        response = self.delete_doc_response(doctype, name)
+        if response.status_code != 404:
+            self._expect_ok(response, "DELETE", f"/api/resource/{doctype}/{name}")
+
+    def call_method(
+        self,
+        method: str,
+        *,
+        json_body: JsonObject | None = None,
+        params: dict[str, str] | None = None,
+        http_method: str = "POST",
+    ) -> requests.Response:
+        path = f"/api/method/{method}"
+        return self.request(http_method, path, params=params, json_body=json_body)
+
+    def submit_doc_response(self, doctype: str, name: str) -> requests.Response:
+        doc = self.get_doc(doctype, name)
+        return self.call_method("frappe.client.submit", json_body={"doc": doc})
+
+    def cancel_doc_response(self, doctype: str, name: str) -> requests.Response:
+        return self.call_method("frappe.client.cancel", json_body={"doctype": doctype, "name": name})
+
+    def run_bench(self, *args: str) -> str:
+        # docker exec -> bench is an external CLI with no in-process Python API from the host test runner.
+        command = ("docker", "exec", self.config.bench_container, "bench", "--site", self.config.site, *args)
+        completed = subprocess.run(command, capture_output=True, text=True, check=True)
+        return completed.stdout
+
+
+class CleanupTracker:
+    """Tracks created sandbox records and state restores for guaranteed LIFO teardown."""
+
+    def __init__(self, admin: FrappeSandboxClient) -> None:
+        self._admin = admin
+        self._records: list[tuple[str, str]] = []
+        self._restores: list[Callable[[], object]] = []
+        self._clients: list[FrappeSandboxClient] = []
+
+    def track_doc(self, doctype: str, name: str) -> None:
+        self._records.append((doctype, name))
+
+    def track_restore(self, callback: Callable[[], object]) -> None:
+        self._restores.append(callback)
+
+    def track_client(self, client: FrappeSandboxClient) -> FrappeSandboxClient:
+        self._clients.append(client)
+        return client
+
+    def cleanup(self) -> None:
+        errors: list[str] = []
+        for client in self._clients:
+            client.close()
+        for callback in reversed(self._restores):
+            try:
+                callback()
+            except Exception as exc:  # noqa: BLE001 — cleanup must continue through all tracked restores
+                errors.append(f"restore failed: {exc}")
+        non_users = [(dt, name) for dt, name in reversed(self._records) if dt != "User"]
+        users = [(dt, name) for dt, name in reversed(self._records) if dt == "User"]
+        for doctype, name in (*non_users, *users):
+            try:
+                resp = self._admin.get_doc_response(doctype, name)
+                if resp.status_code == 404:
+                    continue
+                if resp.status_code == 200:
+                    data = _as_json_object(resp.json().get("data"), f"cleanup {doctype}/{name}")
+                    if data.get("docstatus") == 1:
+                        self._admin.cancel_doc_response(doctype, name)
+                if doctype == "Employee":
+                    self._admin.update_doc_response(doctype, name, {"user_id": ""})
+                self._admin.delete_doc(doctype, name)
+            except Exception as exc:  # noqa: BLE001 — cleanup must attempt every tracked record
+                errors.append(f"delete {doctype}/{name} failed: {exc}")
+        if errors:
+            raise RuntimeError("sandbox cleanup errors:\n" + "\n".join(errors))
+
+
+@pytest.fixture(scope="session")
+def sandbox_config() -> SandboxConfig:
+    return SandboxConfig.from_environment()
+
+
+@pytest.fixture(scope="session")
+def admin_client(sandbox_config: SandboxConfig) -> Iterator[FrappeSandboxClient]:
+    client = FrappeSandboxClient(sandbox_config)
+    client.login("Administrator", sandbox_config.admin_password)
+    initial_gl = client.count_docs("GL Entry")
+    initial_sle = client.count_docs("Stock Ledger Entry")
+    try:
+        yield client
+    finally:
+        try:
+            final_gl = client.count_docs("GL Entry")
+            final_sle = client.count_docs("Stock Ledger Entry")
+            assert final_gl == initial_gl, f"expected zero new GL Entry rows (before={initial_gl}, after={final_gl})"
+            assert final_sle == initial_sle, (
+                f"expected zero new Stock Ledger Entry rows (before={initial_sle}, after={final_sle})"
+            )
+        finally:
+            client.close()
+
+
+@pytest.fixture
+def cleanup(admin_client: FrappeSandboxClient) -> Iterator[CleanupTracker]:
+    tracker = CleanupTracker(admin_client)
+    try:
+        yield tracker
+    finally:
+        tracker.cleanup()
