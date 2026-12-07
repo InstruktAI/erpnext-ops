@@ -57,11 +57,14 @@ a site app is `project/erpnext-ops/adr/0004-sign-in-provider-as-version-bound-fr
   2. the legacy `hostname` key is absent or equal to it;
   3. the `frappe` Social Login Key base URL is absent or equal to it, since that value
      otherwise names the issuer in the OpenID discovery document, ID tokens and user info;
-  4. the served address of the request equals it, comparing scheme and host without regard
-     to case.
+  4. the served address of the request, as Frappe's request URL renders it (scheme and host
+     lower-cased by the web framework), equals it exactly.
 
-  The emitted issuer is the configured value. The resolver never raises: an error while
-  resolving counts as no trusted issuer.
+  The emitted issuer is the configured value. Because a trusted issuer equals the served
+  address exactly, every address the site derives from the request — the site-root resource,
+  the site's own authorization-server entry and the endpoint URLs in the discovery documents —
+  is the canonical issuer. The resolver never raises: an error while resolving counts as no
+  trusted issuer.
 - **Changes sit behind validation.** The issuer is resolved after Frappe and oauthlib have
   validated the authorization request and before an authorization code is created, so an
   untrusted issuer is answered directly and leaves no code behind. Only two outputs are
@@ -69,13 +72,19 @@ a site app is `project/erpnext-ops/adr/0004-sign-in-provider-as-version-bound-fr
   error oauthlib itself redirects to the validated callback), and the consent page's denial
   target. The redirect of an anonymous visitor to the login page and the errors Frappe answers
   directly as JSON are untouched.
-- **Issuer travels with the response.** The issuer is added to the part of the callback
-  address the effective response mode put the response in (query or fragment), after the
-  callback's own query. A part that already names an issuer is refused directly.
+- **Issuer travels with the response.** The issuer is added to the component of the callback
+  address (query or fragment) in which oauthlib placed the response it produced — the one
+  carrying `code`, `error` or the issued tokens — after the callback's own query. Frappe
+  hands oauthlib the validated callback and credentials without the requested response mode,
+  so that component is always the grant's default for the response type (query for `code`,
+  fragment for response types that return tokens), whatever `response_mode` the client sent.
+  A response not carried in exactly one component, or whose component already names an
+  issuer, is refused directly.
 - **Denial built from validated credentials.** The consent page's denial target is the
   validated callback address with `error=access_denied`, the original state and the issuer,
-  in the part the effective response mode selects; it replaces the stock target that appended
-  to the raw request's callback.
+  in the component the grant's own responses use for that response type, so a denial and an
+  approval of the same request travel in the same component. It replaces the stock target
+  that appended to the raw request's callback.
 - **Discovery follows the resolver.** With a trusted issuer, the RFC 8414 authorization-server
   document and the OpenID discovery document name the canonical issuer and carry
   `authorization_response_iss_parameter_supported`. Without one, both keep their stock content
@@ -86,7 +95,9 @@ a site app is `project/erpnext-ops/adr/0004-sign-in-provider-as-version-bound-fr
   `/.well-known/oauth-protected-resource/api/v2/mcp`, when `Show Protected Resource Metadata`
   and `Enable MCP` are on and the issuer is trusted, receives the site-root
   protected-resource document with its resource replaced by the canonical issuer followed by
-  `/api/v2/mcp`. Otherwise that path keeps its stock answer, the site-root document. No other
+  `/api/v2/mcp` and the canonical issuer as the site's own authorization server, keeping any
+  further authorization servers the site-root document lists. Otherwise that path keeps its
+  stock answer, the site-root document. No other
   path changes, and no MCP scope is added.
 - **MCP endpoint challenge.** When a response to a request for exactly `/api/v2/mcp` carries an
   authentication challenge, `Enable MCP` is on and the issuer is trusted, the challenge points
@@ -168,6 +179,9 @@ sequenceDiagram
   new image.
 - **A request reaches a site under another host name.** The served address disagrees with
   the configured one and that request's authorization is refused.
+- **A public address configured in another form than the site renders.** A `host_name` with
+  upper-case letters, a default port or a trailing slash never equals the served address
+  exactly, so the site fails closed until the value is written as the site renders it.
 - **A registered callback already carries an issuer in its query.** Authorization responses
   to it are refused directly instead of carrying two issuers.
 - **Upstream Frappe adds native authorization-response issuer support.** The patch set for
