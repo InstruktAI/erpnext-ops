@@ -22,7 +22,7 @@ from tools.build_skill import ROOT, BuildError, build
 PLUGIN = "erpnext"
 CLAUDE = ROOT / "node_modules" / ".bin" / "claude"
 VERSION = re.compile(r"^v\d+\.\d+\.\d+$")
-LINT_PATHS = ("tools", "apps/site_blueprint", "image/install_local_app.py", "tests")
+LINT_PATHS = ("tools", "apps/site_blueprint", "image/install_local_app.py", "image/apply_frappe_patches.py", "tests")
 
 
 class Task(StrEnum):
@@ -87,9 +87,10 @@ def build_plugin() -> None:
 
 
 def test() -> None:
-    """Build the plugin from the documents and validate the plugin and the marketplace file."""
+    """Build and validate the plugin and run in-process functional tests."""
     build_plugin()
     validate(f"dist/{PLUGIN}", ".")
+    run("uv", "run", "--frozen", "pytest", "-m", "functional")
 
 
 def e2e() -> None:
