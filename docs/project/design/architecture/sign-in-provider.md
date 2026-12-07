@@ -12,8 +12,7 @@ Defines how the bench image owned by `project/erpnext-ops/spec/domain/site-provi
 realizes `project/erpnext-ops/spec/feature/site-provisioning/mcp-client-sign-in` on every
 site it serves: which points of Frappe's OAuth provider change, how the canonical issuer is
 resolved, how the image build binds the change to one Frappe version, and what image rollout
-and site migration change on a site. The decision to patch Frappe rather than extend it from
-a site app is `project/erpnext-ops/adr/0004-sign-in-provider-as-version-bound-frappe-patch`.
+and site migration change on a site.
 
 ## Inputs/Outputs
 
