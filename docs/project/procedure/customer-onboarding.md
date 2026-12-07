@@ -13,14 +13,14 @@ organization holds the `erpnext` plugin and receives its updates without anyone 
 and the provider holds no seat in the company's Claude organization. What the company is
 and uses in ERPNext is on record as its facts, and its access has been proven by test.
 
-The company itself is onboarded by `general/procedure/company/onboarding/overview`: its intake, its
+The company itself is onboarded by `company/procedure/onboarding/overview`: its intake, its
 home on the computer, its knowledge, its messaging connector, its services and the proof
 that a person is answered. That procedure runs this one where the company works with
 ERPNext, before ERPNext is connected as one of the company's services.
 
 ## Preconditions
 
-- The company is being onboarded through `general/procedure/company/onboarding/overview`, whose
+- The company is being onboarded through `company/procedure/onboarding/overview`, whose
   intake gave the company's name, key, business owner, organizer, and area owners with their
   canonical email addresses.
 - The system administrator is present to answer the intake.
@@ -140,8 +140,8 @@ Each person then connects it once and signs in with their own ERPNext login unde
 canonical email address.
 
 For the company's agent, connect ERPNext as one of the company's services through
-`general/procedure/company/onboarding/services/erpnext` alongside
-`general/procedure/company/onboarding/service-connection` once the site and its people's
+`company/procedure/onboarding/services/erpnext` alongside
+`company/procedure/onboarding/service-connection` once the site and its people's
 logins exist: ensure the site's MCP endpoint
 (`project/erpnext-ops/adr/0001-frappe-mcp-server-is-the-erp-agent-surface`) is declared
 with `speaker_login: sign-in`, live OAuth discovery and validation are complete, and prove
@@ -258,9 +258,9 @@ their own login and read it back as another.
 - [project/erpnext-ops/adr/0003-site-blueprint-app](../adr/0003-site-blueprint-app.md)
 - [project/erpnext-ops/procedure/create-site](create-site.md)
 - [project/erpnext-ops/procedure/company-site-setup](company-site-setup.md)
-- general/procedure/company/onboarding/overview
-- general/procedure/company/onboarding/service-connection
-- general/procedure/company/onboarding/services/erpnext
+- company/procedure/onboarding/overview
+- company/procedure/onboarding/service-connection
+- company/procedure/onboarding/services/erpnext
 - [erpnext/principle/business-and-system](../../domain/erpnext/principle/business-and-system.md)
 - [erpnext/principle/role-based-access](../../domain/erpnext/principle/role-based-access.md)
 - [erpnext/policy/documents-convention](../../domain/erpnext/policy/documents-convention.md)

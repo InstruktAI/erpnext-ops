@@ -19,7 +19,7 @@ exposing the bootstrap `Administrator` identity.
   `<company>.erpnext.instrukt.ai`), and its bootstrap `Administrator` credentials are
   reachable through the approved secret channel (`project/erpnext-ops/procedure/create-site`).
 - The company key (`<company>`) and required company details are known, and the company's
-  home exists in `instrukt` (`general/procedure/company/onboarding/overview`). Deployment
+  home exists in `instrukt` (`company/procedure/onboarding/overview`). Deployment
   state and bootstrap `Administrator` credentials live in itsUP; the company's MCP server
   declaration and any machine-local secrets live in the company's `instrukt` home, never in
   the company's repository (`erpnext/spec/company-layout`).
@@ -70,15 +70,15 @@ Install and migrate the `site_blueprint` Frappe app on the site (`bench --site <
 Enable Frappe's built-in Streamable HTTP MCP server (`System Settings > AI Agents > Enable
 MCP`) and OAuth metadata discovery in `OAuth Settings` (`Show Auth Server Metadata` and
 `Show Protected Resource Metadata`) so the site serves `/api/v2/mcp` and exposes RFC 9728 /
-RFC 8414 metadata (`general/procedure/company/onboarding/services/erpnext`). Verify live
+RFC 8414 metadata (`company/procedure/onboarding/services/erpnext`). Verify live
 discovery against `https://<company>.erpnext.instrukt.ai/api/v2/mcp` (or
 `https://<site-fqdn>/api/v2/mcp`) with `instrukt mcp discover`.
 
 ### 7. Register the site's MCP server in `instrukt`
 
 Register the tenant site in the company's `instrukt` `mcp` declarations through
-`general/procedure/company/onboarding/services/erpnext` and
-`general/procedure/company/onboarding/service-connection`: use the site's `/api/v2/mcp`
+`company/procedure/onboarding/services/erpnext` and
+`company/procedure/onboarding/service-connection`: use the site's `/api/v2/mcp`
 endpoint (`https://<company>.erpnext.instrukt.ai/api/v2/mcp` or
 `https://<site-fqdn>/api/v2/mcp`), per-site OAuth issuer scope (`https://<site-fqdn>`), and
 `speaker_login: sign-in`, then validate the company home (`instrukt config validate
@@ -150,7 +150,7 @@ work begins. Confirm `instrukt config validate --company <company>` is clean and
   is incomplete even when user creation succeeded; repair the sender and resend the native
   password-reset message.
 - If `/api/v2/mcp` returns 404 or `instrukt mcp discover` finds no OAuth metadata, follow
-  the recovery steps in `general/procedure/company/onboarding/services/erpnext` (confirm
+  the recovery steps in `company/procedure/onboarding/services/erpnext` (confirm
   Frappe v16+, `Enable MCP`, and `OAuth Settings` metadata flags) before retrying.
 - If an existing API secret cannot decrypt, inspect the site's encryption key before treating
   the credential as wrong.
@@ -178,9 +178,9 @@ logs, or shell history.
 - [project/erpnext-ops/procedure/customer-onboarding](customer-onboarding.md)
 - [project/erpnext-ops/procedure/create-site](create-site.md)
 - [project/erpnext-ops/procedure/email-account](email-account.md)
-- general/procedure/company/onboarding/overview
-- general/procedure/company/onboarding/service-connection
-- general/procedure/company/onboarding/services/erpnext
+- company/procedure/onboarding/overview
+- company/procedure/onboarding/service-connection
+- company/procedure/onboarding/services/erpnext
 - [erpnext/concept/multi-tenancy](../../domain/erpnext/concept/multi-tenancy.md)
 - [erpnext/spec/access-profiles](../../domain/erpnext/spec/access-profiles.md)
 - [erpnext/spec/company-layout](../../domain/erpnext/spec/company-layout.md)
