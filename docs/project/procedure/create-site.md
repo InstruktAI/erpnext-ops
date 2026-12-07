@@ -35,6 +35,7 @@ project-specific shape:
 
 1. **`itsup pull`**, then locate the ERPNext desired-state files with
    `itsup projects erpnext`.
+<!-- planned-change:site-opt-in-oauth-response-issuer -->
 2. **Add the site to the provisioning file.** Append its FQDN and dedicated
    admin-password variable name to `sites.json`, then expose that variable to the existing
    `erpnext-create-sites` service. An entry may also list the applications the site needs
@@ -43,6 +44,21 @@ project-specific shape:
    `bench new-site --install-app erpnext "$SITE_NAME"` for sites whose directory does not
    exist, sets each site's `host_name` to its HTTPS FQDN, and installs each listed
    application the site does not have yet.
+<!-- change:site-opt-in-oauth-response-issuer -->
+2. **Add the site to the provisioning file.** Append its FQDN and dedicated
+   admin-password variable name to `sites.json`, then expose that variable to the existing
+   `erpnext-create-sites` service. An entry may also list the applications the site needs
+   beyond ERPNext; an application can be listed only when the image the stack runs
+   contains it. The single service reads every entry and runs guarded, idempotent
+   `bench new-site --install-app erpnext "$SITE_NAME"` for sites whose directory does not
+   exist, sets each site's `host_name` to its canonical lowercase HTTPS FQDN (no trailing
+   slash or default port), and installs each listed application the site does not have yet.
+   That configured HTTPS `host_name` is a sign-in prerequisite: every site on the bench
+   image refuses OAuth sign-in and omits issuer and MCP-endpoint resource discovery unless
+   `host_name` matches the served address with no conflicting issuer configuration
+   (`project/erpnext-ops/spec/feature/site-provisioning/mcp-client-sign-in`,
+   `project/erpnext-ops/design/architecture/sign-in-provider`).
+<!-- /planned-change:site-opt-in-oauth-response-issuer -->
 3. **Add the FQDN to the ingress certificate.** The ERPNext project has one HTTP ingress
    row for `erpnext-frontend`. Keep its first site as `tls.main` and add every other site
    under `tls.sans`. itsUP renders one router with a combined exact-domain Host rule, one
@@ -86,6 +102,18 @@ secret per site is never shared across tenants. Site creation is complete only w
 verifiably answers; handing an unverified site to business onboarding wastes the next agent's
 session on infra diagnosis.
 
+<!-- planned:site-opt-in-oauth-response-issuer -->
+Sign-in issuer and MCP-endpoint resource discovery are carried in the bench image rather than
+in per-site state: rolling out a new image updates every site on the bench together (verify
+every site's `host_name` before rollout), rolling back is restarting on the previous image,
+and `bench --site all migrate` is idempotent with no effect on sign-in or discovery
+(`project/erpnext-ops/design/architecture/sign-in-provider`).
+<!-- /planned:site-opt-in-oauth-response-issuer -->
+
 ## See Also
 
 - [project/erpnext-ops/procedure/delete-site](delete-site.md)
+<!-- planned:site-opt-in-oauth-response-issuer -->
+- [project/erpnext-ops/spec/feature/site-provisioning/mcp-client-sign-in](../spec/feature/site-provisioning/mcp-client-sign-in.md)
+- [project/erpnext-ops/design/architecture/sign-in-provider](../design/architecture/sign-in-provider.md)
+<!-- /planned:site-opt-in-oauth-response-issuer -->
