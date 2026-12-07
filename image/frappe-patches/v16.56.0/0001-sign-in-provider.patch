@@ -31,21 +31,22 @@ index 3e9b82f..0a4d6bf 100644
  
  
 diff --git a/frappe/integrations/oauth2.py b/frappe/integrations/oauth2.py
-index 6234ce8..60e7b25 100644
+index 6234ce8..709183c 100644
 --- a/frappe/integrations/oauth2.py
 +++ b/frappe/integrations/oauth2.py
 @@ -1,8 +1,9 @@
  import datetime
  import json
- from typing import Literal, cast
+-from typing import Literal, cast
 -from urllib.parse import quote, urlencode, urlparse
++from typing import Literal, TypedDict, cast
 +from urllib.parse import parse_qsl, quote, urlencode, urlparse, urlsplit
  
 +from oauthlib import common as oauthlib_common
  from oauthlib.oauth2 import FatalClientError, OAuth2Error
  from oauthlib.openid.connect.core.endpoints.pre_configured import Server as WebApplicationServer
  from pydantic import ValidationError
-@@ -34,6 +35,161 @@ ENDPOINTS = {
+@@ -34,6 +35,168 @@ ENDPOINTS = {
  	"introspection_endpoint": "/api/method/frappe.integrations.oauth2.introspect_token",
  }
  
@@ -54,8 +55,15 @@ index 6234ce8..60e7b25 100644
 +RESPONSE_PARAM_KEYS = frozenset({"code", "error", "access_token", "id_token"})
 +
 +
++class _OAuthCredentials(TypedDict):
++	redirect_uri: str
++	response_type: str
++	state: str | None
++	request: oauthlib_common.Request
++
++
 +def _resolve_trusted_issuer() -> str | None:
-+	site = getattr(frappe.local, "site", "unknown")
++	site = str(getattr(frappe.local, "site", "unknown"))
 +	try:
 +		host_name = frappe.conf.get("host_name")
 +		if not isinstance(host_name, str) or not host_name:
@@ -133,7 +141,7 @@ index 6234ce8..60e7b25 100644
 +		return None
 +
 +
-+def _grant_uses_fragment(server: WebApplicationServer, credentials: dict) -> bool:
++def _grant_uses_fragment(server: WebApplicationServer, credentials: _OAuthCredentials) -> bool:
 +	handler = server.response_types[credentials["response_type"]]
 +	if hasattr(handler, "_handler_for_request"):
 +		grant = handler._handler_for_request(credentials["request"])
@@ -153,20 +161,20 @@ index 6234ce8..60e7b25 100644
 +	return any(key == "iss" for key, _ in parse_qsl(component, keep_blank_values=True))
 +
 +
-+def _refuse_authorization(description: str):
++def _refuse_authorization(description: str) -> None:
 +	frappe.logger("oauth").warning(
 +		"Refused OAuth authorization for site %s: %s",
 +		getattr(frappe.local, "site", "unknown"),
 +		description,
 +	)
-+	return generate_json_error_response(
++	generate_json_error_response(
 +		frappe._dict({"error": "server_error", "description": description, "status_code": 503})
 +	)
 +
 +
 +def _prepare_authorization_issuer(
 +	server: WebApplicationServer,
-+	credentials: dict,
++	credentials: _OAuthCredentials,
 +) -> tuple[str | None, bool | None, str | None]:
 +	issuer = _resolve_trusted_issuer()
 +	if issuer is None:
@@ -193,21 +201,21 @@ index 6234ce8..60e7b25 100644
 +	target_params = fragment_params if fragment_has_response else query_params
 +	if any(key == "iss" for key, _ in target_params):
 +		return None
-+	return oauthlib_common.add_params_to_uri(location, [("iss", issuer)], fragment=fragment_has_response)
++	return str(oauthlib_common.add_params_to_uri(location, [("iss", issuer)], fragment=fragment_has_response))
 +
 +
-+def _build_denial_target(credentials: dict, issuer: str, use_fragment: bool) -> str:
++def _build_denial_target(credentials: _OAuthCredentials, issuer: str, use_fragment: bool) -> str:
 +	params: list[tuple[str, str]] = [("error", "access_denied")]
 +	state = credentials.get("state")
 +	if state is not None:
 +		params.append(("state", str(state)))
 +	params.append(("iss", issuer))
-+	return oauthlib_common.add_params_to_uri(credentials["redirect_uri"], params, fragment=use_fragment)
++	return str(oauthlib_common.add_params_to_uri(credentials["redirect_uri"], params, fragment=use_fragment))
 +
  
  def get_oauth_server():
  	if not getattr(frappe.local, "oauth_server", None):
-@@ -68,19 +224,30 @@ def approve(*args, **kwargs):
+@@ -68,19 +231,32 @@ def approve(*args, **kwargs):
  	r = frappe.request
  
  	try:
@@ -217,16 +225,17 @@ index 6234ce8..60e7b25 100644
  			frappe.flags.oauth_credentials,
 -		) = get_oauth_server().validate_authorization_request(r.url, r.method, r.get_data(), r.headers)
 +		) = server.validate_authorization_request(r.url, r.method, r.get_data(), r.headers)
-+
+ 
+-		headers, _body, _status = get_oauth_server().create_authorization_response(
 +		# Resolve issuer and guard against duplicate iss before create_authorization_response,
 +		# because OAuthWebRequestValidator.save_authorization_code commits immediately.
 +		issuer, _use_fragment, refusal_reason = _prepare_authorization_issuer(
 +			server, frappe.flags.oauth_credentials
 +		)
 +		if issuer is None:
-+			return _refuse_authorization(refusal_reason or "OAuth authorization issuer cannot be verified")
- 
--		headers, _body, _status = get_oauth_server().create_authorization_response(
++			_refuse_authorization(refusal_reason or "OAuth authorization issuer cannot be verified")
++			return
++
 +		headers, _body, _status = server.create_authorization_response(
  			uri=frappe.flags.oauth_credentials["redirect_uri"],
  			body=r.get_data(),
@@ -237,11 +246,12 @@ index 6234ce8..60e7b25 100644
 -		uri = headers.get("Location", None)
 +		uri = _append_issuer_to_location(headers.get("Location", None), issuer)
 +		if uri is None:
-+			return _refuse_authorization("OAuth authorization response cannot carry a unique issuer")
++			_refuse_authorization("OAuth authorization response cannot carry a unique issuer")
++			return
  
  		frappe.local.response["type"] = "redirect"
  		frappe.local.response["location"] = uri
-@@ -100,7 +267,6 @@ def authorize(**kwargs):
+@@ -100,7 +276,6 @@ def authorize(**kwargs):
  		)
  
  	success_url = "/api/method/frappe.integrations.oauth2.approve?" + encode_params(sanitize_kwargs(kwargs))
@@ -249,7 +259,7 @@ index 6234ce8..60e7b25 100644
  
  	if frappe.session.user == "Guest":
  		# Force login, redirect to preauth again.
-@@ -112,10 +278,19 @@ def authorize(**kwargs):
+@@ -112,10 +287,20 @@ def authorize(**kwargs):
  	else:
  		try:
  			r = frappe.request
@@ -266,11 +276,12 @@ index 6234ce8..60e7b25 100644
 +				server, frappe.flags.oauth_credentials
 +			)
 +			if issuer is None or use_fragment is None:
-+				return _refuse_authorization(refusal_reason or "OAuth authorization issuer cannot be verified")
++				_refuse_authorization(refusal_reason or "OAuth authorization issuer cannot be verified")
++				return
  
  			skip_auth = frappe.db.get_value(
  				"OAuth Client",
-@@ -132,20 +307,24 @@ def authorize(**kwargs):
+@@ -132,20 +317,25 @@ def authorize(**kwargs):
  			)
  
  			if skip_auth or (get_oauth_settings().skip_authorization == "Auto" and unrevoked_tokens):
@@ -284,7 +295,8 @@ index 6234ce8..60e7b25 100644
  				)
 +				uri = _append_issuer_to_location(headers.get("Location"), issuer)
 +				if uri is None:
-+					return _refuse_authorization("OAuth authorization response cannot carry a unique issuer")
++					_refuse_authorization("OAuth authorization response cannot carry a unique issuer")
++					return
  				frappe.local.response["type"] = "redirect"
 -				frappe.local.response["location"] = headers.get("Location")
 +				frappe.local.response["location"] = uri
@@ -297,7 +309,7 @@ index 6234ce8..60e7b25 100644
  				# Show Allow/Deny screen.
  				response_html_params = frappe._dict(
  					{
-@@ -224,27 +403,29 @@ def openid_profile(*args, **kwargs):
+@@ -224,27 +414,29 @@ def openid_profile(*args, **kwargs):
  def get_openid_configuration():
  	response = Response()
  	response.mimetype = "application/json"
@@ -348,7 +360,7 @@ index 6234ce8..60e7b25 100644
  	return response
  
  
-@@ -333,7 +514,8 @@ def _get_authorization_server_metadata():
+@@ -333,7 +525,8 @@ def _get_authorization_server_metadata():
  		is an unsafe practice, so code is the only supported response type.
  	"""
  
@@ -358,7 +370,7 @@ index 6234ce8..60e7b25 100644
  	metadata = dict(
  		issuer=issuer,
  		authorization_endpoint=f"{issuer}{ENDPOINTS['authorization_endpoint']}",
-@@ -350,6 +532,9 @@ def _get_authorization_server_metadata():
+@@ -350,6 +543,9 @@ def _get_authorization_server_metadata():
  		code_challenge_methods_supported=["S256"],
  	)
  
@@ -368,7 +380,7 @@ index 6234ce8..60e7b25 100644
  	if frappe.get_cached_value("OAuth Settings", "OAuth Settings", "enable_dynamic_client_registration"):
  		metadata["registration_endpoint"] = f"{issuer}/api/method/frappe.integrations.oauth2.register_client"
  
-@@ -453,6 +638,13 @@ def _get_protected_resource_metadata():
+@@ -453,6 +649,13 @@ def _get_protected_resource_metadata():
  	oauth_settings = cast(OAuthSettings, frappe.get_cached_doc("OAuth Settings", ignore_permissions=True))
  	resource = get_resource_url()
  	authorization_servers = [resource]
