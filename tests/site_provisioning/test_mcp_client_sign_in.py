@@ -136,14 +136,17 @@ cfg_path = Path("/home/frappe/frappe-bench/sites", site, "site_config.json")
 cfg_path.write_text(payload, encoding="utf-8")
 
 def find_gunicorn() -> tuple[int, set[int]]:
+    self_pid = os.getpid()
     procs: dict[int, int] = {}
     for entry in os.listdir("/proc"):
         if not entry.isdigit():
             continue
         pid = int(entry)
+        if pid == self_pid:
+            continue
         try:
-            cmdline = Path(f"/proc/{pid}/cmdline").read_bytes().decode("utf-8", "ignore")
-            if "gunicorn" not in cmdline or "frappe.app:application" not in cmdline:
+            args = [part.decode("utf-8", "ignore") for part in Path(f"/proc/{pid}/cmdline").read_bytes().split(bytes([0])) if part]
+            if "frappe.app:application" not in args or not any("gunicorn" in arg for arg in args):
                 continue
             stat_text = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8")
             ppid = int(stat_text.rsplit(")", 1)[1].split()[1])
@@ -198,7 +201,7 @@ def _track_baseline_settings(admin: FrappeSandboxClient, cleanup: CleanupTracker
         "show_auth_server_metadata": oauth_before.get("show_auth_server_metadata", 0),
         "show_protected_resource_metadata": oauth_before.get("show_protected_resource_metadata", 0),
         "enable_dynamic_client_registration": oauth_before.get("enable_dynamic_client_registration", 0),
-        "skip_authorization": oauth_before.get("skip_authorization", "Force"),
+        "skip_authorization": oauth_before.get("skip_authorization", 0),
     }
     saved_system: JsonObject = {
         "enable_mcp": system_before.get("enable_mcp", 0),
@@ -213,7 +216,7 @@ def _track_baseline_settings(admin: FrappeSandboxClient, cleanup: CleanupTracker
             "show_auth_server_metadata": 1,
             "show_protected_resource_metadata": 1,
             "enable_dynamic_client_registration": 1,
-            "skip_authorization": "Force",
+            "skip_authorization": 0,
         },
     )
     admin.update_doc("System Settings", "System Settings", {"enable_mcp": 1})
@@ -732,8 +735,8 @@ def test_automatic_consent_with_active_grant_returns_issuer(
     )
     assert seed_token_resp.status_code == 200
 
-    # Switch OAuth Settings to Auto and verify second authorization skips consent with iss.
-    admin_client.update_doc("OAuth Settings", "OAuth Settings", {"skip_authorization": "Auto"})
+    # Enable OAuth Settings skip_authorization (Auto) and verify second authorization skips consent with iss.
+    admin_client.update_doc("OAuth Settings", "OAuth Settings", {"skip_authorization": 1})
     verifier_2, challenge_2 = _pkce_pair()
     state_2 = f"st-auto-{_uid()}"
     auto_resp = worker.request(
