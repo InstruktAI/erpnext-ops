@@ -67,14 +67,6 @@ Install and migrate the `site_blueprint` Frappe app on the site (`bench --site <
 
 ### 6. Enable Frappe MCP and OAuth metadata discovery
 
-<!-- planned-change:site-opt-in-oauth-response-issuer -->
-Enable Frappe's built-in Streamable HTTP MCP server (`System Settings > AI Agents > Enable
-MCP`) and OAuth metadata discovery in `OAuth Settings` (`Show Auth Server Metadata` and
-`Show Protected Resource Metadata`) so the site serves `/api/v2/mcp` and exposes RFC 9728 /
-RFC 8414 metadata (`company/procedure/onboarding/services/erpnext`). Verify live
-discovery against `https://<company>.erpnext.instrukt.ai/api/v2/mcp` (or
-`https://<site-fqdn>/api/v2/mcp`) with `instrukt mcp discover`.
-<!-- change:site-opt-in-oauth-response-issuer -->
 Enable Frappe's built-in Streamable HTTP MCP server (`System Settings > AI Agents > Enable
 MCP`) and OAuth metadata discovery in `OAuth Settings` (`Show Auth Server Metadata` and
 `Show Protected Resource Metadata`) so the site serves `/api/v2/mcp` and exposes RFC 9728 /
@@ -87,7 +79,6 @@ discovery against `https://<company>.erpnext.instrukt.ai/api/v2/mcp` (or
 `https://<site-fqdn>/api/v2/mcp`) with `instrukt mcp discover`, confirming that discovery
 identifies the `/api/v2/mcp` endpoint as the protected resource under the site's canonical
 HTTPS issuer and advertises authorization-response issuer support.
-<!-- /planned-change:site-opt-in-oauth-response-issuer -->
 
 ### 7. Register the site's MCP server in `instrukt`
 
@@ -143,14 +134,9 @@ work begins. Confirm `instrukt config validate --company <company>` is clean and
 - The company is operable end to end: a quotation converts to an order, an invoice posts,
   and a payment records without further configuration.
 - ERPNext `Company` record inside the site.
-<!-- planned-change:site-opt-in-oauth-response-issuer -->
-- Frappe MCP (`/api/v2/mcp`) and OAuth discovery metadata enabled on the site and verified
-  live with `instrukt mcp discover`.
-<!-- change:site-opt-in-oauth-response-issuer -->
 - Frappe MCP (`/api/v2/mcp`) and OAuth discovery metadata enabled on the site and verified
   live with `instrukt mcp discover` (confirming `/api/v2/mcp` resource metadata, canonical
   HTTPS issuer, and advertised authorization-response issuer support).
-<!-- /planned-change:site-opt-in-oauth-response-issuer -->
 - Site MCP server (`https://<company>.erpnext.instrukt.ai/api/v2/mcp`, or
   `https://<site-fqdn>/api/v2/mcp`) declared in `instrukt` with `speaker_login: sign-in`,
   validated, and listed by `instrukt mcp list --company <company>`.
@@ -173,13 +159,11 @@ work begins. Confirm `instrukt config validate --company <company>` is clean and
 - If `/api/v2/mcp` returns 404 or `instrukt mcp discover` finds no OAuth metadata, follow
   the recovery steps in `company/procedure/onboarding/services/erpnext` (confirm
   Frappe v16+, `Enable MCP`, and `OAuth Settings` metadata flags) before retrying.
-<!-- planned:site-opt-in-oauth-response-issuer -->
 - If `instrukt mcp discover` reports site-root resource metadata or omits
   authorization-response issuer support, or OAuth sign-in is refused directly, verify the
   site's `host_name` matches its served lowercase HTTPS address and that neither `hostname`
   nor a `frappe` Social Login Key `base_url` disagrees with it
   (`project/erpnext-ops/design/architecture/sign-in-provider`).
-<!-- /planned:site-opt-in-oauth-response-issuer -->
 - If an existing API secret cannot decrypt, inspect the site's encryption key before treating
   the credential as wrong.
 - If the site does not answer at its FQDN, follow `itsup/procedure/gitops-workflow` (and
@@ -203,10 +187,8 @@ logs, or shell history.
 ## See Also
 
 - [project/erpnext-ops/adr/0003-site-blueprint-app](../adr/0003-site-blueprint-app.md)
-<!-- planned:site-opt-in-oauth-response-issuer -->
 - [project/erpnext-ops/spec/feature/site-provisioning/mcp-client-sign-in](../spec/feature/site-provisioning/mcp-client-sign-in.md)
 - [project/erpnext-ops/design/architecture/sign-in-provider](../design/architecture/sign-in-provider.md)
-<!-- /planned:site-opt-in-oauth-response-issuer -->
 - [project/erpnext-ops/procedure/customer-onboarding](customer-onboarding.md)
 - [project/erpnext-ops/procedure/create-site](create-site.md)
 - [project/erpnext-ops/procedure/email-account](email-account.md)

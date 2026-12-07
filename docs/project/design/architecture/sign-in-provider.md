@@ -1,7 +1,5 @@
 ---
 description: Structural design for the version-bound Frappe OAuth provider patch set in the bench image — canonical issuer resolution, the issuer on authorization responses, MCP endpoint resource discovery, the build guard, and the effect of image rollout and site migration.
-delivered_by:
-  - site-opt-in-oauth-response-issuer
 ---
 
 # Sign-In Provider — Design

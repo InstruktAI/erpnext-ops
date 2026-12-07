@@ -1,12 +1,16 @@
 ---
-description: Domain model, ownership boundary, and access-provisioning invariants for the site-provisioning bounded context delivering the Frappe site blueprint app.
+description: Domain model, ownership boundary, and invariants for the site-provisioning bounded context delivering the bench container image — the Frappe site blueprint app and the image's version-bound sign-in provider.
 ---
 
 # Site Provisioning — Spec
 
 ## What it is
 
-Owns repeatable, company-agnostic provisioning of uniform role-based access configuration on company ERPNext sites through the `site_blueprint` Frappe application and its inclusion in the bench container image. It manages blueprint Role Profiles, per-DocType custom permission sets, Property Setters (field permission levels and login-rename protection), and scoped automatic `Worker` profile assignment on staff-linked login creation. It does not own business-domain access semantics (`erpnext/spec/access-profiles`), per-company onboarding customizations (`project/erpnext-ops/procedure/customer-onboarding`), or fleet and site lifecycle operations (`project/erpnext-ops/procedure/create-site`).
+Owns repeatable, company-agnostic provisioning of uniform role-based access configuration on company ERPNext sites through the `site_blueprint` Frappe application and its inclusion in the bench container image. It manages blueprint Role Profiles, per-DocType custom permission sets, Property Setters (field permission levels and login-rename protection), and scoped automatic `Worker` profile assignment on staff-linked login creation.
+
+It also owns the sign-in provider every site on the bench image serves: the canonical issuer on authorization responses and in discovery, and resource discovery for the MCP endpoint, through which a person signs in from their own MCP client (`project/erpnext-ops/spec/feature/site-provisioning/mcp-client-sign-in`). The image carries it as a patch set to Frappe's OAuth provider bound to the exact Frappe version the image pins.
+
+It does not own business-domain access semantics (`erpnext/spec/access-profiles`), per-company onboarding customizations (`project/erpnext-ops/procedure/customer-onboarding`), or fleet and site lifecycle operations (`project/erpnext-ops/procedure/create-site`).
 
 ## Canonical fields
 
@@ -25,6 +29,19 @@ Owns repeatable, company-agnostic provisioning of uniform role-based access conf
   - **Scoped automatic `Worker` assignment:** Only a newly created staff-linked login carrying no explicit Role Profile and no explicit non-Employee roles receives the `Worker` Role Profile automatically; existing users, standalone logins, and explicitly assigned `Company Admin` or administrative logins are never modified or downgraded.
 - **Lifecycle:** Built into the bench container image, installed on a site on setup, and converged on subsequent site migrations (`project/erpnext-ops/design/architecture/site-blueprint-packaging`).
 
+### Sign-In Provider Patch Set (Aggregate)
+
+- **Root entity:** The patch set kept for one Frappe version in the image build.
+- **Contained entities and value objects:**
+  - The canonical issuer resolution for a request.
+  - The changes to Frappe's authorization responses, consent denial target, authorization-server and OpenID discovery documents, MCP endpoint resource metadata, and MCP endpoint authentication challenge.
+- **Identifier:** The pinned Frappe version it was reviewed against.
+- **Invariants:**
+  - **Version-bound:** The image build applies only the patch set for the Frappe version the image pins, and refuses to build when none exists for that version, when the installed Frappe reports another version, or when the set does not apply cleanly.
+  - **Image-wide and stateless:** Every site the image serves carries the behavior, whether or not `site_blueprint` is installed; no per-site setting, site record, fixture, or migration patch exists for it.
+  - **Single issuer source:** The canonical issuer comes only from the site's operator-configured public address; every other issuer-bearing configuration is checked against it, never used as a second source.
+- **Lifecycle:** Derived and reviewed for a Frappe version, applied by the image build, and re-derived on every change of the pinned Frappe version (`project/erpnext-ops/design/architecture/sign-in-provider`).
+
 ### Domain events emitted
 
 None.
@@ -39,18 +56,23 @@ None.
 - **Site blueprint (`site_blueprint`):** The versioned, company-agnostic Frappe application that delivers uniform access configuration and staff-login onboarding behavior to every company ERPNext site.
 - **Blueprint-governed DocType:** A Frappe, ERPNext, or HRMS DocType whose `Custom DocPerm` set or `Property Setter` overrides are declared and converged by `site_blueprint`.
 - **Staff-linked login:** A newly created ERPNext `User` record created from an `Employee` record (which links `Employee.user_id` before inserting the `User`), with `Create User Permission` off.
-- **Dedicated sandbox site:** An isolated ERPNext v16 + HRMS v16 site used exclusively to verify blueprint installation, repeated migration, and the closing access acceptance matrix before delivery or fleet rollout, distinct from all live company sites.
+- **Dedicated sandbox site:** An isolated ERPNext v16 + HRMS v16 site on an image built from the change, used exclusively to verify blueprint installation, repeated migration, the closing access acceptance matrix, and sign-in before delivery or fleet rollout, distinct from all live company sites.
+- **Pinned Frappe version:** The single Frappe release the bench image build installs, declared once for the image build.
+- **Sign-in provider patch set:** The reviewed changes to Frappe's OAuth provider and authentication challenge kept for one pinned Frappe version and applied by the image build.
+- **Canonical issuer:** A site's operator-configured HTTPS public address acting as its OAuth issuer (`project/erpnext-ops/spec/feature/site-provisioning/mcp-client-sign-in`).
 
 ## Ownership boundary
 
-- **Owns:** The `site_blueprint` Frappe application package, its exact Role Profile, `Custom DocPerm`, and `Property Setter` manifests, the scoped automatic `Worker` profile assignment rule on staff-linked login creation, install/migrate convergence invariants, and inclusion of `site_blueprint` in the bench container image.
-- **Does not own:** Role-level business meaning, profile boundaries, and operating invariants (`erpnext/spec/access-profiles`, `erpnext/principle/role-based-access`, `erpnext/principle/business-and-system`); per-company onboarding choices, company statements, charts of accounts, and company-specific custom fields (`project/erpnext-ops/procedure/customer-onboarding`); tenant site creation, desired state, and live fleet rollout (`project/erpnext-ops/procedure/create-site`, itsUP); or the `erpnext` Claude plugin build (`tools/`, `skill/`).
+- **Owns:** The `site_blueprint` Frappe application package, its exact Role Profile, `Custom DocPerm`, and `Property Setter` manifests, the scoped automatic `Worker` profile assignment rule on staff-linked login creation, install/migrate convergence invariants, and inclusion of `site_blueprint` in the bench container image; the sign-in provider patch set, its canonical issuer resolution, and the image build step that binds it to the pinned Frappe version.
+- **Does not own:** Role-level business meaning, profile boundaries, and operating invariants (`erpnext/spec/access-profiles`, `erpnext/principle/role-based-access`, `erpnext/principle/business-and-system`); what a signed-in person may do through the MCP server (`erpnext/spec/agent-surface`); per-company onboarding choices, company statements, charts of accounts, and company-specific custom fields (`project/erpnext-ops/procedure/customer-onboarding`); tenant site creation, each site's configured public address, desired state, image promotion, and live fleet rollout (`project/erpnext-ops/procedure/create-site`, itsUP); or the `erpnext` Claude plugin build (`tools/`, `skill/`).
 - **Published contracts:**
   - Installable Frappe application `site_blueprint` bundled in the bench container image built by `.github/workflows/image.yml`.
   - Idempotent install and migrate convergence for `site_blueprint` (`project/erpnext-ops/design/architecture/site-blueprint-packaging`).
   - Runtime access-provisioning behavior specified in `project/erpnext-ops/spec/feature/site-provisioning/access-profile-provisioning`.
+  - MCP client sign-in behavior of every site on the image specified in `project/erpnext-ops/spec/feature/site-provisioning/mcp-client-sign-in`.
+  - A bench image build that refuses any Frappe version other than the one its sign-in provider patch set was reviewed against (`project/erpnext-ops/design/architecture/sign-in-provider`).
 - **Allowed dependencies:**
-  - Frappe, ERPNext, and HRMS v16 framework and application primitives (`conformist`).
+  - Frappe, ERPNext, and HRMS v16 framework and application primitives (`conformist`, with Frappe's OAuth provider carrying the version-bound sign-in provider patch set).
   - `erpnext` domain access doctrine (`customer-supplier`).
 - **Implementation roots:** `apps/site_blueprint/`, `image/`, `.github/workflows/image.yml`.
 
@@ -61,23 +83,31 @@ This context emits no platform or domain events; it consumes only in-process Fra
 ## Use cases
 
 - `project/erpnext-ops/spec/feature/site-provisioning/access-profile-provisioning`: Repeatable provisioning, idempotent migration, scoped automatic `Worker` assignment, login-rename protection, and runtime enforcement of `Company Admin`, `Worker`, and `System Administrator` access boundaries (`UC-APP1` through `UC-APP7`).
+- `project/erpnext-ops/spec/feature/site-provisioning/mcp-client-sign-in`: Issuer-verified sign-in from a person's own MCP client discovered from the site's MCP endpoint, consent denial, and refusal when the site's public address cannot be trusted (`UC-MCS1`, `UC-MCS2`, `UC-MCS4`).
 
 ## Governing designs and decisions
 
 - `project/erpnext-ops/design/architecture/site-blueprint-packaging`: App layout, Frappe fixture and customization sync split, `User` `before_validate` hook flow, and Docker BuildKit bench image packaging.
+- `project/erpnext-ops/design/architecture/sign-in-provider`: Version-bound Frappe patch set in the image build, canonical issuer resolution, the changed authorization-response, discovery and challenge points, and the effect of image rollout and site migration.
 - `project/erpnext-ops/adr/0003-site-blueprint-app`: Decision to deliver uniform site access configuration through a dedicated Frappe site blueprint app.
+- `project/erpnext-ops/adr/0004-sign-in-provider-as-version-bound-frappe-patch`: Decision to carry the sign-in provider as a patch set bound to the pinned Frappe version instead of a site app extension.
 
 ## Context map position
 
 - `erpnext` domain access doctrine (`erpnext/spec/access-profiles`, `erpnext/principle/role-based-access`) — `customer-supplier`: `site-provisioning` realizes the two-profile access contract in executable Frappe configuration without duplicating exact permission tables into doctrine.
-- Frappe / ERPNext / HRMS v16 bench stack — `conformist`: `site_blueprint` adopts native Frappe `sync_fixtures`, `sync_customizations`, `doc_events`, and `Employee.create_user` lifecycles directly.
-- itsUP site and fleet operations (`project/erpnext-ops/procedure/create-site`) — `open-host-service`: `site-provisioning` publishes the bench image containing `site_blueprint`; itsUP independently manages site declarations, image promotion, and live site rollouts.
+- `erpnext` agent surface (`erpnext/spec/agent-surface`) — `customer-supplier`: `site-provisioning` establishes the signed-in ERPNext user every MCP call runs under; the agent surface owns what that user does there.
+- Frappe / ERPNext / HRMS v16 bench stack — `conformist`: `site_blueprint` adopts native Frappe `sync_fixtures`, `sync_customizations`, `doc_events`, and `Employee.create_user` lifecycles directly. The one departure is Frappe's OAuth provider, which the image carries with the sign-in provider patch set reviewed against the pinned Frappe version.
+- itsUP site and fleet operations (`project/erpnext-ops/procedure/create-site`) — `open-host-service`: `site-provisioning` publishes the bench image containing `site_blueprint` and the sign-in provider; itsUP independently manages site declarations, each site's configured public address, image promotion, and live site rollouts.
 
 ## See Also
 
 - [project/erpnext-ops/spec/feature/site-provisioning/access-profile-provisioning](../feature/site-provisioning/access-profile-provisioning.md)
+- [project/erpnext-ops/spec/feature/site-provisioning/mcp-client-sign-in](../feature/site-provisioning/mcp-client-sign-in.md)
 - [project/erpnext-ops/design/architecture/site-blueprint-packaging](../../design/architecture/site-blueprint-packaging.md)
+- [project/erpnext-ops/design/architecture/sign-in-provider](../../design/architecture/sign-in-provider.md)
 - [project/erpnext-ops/adr/0003-site-blueprint-app](../../adr/0003-site-blueprint-app.md)
+- [project/erpnext-ops/adr/0004-sign-in-provider-as-version-bound-frappe-patch](../../adr/0004-sign-in-provider-as-version-bound-frappe-patch.md)
+- [erpnext/spec/agent-surface](../../../domain/erpnext/spec/agent-surface.md)
 - [project/erpnext-ops/procedure/company-site-setup](../../procedure/company-site-setup.md)
 - [project/erpnext-ops/procedure/create-site](../../procedure/create-site.md)
 - [project/erpnext-ops/procedure/customer-onboarding](../../procedure/customer-onboarding.md)

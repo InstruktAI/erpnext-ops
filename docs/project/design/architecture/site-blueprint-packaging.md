@@ -50,19 +50,12 @@ Defines the packaging structure, Frappe v16 synchronization mechanics, runtime h
 
 ### Bench image build
 
-<!-- planned-change:site-opt-in-oauth-response-issuer -->
-1. `.github/workflows/image.yml` triggers on image, blueprint app, or workflow updates (or manual dispatch).
-2. The workflow checks out `frappe/frappe_docker` at the commit pinned in `image/image.env` as the primary build context and passes its declared BuildKit contexts and secret app list to `image/Containerfile`.
-3. In `image/Containerfile`'s `builder` stage, `bench init` installs `frappe`, `erpnext`, and `hrms` from `image/apps.json`, strips their `.git` directories, and sets group permissions; a subsequent single-line `RUN` step mounts `site_blueprint` and `image/install_local_app.py` to install `site_blueprint` via `bench get-app --skip-assets`, strip `apps/site_blueprint/.git`, and preserve group permissions.
-4. The `backend` stage copies `/home/frappe/frappe-bench` from `builder` with no extra runtime layers or entrypoint changes.
-<!-- change:site-opt-in-oauth-response-issuer -->
 1. `.github/workflows/image.yml` triggers on image, blueprint app, or workflow updates (or manual dispatch).
 2. The workflow checks out `frappe/frappe_docker` at the commit pinned in `image/image.env` as the primary build context and passes its declared BuildKit contexts and secret app list to `image/Containerfile`.
 3. In `image/Containerfile`'s `builder` stage, `bench init` installs `frappe`, `erpnext`, and `hrms` from `image/apps.json`, strips their `.git` directories, and sets group permissions.
 4. A single-line `RUN` step applies the sign-in provider patch set for the pinned Frappe version to the installed Frappe source, refusing the build on any version mismatch or unclean apply (`project/erpnext-ops/design/architecture/sign-in-provider`).
 5. A subsequent single-line `RUN` step mounts `site_blueprint` and `image/install_local_app.py` to install `site_blueprint` via `bench get-app --skip-assets`, strip `apps/site_blueprint/.git`, and preserve group permissions.
 6. The `backend` stage copies `/home/frappe/frappe-bench` from `builder` with no extra runtime layers or entrypoint changes.
-<!-- /planned-change:site-opt-in-oauth-response-issuer -->
 
 ### Site install and migrate convergence
 

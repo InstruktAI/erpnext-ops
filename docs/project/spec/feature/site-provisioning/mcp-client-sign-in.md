@@ -1,7 +1,5 @@
 ---
 description: Issuer-verified sign-in from a person's own MCP client to a company ERPNext site, discovered from the site's MCP endpoint, with the site's issuer on every authorization response it returns and refusal when the site's public address cannot be trusted.
-delivered_by:
-  - site-opt-in-oauth-response-issuer
 ---
 
 # MCP Client Sign-In — Spec
