@@ -122,5 +122,6 @@ Scenario Outline: Opted-in site refuses sign-in when its issuer cannot be truste
 
 - [project/erpnext-ops/spec/domain/site-provisioning](../../domain/site-provisioning.md)
 - [erpnext/spec/agent-surface](../../../../domain/erpnext/spec/agent-surface.md)
+- [project/erpnext-ops/procedure/company-site-setup](../../../procedure/company-site-setup.md)
 - https://www.rfc-editor.org/rfc/rfc9207
 - https://www.rfc-editor.org/rfc/rfc8414
