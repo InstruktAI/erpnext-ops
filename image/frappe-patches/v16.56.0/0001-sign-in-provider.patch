@@ -1,0 +1,384 @@
+diff --git a/frappe/app.py b/frappe/app.py
+index 3e9b82f..0a4d6bf 100644
+--- a/frappe/app.py
++++ b/frappe/app.py
+@@ -21,7 +21,12 @@ import frappe.recorder
+ import frappe.utils.response
+ from frappe import _
+ from frappe.auth import SAFE_HTTP_METHODS, UNSAFE_HTTP_METHODS, HTTPRequest, check_request_ip, validate_auth
+-from frappe.integrations.oauth2 import get_resource_url, handle_wellknown, is_oauth_metadata_enabled
++from frappe.integrations.oauth2 import (
++	get_mcp_resource_metadata_url,
++	get_resource_url,
++	handle_wellknown,
++	is_oauth_metadata_enabled,
++)
+ from frappe.middlewares import StaticDataMiddleware
+ from frappe.permissions import handle_does_not_exist_error
+ from frappe.utils import CallbackManager, cint, get_request_host, get_site_name
+@@ -329,9 +334,10 @@ def set_cors_headers(response):
+ 
+ 
+ def set_authenticate_headers(response: Response):
+-	headers = {
+-		"WWW-Authenticate": f'Bearer resource_metadata="{get_resource_url()}/.well-known/oauth-protected-resource"'
+-	}
++	resource_metadata_url = (
++		get_mcp_resource_metadata_url() or f"{get_resource_url()}/.well-known/oauth-protected-resource"
++	)
++	headers = {"WWW-Authenticate": f'Bearer resource_metadata="{resource_metadata_url}"'}
+ 	response.headers.update(headers)
+ 
+ 
+diff --git a/frappe/integrations/oauth2.py b/frappe/integrations/oauth2.py
+index 6234ce8..60e7b25 100644
+--- a/frappe/integrations/oauth2.py
++++ b/frappe/integrations/oauth2.py
+@@ -1,8 +1,9 @@
+ import datetime
+ import json
+ from typing import Literal, cast
+-from urllib.parse import quote, urlencode, urlparse
++from urllib.parse import parse_qsl, quote, urlencode, urlparse, urlsplit
+ 
++from oauthlib import common as oauthlib_common
+ from oauthlib.oauth2 import FatalClientError, OAuth2Error
+ from oauthlib.openid.connect.core.endpoints.pre_configured import Server as WebApplicationServer
+ from pydantic import ValidationError
+@@ -34,6 +35,161 @@ ENDPOINTS = {
+ 	"introspection_endpoint": "/api/method/frappe.integrations.oauth2.introspect_token",
+ }
+ 
++MCP_ENDPOINT = "/api/v2/mcp"
++MCP_PROTECTED_RESOURCE_PATH = f"/.well-known/oauth-protected-resource{MCP_ENDPOINT}"
++RESPONSE_PARAM_KEYS = frozenset({"code", "error", "access_token", "id_token"})
++
++
++def _resolve_trusted_issuer() -> str | None:
++	site = getattr(frappe.local, "site", "unknown")
++	try:
++		host_name = frappe.conf.get("host_name")
++		if not isinstance(host_name, str) or not host_name:
++			return None
++		parsed = urlsplit(host_name)
++		try:
++			_ = parsed.port
++		except ValueError:
++			frappe.logger("oauth").warning("Invalid port in configured host_name for site %s", site)
++			return None
++		if (
++			parsed.scheme != "https"
++			or not parsed.hostname
++			or parsed.username is not None
++			or parsed.password is not None
++			or parsed.path != ""
++			or parsed.query != ""
++			or parsed.fragment != ""
++			or host_name != f"{parsed.scheme}://{parsed.netloc}"
++		):
++			return None
++
++		legacy_hostname = frappe.conf.get("hostname")
++		if legacy_hostname is not None and legacy_hostname != "":
++			if not isinstance(legacy_hostname, str) or legacy_hostname != host_name:
++				return None
++
++		social_base_url = frappe.db.get_value("Social Login Key", "frappe", "base_url")
++		if social_base_url is not None and social_base_url != "":
++			if not isinstance(social_base_url, str) or social_base_url != host_name:
++				return None
++
++		if get_resource_url() != host_name:
++			return None
++
++		return host_name
++	except Exception:
++		frappe.logger("oauth").warning(
++			"OAuth issuer resolution failed for site %s",
++			site,
++			exc_info=True,
++		)
++		return None
++
++
++def _mcp_enabled() -> bool:
++	try:
++		return bool(frappe.get_system_settings("enable_mcp"))
++	except Exception:
++		frappe.logger("oauth").warning(
++			"Failed to read enable_mcp for site %s",
++			getattr(frappe.local, "site", "unknown"),
++			exc_info=True,
++		)
++		return False
++
++
++def get_mcp_resource_metadata_url() -> str | None:
++	try:
++		request = getattr(frappe.local, "request", None)
++		if request is None or request.path != MCP_ENDPOINT:
++			return None
++		if not _mcp_enabled():
++			return None
++		issuer = _resolve_trusted_issuer()
++		if issuer is None:
++			return None
++		return f"{issuer}{MCP_PROTECTED_RESOURCE_PATH}"
++	except Exception:
++		frappe.logger("oauth").warning(
++			"Failed to resolve MCP resource metadata URL for site %s",
++			getattr(frappe.local, "site", "unknown"),
++			exc_info=True,
++		)
++		return None
++
++
++def _grant_uses_fragment(server: WebApplicationServer, credentials: dict) -> bool:
++	handler = server.response_types[credentials["response_type"]]
++	if hasattr(handler, "_handler_for_request"):
++		grant = handler._handler_for_request(credentials["request"])
++	else:
++		grant = getattr(handler, "default_grant", handler)
++	default_mode = getattr(grant, "default_response_mode", None)
++	if default_mode == "query":
++		return False
++	if default_mode == "fragment":
++		return True
++	raise ValueError(f"Unsupported default response mode: {default_mode!r}")
++
++
++def _has_iss_param(uri: str, use_fragment: bool) -> bool:
++	parsed = urlsplit(uri)
++	component = parsed.fragment if use_fragment else parsed.query
++	return any(key == "iss" for key, _ in parse_qsl(component, keep_blank_values=True))
++
++
++def _refuse_authorization(description: str):
++	frappe.logger("oauth").warning(
++		"Refused OAuth authorization for site %s: %s",
++		getattr(frappe.local, "site", "unknown"),
++		description,
++	)
++	return generate_json_error_response(
++		frappe._dict({"error": "server_error", "description": description, "status_code": 503})
++	)
++
++
++def _prepare_authorization_issuer(
++	server: WebApplicationServer,
++	credentials: dict,
++) -> tuple[str | None, bool | None, str | None]:
++	issuer = _resolve_trusted_issuer()
++	if issuer is None:
++		return None, None, "Site OAuth issuer configuration cannot be trusted"
++	try:
++		use_fragment = _grant_uses_fragment(server, credentials)
++	except (KeyError, ValueError):
++		return None, None, "Unsupported OAuth response type for issuer delivery"
++	if _has_iss_param(credentials["redirect_uri"], use_fragment):
++		return None, None, "Redirect URI already contains an iss parameter"
++	return issuer, use_fragment, None
++
++
++def _append_issuer_to_location(location: str | None, issuer: str) -> str | None:
++	if not location:
++		return None
++	parsed = urlsplit(location)
++	query_params = parse_qsl(parsed.query, keep_blank_values=True)
++	fragment_params = parse_qsl(parsed.fragment, keep_blank_values=True)
++	query_has_response = any(key in RESPONSE_PARAM_KEYS for key, _ in query_params)
++	fragment_has_response = any(key in RESPONSE_PARAM_KEYS for key, _ in fragment_params)
++	if query_has_response == fragment_has_response:
++		return None
++	target_params = fragment_params if fragment_has_response else query_params
++	if any(key == "iss" for key, _ in target_params):
++		return None
++	return oauthlib_common.add_params_to_uri(location, [("iss", issuer)], fragment=fragment_has_response)
++
++
++def _build_denial_target(credentials: dict, issuer: str, use_fragment: bool) -> str:
++	params: list[tuple[str, str]] = [("error", "access_denied")]
++	state = credentials.get("state")
++	if state is not None:
++		params.append(("state", str(state)))
++	params.append(("iss", issuer))
++	return oauthlib_common.add_params_to_uri(credentials["redirect_uri"], params, fragment=use_fragment)
++
+ 
+ def get_oauth_server():
+ 	if not getattr(frappe.local, "oauth_server", None):
+@@ -68,19 +224,30 @@ def approve(*args, **kwargs):
+ 	r = frappe.request
+ 
+ 	try:
++		server = get_oauth_server()
+ 		(
+ 			scopes,
+ 			frappe.flags.oauth_credentials,
+-		) = get_oauth_server().validate_authorization_request(r.url, r.method, r.get_data(), r.headers)
++		) = server.validate_authorization_request(r.url, r.method, r.get_data(), r.headers)
++
++		# Resolve issuer and guard against duplicate iss before create_authorization_response,
++		# because OAuthWebRequestValidator.save_authorization_code commits immediately.
++		issuer, _use_fragment, refusal_reason = _prepare_authorization_issuer(
++			server, frappe.flags.oauth_credentials
++		)
++		if issuer is None:
++			return _refuse_authorization(refusal_reason or "OAuth authorization issuer cannot be verified")
+ 
+-		headers, _body, _status = get_oauth_server().create_authorization_response(
++		headers, _body, _status = server.create_authorization_response(
+ 			uri=frappe.flags.oauth_credentials["redirect_uri"],
+ 			body=r.get_data(),
+ 			headers=r.headers,
+ 			scopes=scopes,
+ 			credentials=frappe.flags.oauth_credentials,
+ 		)
+-		uri = headers.get("Location", None)
++		uri = _append_issuer_to_location(headers.get("Location", None), issuer)
++		if uri is None:
++			return _refuse_authorization("OAuth authorization response cannot carry a unique issuer")
+ 
+ 		frappe.local.response["type"] = "redirect"
+ 		frappe.local.response["location"] = uri
+@@ -100,7 +267,6 @@ def authorize(**kwargs):
+ 		)
+ 
+ 	success_url = "/api/method/frappe.integrations.oauth2.approve?" + encode_params(sanitize_kwargs(kwargs))
+-	failure_url = frappe.form_dict.get("redirect_uri", "") + "?error=access_denied"
+ 
+ 	if frappe.session.user == "Guest":
+ 		# Force login, redirect to preauth again.
+@@ -112,10 +278,19 @@ def authorize(**kwargs):
+ 	else:
+ 		try:
+ 			r = frappe.request
++			server = get_oauth_server()
+ 			(
+ 				scopes,
+ 				frappe.flags.oauth_credentials,
+-			) = get_oauth_server().validate_authorization_request(r.url, r.method, r.get_data(), r.headers)
++			) = server.validate_authorization_request(r.url, r.method, r.get_data(), r.headers)
++
++			# Resolve issuer and guard against duplicate iss before code creation or consent rendering,
++			# because OAuthWebRequestValidator.save_authorization_code commits immediately.
++			issuer, use_fragment, refusal_reason = _prepare_authorization_issuer(
++				server, frappe.flags.oauth_credentials
++			)
++			if issuer is None or use_fragment is None:
++				return _refuse_authorization(refusal_reason or "OAuth authorization issuer cannot be verified")
+ 
+ 			skip_auth = frappe.db.get_value(
+ 				"OAuth Client",
+@@ -132,20 +307,24 @@ def authorize(**kwargs):
+ 			)
+ 
+ 			if skip_auth or (get_oauth_settings().skip_authorization == "Auto" and unrevoked_tokens):
+-				headers, _body, _status = get_oauth_server().create_authorization_response(
++				headers, _body, _status = server.create_authorization_response(
+ 					uri=frappe.flags.oauth_credentials["redirect_uri"],
+ 					body=r.get_data(),
+ 					headers=r.headers,
+ 					scopes=scopes,
+ 					credentials=frappe.flags.oauth_credentials,
+ 				)
++				uri = _append_issuer_to_location(headers.get("Location"), issuer)
++				if uri is None:
++					return _refuse_authorization("OAuth authorization response cannot carry a unique issuer")
+ 				frappe.local.response["type"] = "redirect"
+-				frappe.local.response["location"] = headers.get("Location")
++				frappe.local.response["location"] = uri
+ 			else:
+ 				if "openid" in scopes:
+ 					scopes.remove("openid")
+ 					scopes.extend(["Full Name", "Email", "User Image", "Roles"])
+ 
++				failure_url = _build_denial_target(frappe.flags.oauth_credentials, issuer, use_fragment)
+ 				# Show Allow/Deny screen.
+ 				response_html_params = frappe._dict(
+ 					{
+@@ -224,27 +403,29 @@ def openid_profile(*args, **kwargs):
+ def get_openid_configuration():
+ 	response = Response()
+ 	response.mimetype = "application/json"
+-	frappe_server_url = get_server_url()
+-	response.data = frappe.as_json(
+-		{
+-			"issuer": frappe_server_url,
+-			"authorization_endpoint": f"{frappe_server_url}{ENDPOINTS['authorization_endpoint']}",
+-			"token_endpoint": f"{frappe_server_url}{ENDPOINTS['token_endpoint']}",
+-			"userinfo_endpoint": f"{frappe_server_url}{ENDPOINTS['userinfo_endpoint']}",
+-			"revocation_endpoint": f"{frappe_server_url}{ENDPOINTS['revocation_endpoint']}",
+-			"introspection_endpoint": f"{frappe_server_url}{ENDPOINTS['introspection_endpoint']}",
+-			"response_types_supported": [
+-				"code",
+-				"token",
+-				"code id_token",
+-				"code token id_token",
+-				"id_token",
+-				"id_token token",
+-			],
+-			"subject_types_supported": ["public"],
+-			"id_token_signing_alg_values_supported": ["HS256"],
+-		}
+-	)
++	trusted_issuer = _resolve_trusted_issuer()
++	frappe_server_url = trusted_issuer or get_server_url()
++	configuration = {
++		"issuer": frappe_server_url,
++		"authorization_endpoint": f"{frappe_server_url}{ENDPOINTS['authorization_endpoint']}",
++		"token_endpoint": f"{frappe_server_url}{ENDPOINTS['token_endpoint']}",
++		"userinfo_endpoint": f"{frappe_server_url}{ENDPOINTS['userinfo_endpoint']}",
++		"revocation_endpoint": f"{frappe_server_url}{ENDPOINTS['revocation_endpoint']}",
++		"introspection_endpoint": f"{frappe_server_url}{ENDPOINTS['introspection_endpoint']}",
++		"response_types_supported": [
++			"code",
++			"token",
++			"code id_token",
++			"code token id_token",
++			"id_token",
++			"id_token token",
++		],
++		"subject_types_supported": ["public"],
++		"id_token_signing_alg_values_supported": ["HS256"],
++	}
++	if trusted_issuer is not None:
++		configuration["authorization_response_iss_parameter_supported"] = True
++	response.data = frappe.as_json(configuration)
+ 	return response
+ 
+ 
+@@ -333,7 +514,8 @@ def _get_authorization_server_metadata():
+ 		is an unsafe practice, so code is the only supported response type.
+ 	"""
+ 
+-	issuer = get_resource_url()
++	trusted_issuer = _resolve_trusted_issuer()
++	issuer = trusted_issuer or get_resource_url()
+ 	metadata = dict(
+ 		issuer=issuer,
+ 		authorization_endpoint=f"{issuer}{ENDPOINTS['authorization_endpoint']}",
+@@ -350,6 +532,9 @@ def _get_authorization_server_metadata():
+ 		code_challenge_methods_supported=["S256"],
+ 	)
+ 
++	if trusted_issuer is not None:
++		metadata["authorization_response_iss_parameter_supported"] = True
++
+ 	if frappe.get_cached_value("OAuth Settings", "OAuth Settings", "enable_dynamic_client_registration"):
+ 		metadata["registration_endpoint"] = f"{issuer}/api/method/frappe.integrations.oauth2.register_client"
+ 
+@@ -453,6 +638,13 @@ def _get_protected_resource_metadata():
+ 	oauth_settings = cast(OAuthSettings, frappe.get_cached_doc("OAuth Settings", ignore_permissions=True))
+ 	resource = get_resource_url()
+ 	authorization_servers = [resource]
++	if (
++		frappe.request.path == MCP_PROTECTED_RESOURCE_PATH
++		and _mcp_enabled()
++		and (trusted_issuer := _resolve_trusted_issuer()) is not None
++	):
++		resource = f"{trusted_issuer}{MCP_ENDPOINT}"
++		authorization_servers = [trusted_issuer]
+ 
+ 	if oauth_settings.show_social_login_key_as_authorization_server:
+ 		authorization_servers.extend(
