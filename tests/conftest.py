@@ -5,7 +5,7 @@ import os
 import subprocess
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 import pytest
 import requests
@@ -32,6 +32,7 @@ class SandboxConfig:
     admin_password: str
     bench_container: str
     company: str
+    ca_cert: str = ""
 
     @classmethod
     def from_environment(cls) -> "SandboxConfig":
@@ -40,6 +41,7 @@ class SandboxConfig:
         admin_password = os.environ.get("ERPNEXT_SANDBOX_ADMIN_PASSWORD", "").strip()
         bench_container = os.environ.get("ERPNEXT_SANDBOX_BENCH_CONTAINER", "").strip()
         company = os.environ.get("ERPNEXT_SANDBOX_COMPANY", "Sandbox Co").strip()
+        ca_cert = os.environ.get("ERPNEXT_SANDBOX_CA_CERT", "").strip()
 
         missing = [
             name
@@ -61,6 +63,7 @@ class SandboxConfig:
             admin_password=admin_password,
             bench_container=bench_container,
             company=company,
+            ca_cert=ca_cert,
         )
 
 
@@ -107,7 +110,11 @@ class FrappeSandboxClient:
     def __init__(self, config: SandboxConfig) -> None:
         self.config = config
         self._session = requests.Session()
-        self._session.headers.update({"Host": config.site, "Accept": "application/json"})
+        parsed_base = urlsplit(config.base_url)
+        host_header = parsed_base.netloc if parsed_base.hostname == config.site else config.site
+        self._session.headers.update({"Host": host_header, "Accept": "application/json"})
+        if config.ca_cert:
+            self._session.verify = config.ca_cert
 
     def close(self) -> None:
         self._session.close()
@@ -120,6 +127,8 @@ class FrappeSandboxClient:
         params: dict[str, str] | None = None,
         json_body: JsonObject | None = None,
         data: dict[str, str] | None = None,
+        headers: dict[str, str] | None = None,
+        allow_redirects: bool = True,
     ) -> requests.Response:
         url = f"{self.config.base_url}{path}"
         # Frappe rolls back the entire HTTP transaction on MariaDB QueryDeadlockError
@@ -138,6 +147,8 @@ class FrappeSandboxClient:
             params=params,
             json=json_body,
             data=data,
+            headers=headers,
+            allow_redirects=allow_redirects,
             timeout=60,
         )
 
@@ -149,6 +160,9 @@ class FrappeSandboxClient:
     def login(self, user: str, password: str) -> None:
         response = self.request("POST", "/api/method/login", data={"usr": user, "pwd": password})
         self._expect_ok(response, "POST", "/api/method/login")
+
+    def new_anonymous_session(self) -> "FrappeSandboxClient":
+        return FrappeSandboxClient(self.config)
 
     def new_session_for(self, user: str, password: str) -> "FrappeSandboxClient":
         client = FrappeSandboxClient(self.config)
