@@ -1,0 +1,13 @@
+# serializer version: 1
+# name: test_site_root_resource_metadata_and_non_mcp_challenge_remain_site_root
+  '/.well-known/oauth-protected-resource'
+# ---
+# name: test_token_response_type_places_issuer_in_fragment_on_approval_and_denial
+  'access_denied'
+# ---
+# name: test_worker_denies_mcp_client_consent
+  'access_denied'
+# ---
+# name: test_worker_signs_in_from_mcp_client_with_issuer_and_discovery
+  '/.well-known/oauth-protected-resource/api/v2/mcp'
+# ---

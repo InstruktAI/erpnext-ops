@@ -3,6 +3,7 @@
 from pathlib import Path
 
 import pytest
+from syrupy.assertion import SnapshotAssertion
 
 from image import apply_frappe_patches
 
@@ -49,7 +50,10 @@ index 3333333..4444444 100644
 
 
 @pytest.mark.functional
-def test_apply_frappe_patches_applies_matching_version_cleanly(tmp_path: Path) -> None:
+def test_apply_frappe_patches_applies_matching_version_cleanly(
+    tmp_path: Path,
+    snapshot: SnapshotAssertion,
+) -> None:
     original = 'def greeting() -> str:\n    return "stock"\n'
     bench_dir = _make_bench(tmp_path, installed_version="16.56.0", sample_content=original)
     patches_root = tmp_path / "frappe-patches"
@@ -59,7 +63,7 @@ def test_apply_frappe_patches_applies_matching_version_cleanly(tmp_path: Path) -
 
     assert exit_code == 0
     sample_file = bench_dir / "apps" / "frappe" / "frappe" / "sample.py"
-    assert sample_file.read_text(encoding="utf-8") == 'def greeting() -> str:\n    return "patched"\n'
+    assert sample_file.read_text(encoding="utf-8") == snapshot
 
 
 @pytest.mark.functional

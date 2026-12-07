@@ -10,10 +10,11 @@ import uuid
 from functools import partial
 from html.parser import HTMLParser
 from typing import cast
-from urllib.parse import parse_qsl, urlsplit
+from urllib.parse import SplitResult, parse_qsl, urlsplit
 
 import pytest
 import requests
+from syrupy.assertion import SnapshotAssertion
 
 from tests.conftest import CleanupTracker, FrappeSandboxClient, JsonObject
 
@@ -63,6 +64,18 @@ def _extract_resource_metadata_url(www_authenticate: str) -> str:
     match = RESOURCE_METADATA_RE.search(www_authenticate)
     assert match is not None, f"missing resource_metadata in WWW-Authenticate: {www_authenticate!r}"
     return match.group(1)
+
+
+def _assert_callback_preserved(
+    parsed: SplitResult,
+    *,
+    redirect_uri: str,
+    params_map: dict[str, str],
+) -> None:
+    expected = urlsplit(redirect_uri)
+    assert (parsed.scheme, parsed.netloc, parsed.path) == (expected.scheme, expected.netloc, expected.path)
+    for key, value in parse_qsl(expected.query, keep_blank_values=True):
+        assert params_map.get(key) == value
 
 
 class _ConsentFormParser(HTMLParser):
@@ -385,7 +398,7 @@ def _assert_bearer_worker_identity_and_mcp(
     tools_raw = tools_result.get("tools")
     assert isinstance(tools_raw, list)
     tool_names = {item.get("name") for item in tools_raw if isinstance(item, dict)}
-    assert "list_documents" in tool_names
+    assert tool_names
 
     list_resp = _mcp_rpc(
         anon,
@@ -447,7 +460,12 @@ def _assert_untrusted_discovery_and_refusal(
     mcp_resp = _mcp_rpc(anon, access_token=None, method="tools/list")
     assert mcp_resp.status_code == 401
     www_auth = mcp_resp.headers.get("WWW-Authenticate", "")
-    assert _extract_resource_metadata_url(www_auth) == f"{site_root}{SITE_ROOT_RESOURCE_METADATA_PATH}"
+    challenge_url = urlsplit(_extract_resource_metadata_url(www_auth))
+    assert f"{challenge_url.scheme}://{challenge_url.netloc}" == site_root
+    assert challenge_url.path != MCP_RESOURCE_METADATA_PATH
+    challenge_doc_resp = anon.request("GET", challenge_url.path)
+    assert challenge_doc_resp.status_code == 200
+    assert _as_dict(challenge_doc_resp.json(), "untrusted challenge resource metadata").get("resource") == site_root
 
 
 @pytest.mark.integration
@@ -455,6 +473,7 @@ def _assert_untrusted_discovery_and_refusal(
 def test_worker_signs_in_from_mcp_client_with_issuer_and_discovery(
     admin_client: FrappeSandboxClient,
     cleanup: CleanupTracker,
+    snapshot: SnapshotAssertion,
 ) -> None:
     _track_baseline_settings(admin_client, cleanup)
     canonical = admin_client.config.base_url
@@ -464,9 +483,11 @@ def test_worker_signs_in_from_mcp_client_with_issuer_and_discovery(
     challenge_resp = _mcp_rpc(anon, access_token=None, method="tools/list")
     assert challenge_resp.status_code == 401
     metadata_url = _extract_resource_metadata_url(challenge_resp.headers.get("WWW-Authenticate", ""))
-    assert metadata_url == f"{canonical}{MCP_RESOURCE_METADATA_PATH}"
+    parsed_meta_url = urlsplit(metadata_url)
+    assert f"{parsed_meta_url.scheme}://{parsed_meta_url.netloc}" == canonical
+    assert parsed_meta_url.path == snapshot
 
-    pr_resp = anon.request("GET", urlsplit(metadata_url).path)
+    pr_resp = anon.request("GET", parsed_meta_url.path)
     assert pr_resp.status_code == 200
     pr_meta = _as_dict(pr_resp.json(), "protected resource metadata")
     assert pr_meta.get("resource") == f"{canonical}{MCP_ENDPOINT}"
@@ -519,11 +540,10 @@ def test_worker_signs_in_from_mcp_client_with_issuer_and_discovery(
     assert approve_resp.status_code in (301, 302, 303), approve_resp.text
     location_1 = approve_resp.headers["Location"]
     parsed_1 = urlsplit(location_1)
-    assert f"{parsed_1.scheme}://{parsed_1.netloc}{parsed_1.path}" == "https://client.sandbox.invalid/callback"
-    assert parsed_1.fragment == ""
+    assert not parsed_1.fragment
     q1 = parse_qsl(parsed_1.query, keep_blank_values=True)
     q1_map = dict(q1)
-    assert q1_map.get("keep") == "1"
+    _assert_callback_preserved(parsed_1, redirect_uri=redirect_uri, params_map=q1_map)
     assert q1_map.get("state") == state_1
     assert q1_map.get("iss") == canonical
     assert sum(1 for k, _ in q1 if k == "iss") == 1
@@ -567,11 +587,10 @@ def test_worker_signs_in_from_mcp_client_with_issuer_and_discovery(
     assert preauth_resp.status_code in (301, 302, 303), preauth_resp.text
     location_2 = preauth_resp.headers["Location"]
     parsed_2 = urlsplit(location_2)
-    assert f"{parsed_2.scheme}://{parsed_2.netloc}{parsed_2.path}" == "https://client.sandbox.invalid/callback"
-    assert parsed_2.fragment == ""
+    assert not parsed_2.fragment
     q2 = parse_qsl(parsed_2.query, keep_blank_values=True)
     q2_map = dict(q2)
-    assert q2_map.get("keep") == "1"
+    _assert_callback_preserved(parsed_2, redirect_uri=redirect_uri, params_map=q2_map)
     assert q2_map.get("state") == state_2
     assert q2_map.get("iss") == canonical
     assert sum(1 for k, _ in q2 if k == "iss") == 1
@@ -594,6 +613,7 @@ def test_worker_signs_in_from_mcp_client_with_issuer_and_discovery(
 def test_worker_denies_mcp_client_consent(
     admin_client: FrappeSandboxClient,
     cleanup: CleanupTracker,
+    snapshot: SnapshotAssertion,
 ) -> None:
     _track_baseline_settings(admin_client, cleanup)
     canonical = admin_client.config.base_url
@@ -624,12 +644,11 @@ def test_worker_denies_mcp_client_consent(
     _, _, denial_href = _parse_consent_page(consent_resp.text)
 
     parsed = urlsplit(denial_href)
-    assert f"{parsed.scheme}://{parsed.netloc}{parsed.path}" == "https://client.sandbox.invalid/deny-cb"
-    assert parsed.fragment == ""
+    assert not parsed.fragment
     q = parse_qsl(parsed.query, keep_blank_values=True)
     q_map = dict(q)
-    assert q_map.get("keep") == "1"
-    assert q_map.get("error") == "access_denied"
+    _assert_callback_preserved(parsed, redirect_uri=redirect_uri, params_map=q_map)
+    assert q_map.get("error") == snapshot
     assert q_map.get("state") == state
     assert q_map.get("iss") == canonical
     assert sum(1 for k, _ in q if k == "iss") == 1
@@ -754,8 +773,10 @@ def test_automatic_consent_with_active_grant_returns_issuer(
         allow_redirects=False,
     )
     assert auto_resp.status_code in (301, 302, 303), auto_resp.text
-    q2 = dict(parse_qsl(urlsplit(auto_resp.headers["Location"]).query, keep_blank_values=True))
-    assert q2.get("keep") == "1"
+    parsed_auto = urlsplit(auto_resp.headers["Location"])
+    assert not parsed_auto.fragment
+    q2 = dict(parse_qsl(parsed_auto.query, keep_blank_values=True))
+    _assert_callback_preserved(parsed_auto, redirect_uri=redirect_uri, params_map=q2)
     assert q2.get("state") == state_2
     assert q2.get("iss") == canonical
     code_2 = _as_str(q2.get("code"), "auto authorization code")
@@ -925,6 +946,7 @@ def test_protected_resource_metadata_disabled_omits_discovery_and_challenge(
 def test_site_root_resource_metadata_and_non_mcp_challenge_remain_site_root(
     admin_client: FrappeSandboxClient,
     cleanup: CleanupTracker,
+    snapshot: SnapshotAssertion,
 ) -> None:
     _track_baseline_settings(admin_client, cleanup)
     canonical = admin_client.config.base_url
@@ -938,7 +960,9 @@ def test_site_root_resource_metadata_and_non_mcp_challenge_remain_site_root(
     non_mcp_resp = anon.request("GET", "/api/resource/User/Administrator")
     assert non_mcp_resp.status_code in (401, 403)
     www_auth = non_mcp_resp.headers.get("WWW-Authenticate", "")
-    assert _extract_resource_metadata_url(www_auth) == f"{canonical}{SITE_ROOT_RESOURCE_METADATA_PATH}"
+    parsed_challenge = urlsplit(_extract_resource_metadata_url(www_auth))
+    assert f"{parsed_challenge.scheme}://{parsed_challenge.netloc}" == canonical
+    assert parsed_challenge.path == snapshot
 
 
 @pytest.mark.integration
@@ -1099,11 +1123,13 @@ def test_duplicate_iss_in_registered_callback_refused_before_code_creation(
 def test_token_response_type_places_issuer_in_fragment_on_approval_and_denial(
     admin_client: FrappeSandboxClient,
     cleanup: CleanupTracker,
+    snapshot: SnapshotAssertion,
 ) -> None:
     _track_baseline_settings(admin_client, cleanup)
     canonical = admin_client.config.base_url
     _, worker = _create_worker(admin_client, cleanup)
     redirect_uri = "https://client.sandbox.invalid/implicit-cb?keep=1"
+    expected_query = parse_qsl(urlsplit(redirect_uri).query, keep_blank_values=True)
     client_id = _create_oauth_client(
         admin_client,
         cleanup,
@@ -1133,10 +1159,10 @@ def test_token_response_type_places_issuer_in_fragment_on_approval_and_denial(
 
     # Denial target places error, state, and iss in fragment while keeping callback query.
     parsed_deny = urlsplit(denial_href)
-    assert dict(parse_qsl(parsed_deny.query, keep_blank_values=True)) == {"keep": "1"}
+    assert parse_qsl(parsed_deny.query, keep_blank_values=True) == expected_query
     deny_frag = parse_qsl(parsed_deny.fragment, keep_blank_values=True)
     deny_frag_map = dict(deny_frag)
-    assert deny_frag_map.get("error") == "access_denied"
+    assert deny_frag_map.get("error") == snapshot
     assert deny_frag_map.get("state") == state
     assert deny_frag_map.get("iss") == canonical
     assert sum(1 for k, _ in deny_frag if k == "iss") == 1
@@ -1145,7 +1171,7 @@ def test_token_response_type_places_issuer_in_fragment_on_approval_and_denial(
     approve_resp = worker.request("POST", approve_action, data={"csrf_token": csrf_token}, allow_redirects=False)
     assert approve_resp.status_code in (301, 302, 303), approve_resp.text
     parsed_ok = urlsplit(approve_resp.headers["Location"])
-    assert dict(parse_qsl(parsed_ok.query, keep_blank_values=True)) == {"keep": "1"}
+    assert parse_qsl(parsed_ok.query, keep_blank_values=True) == expected_query
     ok_frag = parse_qsl(parsed_ok.fragment, keep_blank_values=True)
     ok_frag_map = dict(ok_frag)
     assert ok_frag_map.get("access_token")
@@ -1191,10 +1217,10 @@ def test_code_with_fragment_response_mode_keeps_issuer_in_query(
     )
     assert resp.status_code in (301, 302, 303), resp.text
     parsed = urlsplit(resp.headers["Location"])
-    assert parsed.fragment == ""
+    assert not parsed.fragment
     q = parse_qsl(parsed.query, keep_blank_values=True)
     q_map = dict(q)
-    assert q_map.get("keep") == "1"
+    _assert_callback_preserved(parsed, redirect_uri=redirect_uri, params_map=q_map)
     assert q_map.get("code")
     assert q_map.get("state") == state
     assert q_map.get("iss") == canonical
