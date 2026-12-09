@@ -18,9 +18,19 @@ and site migration change on a site.
 
 - **Pinned Frappe version** — `FRAPPE_VERSION` in `image/image.env`, the Frappe release the
   image build installs.
+<!-- planned-change:worker-own-hours-and-material-requests -->
 - **Patch set for that version** — `image/frappe-patches/<frappe-version>/`, the reviewed
   changes to Frappe's OAuth provider module (`frappe/integrations/oauth2.py`) and its
   authentication challenge (`frappe/app.py`) for exactly that release.
+<!-- change:worker-own-hours-and-material-requests -->
+- **Patch set for that version** — `image/frappe-patches/<frappe-version>/`, the reviewed
+  version-bound Frappe patches for exactly that release: for this design, the changes to
+  Frappe's OAuth provider module (`frappe/integrations/oauth2.py`) and its authentication
+  challenge (`frappe/app.py`), kept beside other version-bound Frappe patches owned by
+  `site-provisioning` (such as child-table query field-permission enforcement in
+  `frappe/database/query.py` and `frappe/client.py`, described in
+  `project/erpnext-ops/design/architecture/site-blueprint-packaging`).
+<!-- /planned-change:worker-own-hours-and-material-requests -->
 - **Site configuration per request** — the site's configured public address (`host_name`),
   Frappe's legacy `hostname` key, the `frappe` Social Login Key base URL when one exists,
   `Enable MCP` in System Settings, and the OAuth Settings metadata flags.
