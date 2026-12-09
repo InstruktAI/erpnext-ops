@@ -26,6 +26,29 @@ override_whitelisted_methods: dict[str, str] = {
     "erpnext.stock.doctype.material_request.material_request.update_status": (
         "site_blueprint.material_request_hooks.update_status"
     ),
+    "erpnext.stock.get_item_details.get_item_details": ("site_blueprint.material_request_hooks.get_item_details"),
+    "erpnext.stock.get_item_details.apply_price_list": ("site_blueprint.material_request_hooks.apply_price_list"),
+    "erpnext.stock.get_item_details.get_batch_based_item_price": (
+        "site_blueprint.material_request_hooks.get_batch_based_item_price"
+    ),
+    "erpnext.stock.get_item_details.get_blanket_order_details": (
+        "site_blueprint.material_request_hooks.get_blanket_order_details"
+    ),
+    "erpnext.accounts.doctype.pricing_rule.pricing_rule.apply_pricing_rule": (
+        "site_blueprint.material_request_hooks.apply_pricing_rule"
+    ),
+    "erpnext.accounts.doctype.pricing_rule.pricing_rule.remove_pricing_rule_for_item": (
+        "site_blueprint.material_request_hooks.remove_pricing_rule_for_item"
+    ),
+    "erpnext.accounts.doctype.pricing_rule.pricing_rule.remove_pricing_rules": (
+        "site_blueprint.material_request_hooks.remove_pricing_rules"
+    ),
+    "erpnext.stock.doctype.material_request.material_request.make_stock_entry": (
+        "site_blueprint.material_request_hooks.make_stock_entry"
+    ),
+    "erpnext.stock.doctype.material_request.material_request.make_in_transit_stock_entry": (
+        "site_blueprint.material_request_hooks.make_in_transit_stock_entry"
+    ),
 }
 
 doc_events: dict[str, dict[str, str]] = {
