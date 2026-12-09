@@ -27,3 +27,7 @@ Package the canonical site access configuration — the `Company Admin` and `Wor
 - **Single source of truth:** Exact permissions live once in versioned fixtures rather than copied into documentation; upgrades and profile adjustments roll out uniformly through app release and `bench migrate`.
 - **Operational dependency:** Site provisioning and `project/erpnext-ops/procedure/company-site-setup` must include installing and migrating the blueprint app on each company site, and Frappe/ERPNext version upgrades verify the blueprint fixtures in sandbox before promoting to live sites.
 - **No ad-hoc per-site drift:** Requests to change profile permissions go through the blueprint app rather than untracked hand edits on individual sites.
+
+## Status
+
+Superseded in part by ADR-0005: how the configuration is applied to a site that no longer holds what the blueprint last applied.

@@ -91,6 +91,7 @@ This context emits no platform or domain events; it consumes only in-process Fra
 - `project/erpnext-ops/design/architecture/sign-in-provider`: Version-bound Frappe patch set in the image build, canonical issuer resolution, the changed authorization-response, discovery and challenge points, and the effect of image rollout and site migration.
 - `project/erpnext-ops/adr/0003-site-blueprint-app`: Decision to deliver uniform site access configuration through a dedicated Frappe site blueprint app.
 - `project/erpnext-ops/adr/0004-sign-in-provider-as-version-bound-frappe-patch`: Decision to carry the sign-in provider as a patch set bound to the pinned Frappe version instead of a site app extension.
+- `project/erpnext-ops/adr/0005-drift-aware-blueprint-apply`: Decision to apply the blueprint only over what it last applied on a site, leaving a changed object as found and reporting it to the system administrator.
 
 ## Context map position
 
@@ -107,6 +108,7 @@ This context emits no platform or domain events; it consumes only in-process Fra
 - [project/erpnext-ops/design/architecture/sign-in-provider](../../design/architecture/sign-in-provider.md)
 - [project/erpnext-ops/adr/0003-site-blueprint-app](../../adr/0003-site-blueprint-app.md)
 - [project/erpnext-ops/adr/0004-sign-in-provider-as-version-bound-frappe-patch](../../adr/0004-sign-in-provider-as-version-bound-frappe-patch.md)
+- [project/erpnext-ops/adr/0005-drift-aware-blueprint-apply](../../adr/0005-drift-aware-blueprint-apply.md)
 - [erpnext/spec/agent-surface](../../../domain/erpnext/spec/agent-surface.md)
 - [project/erpnext-ops/procedure/company-site-setup](../../procedure/company-site-setup.md)
 - [project/erpnext-ops/procedure/create-site](../../procedure/create-site.md)

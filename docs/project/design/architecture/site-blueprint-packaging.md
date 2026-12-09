@@ -91,6 +91,7 @@ Defines the packaging structure, Frappe v16 synchronization mechanics, runtime h
 - [project/erpnext-ops/spec/domain/site-provisioning](../../spec/domain/site-provisioning.md)
 - [project/erpnext-ops/spec/feature/site-provisioning/access-profile-provisioning](../../spec/feature/site-provisioning/access-profile-provisioning.md)
 - [project/erpnext-ops/adr/0003-site-blueprint-app](../../adr/0003-site-blueprint-app.md)
+- [project/erpnext-ops/adr/0005-drift-aware-blueprint-apply](../../adr/0005-drift-aware-blueprint-apply.md)
 - [project/erpnext-ops/procedure/company-site-setup](../../procedure/company-site-setup.md)
 - [project/erpnext-ops/procedure/create-site](../../procedure/create-site.md)
 - [project/erpnext-ops/procedure/customer-onboarding](../../procedure/customer-onboarding.md)
