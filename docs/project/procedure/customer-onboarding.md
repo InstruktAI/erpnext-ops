@@ -166,6 +166,7 @@ test logins and everything they created. An outcome that differs is corrected an
 repeated before any person of the company starts. The system administrator's row is read
 from the site's permission rules, changes nothing and creates nothing.
 
+<!-- planned-change:worker-own-hours-and-material-requests -->
 | Login | Attempt | Outcome |
 | --- | --- | --- |
 | Company Admin | Add a customer, a material with a value, a stock location and a project | Allowed |
@@ -187,6 +188,29 @@ from the site's permission rules, changes nothing and creates nothing.
 | Worker | Read an invoice, a payment or a ledger entry | Refused |
 | Worker | Read a record about another person, such as their attendance | Refused |
 | Worker | Create a project or a task | Refused |
+<!-- change:worker-own-hours-and-material-requests -->
+| Login | Attempt | Outcome |
+| --- | --- | --- |
+| Company Admin | Add a customer, a material with a value, a stock location and a project | Allowed |
+| Company Admin | Change a setting of a business area and add a tax category | Allowed |
+| Company Admin | Add a staff record and create its login (without `Create User Permission`) | Allowed; no `User Permission` record created |
+| Company Admin | Change the company's statement in the system settings | Refused |
+| Company Admin | Give a login a role or role profile, or change another person's login | Refused |
+| Company Admin | Add a field to a form, a workflow or an integration, or start a bulk import | Refused |
+| System Administrator | For every kind of record, compare what the roles of the system administrator's own login allow with what the site's permission rules allow to any enabled role, and list each difference with the kind of record, the action and why | Every difference is an expected built-in `Administrator`-only, record-owner, or staff-only rule; none is unexplained |
+| Worker | Record and submit own hours on a project, then cancel them | Allowed |
+| Worker | Read a project, a customer, a material, a stock level and another worker's material request | Allowed |
+| Worker | Record a material entry or a purchase material request as a draft, and edit own draft material request | Allowed |
+| Worker | Read a colleague's staff record, a material, a material request and a leave request | Shown with the birthday, the emergency contact, the health details and the reason; without the bank details, the material's value, or the material request's prices |
+| Company Admin | Read the same staff record, material and material request | Shown with the bank details, the value and the material request's prices |
+| Worker | Add a calendar entry and record a leave request; another worker reads the leave request | Allowed |
+| Worker | Read, change, cancel or delete another worker's hours (including detail lines), or change, cancel or delete another worker's draft material entry, draft material request, calendar entry or leave request | Refused |
+| Worker | Submit or cancel a material entry or material request, or approve own leave request | Refused |
+| Worker | Rename own login to a valid address that no login holds | Refused, because renaming is switched off |
+| Worker | Read an invoice, a payment or a ledger entry | Refused |
+| Worker | Read a record about another person, such as their attendance | Refused |
+| Worker | Create a project or a task | Refused |
+<!-- /planned-change:worker-own-hours-and-material-requests -->
 
 ### 10. Check with the company admin
 

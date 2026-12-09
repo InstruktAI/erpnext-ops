@@ -61,9 +61,17 @@ Read the record back and confirm in one sentence: the job, the day, the hours.
 
 ### Correcting and asking
 
+<!-- planned-change:worker-own-hours-and-material-requests -->
 A person corrects their own hours: a draft is changed, a submitted record is cancelled and
 recorded again as its amendment. A question about hours (a person's week, who worked on a
 job on a day) is answered from the submitted records and names any drafts separately.
+<!-- change:worker-own-hours-and-material-requests -->
+A person corrects their own hours: a draft is changed, a submitted record is cancelled and
+recorded again as its amendment. A question about hours is answered from the records the
+signed-in person's login can read — under a `Worker` login, only that person's own hours;
+under a login that administers staff or projects, all staff hours (such as a person's week
+or who worked on a job on a day) — using submitted records and naming any drafts separately.
+<!-- /planned-change:worker-own-hours-and-material-requests -->
 
 ## Outputs
 

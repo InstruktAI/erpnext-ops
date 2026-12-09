@@ -96,6 +96,7 @@ Scenario Outline: Company admin is refused system administration and access or c
     | configure an integration or start a bulk import |
 ```
 
+<!-- planned-change:worker-own-hours-and-material-requests -->
 ### UC-APP5:
 
 ```gherkin
@@ -125,6 +126,38 @@ Scenario Outline: Worker is refused unauthorized edits, financial access, and lo
     | read another person's private attendance record |
     | create a project or a task |
 ```
+<!-- change:worker-own-hours-and-material-requests -->
+### UC-APP5:
+
+```gherkin
+Scenario: Worker views shared site-work context and records own work without seeing financial or private HR fields
+  Given a company site provisioned with the site access blueprint
+  And a login holding the Worker profile linked to a staff record
+  When the worker reads shared site-work records including colleagues' material requests and records their own hours, draft material entries, draft purchase material requests, leave requests, calendar entries, and dedicated-action notes
+  Then ERPNext permits those reads and own-entry writes including submitting and cancelling own hours and editing own draft material requests
+  And payroll, bank, private HR, material request price, and financial or valuation rate fields are hidden from the worker while remaining visible to a Company Admin login
+```
+
+### UC-APP6:
+
+```gherkin
+Scenario Outline: Worker is refused unauthorized reads, edits, financial access, and login renaming
+  Given a company site provisioned with the site access blueprint
+  And a login holding the Worker profile
+  When the worker attempts to <restricted_action>
+  Then ERPNext refuses the action
+
+  Examples:
+    | restricted_action |
+    | read another worker's hours or timesheet detail rows |
+    | change, cancel, or delete another worker's hours, draft material entry, draft material request, calendar entry, or leave request |
+    | submit or cancel a material entry or material request, or approve their own leave request |
+    | rename their own login to an unused valid email address |
+    | read an invoice, payment, or ledger entry |
+    | read another person's private attendance record |
+    | create a project or a task |
+```
+<!-- /planned-change:worker-own-hours-and-material-requests -->
 
 ### UC-APP7:
 
