@@ -12,6 +12,7 @@ Defines the packaging structure, Frappe v16 synchronization mechanics, runtime h
 
 ### Inputs
 
+<!-- planned-change:worker-own-hours-and-material-requests -->
 - **Blueprint Frappe app (`apps/site_blueprint/`):**
   - `pyproject.toml`: Standard Frappe v16 package metadata using `flit_core` with zero third-party runtime dependencies.
   - `site_blueprint/__init__.py`: Declares `__version__` as required by Frappe's `change_log.get_versions()` and `flit_core` dynamic versioning.
@@ -21,6 +22,18 @@ Defines the packaging structure, Frappe v16 synchronization mechanics, runtime h
   - `site_blueprint/fixtures/role_profile.json`: Canonical `Company Admin` and `Worker` `Role Profile` records.
   - `site_blueprint/site_blueprint/custom/<doctype>.json`: One Frappe customization manifest per blueprint-governed DocType, owning its complete `Custom DocPerm` table and blueprint `Property Setter` overrides while declaring no `Custom Field` entries.
   - `site_blueprint/user_hooks.py`: Scoped automatic `Worker` Role Profile assignment handler.
+<!-- change:worker-own-hours-and-material-requests -->
+- **Blueprint Frappe app (`apps/site_blueprint/`):**
+  - `pyproject.toml`: Standard Frappe v16 package metadata using `flit_core` with zero third-party runtime dependencies.
+  - `site_blueprint/__init__.py`: Declares `__version__` as required by Frappe's `change_log.get_versions()` and `flit_core` dynamic versioning.
+  - `site_blueprint/modules.txt`: Declares the single `Site Blueprint` module.
+  - `site_blueprint/patches.txt`: Standard Frappe v16 patch manifest (`[pre_model_sync]` and `[post_model_sync]` sections, empty) required by `bench`'s `is_frappe_app()` registration check.
+  - `site_blueprint/hooks.py`: Owns app metadata, required stack app dependencies, the `Role Profile` fixture selection, the `User` `before_validate` lifecycle hook registration, the `Role Profile` controller override (`site_blueprint/role_profile.py`) for synchronous migration-time role propagation, and the `override_whitelisted_methods` guard for `Material Request` `update_status`.
+  - `site_blueprint/fixtures/role_profile.json`: Canonical `Company Admin` and `Worker` `Role Profile` records.
+  - `site_blueprint/site_blueprint/custom/<doctype>.json`: One Frappe customization manifest per blueprint-governed DocType, owning its complete `Custom DocPerm` table and blueprint `Property Setter` overrides while declaring no `Custom Field` entries.
+  - `site_blueprint/user_hooks.py`: Scoped automatic `Worker` Role Profile assignment handler.
+  - `site_blueprint/material_request_hooks.py`: Whitelisted-method guard requiring `cancel` permission (in addition to `write`) on `erpnext.stock.doctype.material_request.material_request.update_status` so draft-only roles (`Worker`) cannot stop or re-open submitted requests.
+<!-- /planned-change:worker-own-hours-and-material-requests -->
 - **Bench container build (`image/Containerfile`, `image/install_local_app.py`, `image/apps.json`, `image/image.env`, `.github/workflows/image.yml`):**
   - Upstream `frappe/frappe_docker` build context pinned in `image/image.env`.
   - Additional Docker BuildKit contexts declared in `.github/workflows/image.yml` supplying the in-repo `site_blueprint` app directory and `image/install_local_app.py`.
@@ -44,18 +57,33 @@ Defines the packaging structure, Frappe v16 synchronization mechanics, runtime h
   3. `doc.roles` contains no role outside the baseline employee/system-default allowlist owned by `site_blueprint/user_hooks.py`;
   4. an `Employee` record already links `user_id` to `doc.name` (matching ERPNext's `create_user`, which executes `emp.db_set("user_id", email)` before `user.insert()`).
 - **Native `bench get-app` image assembly:** `image/Containerfile` delegates via a single `RUN` line (`sdlc/policy/no-inline-logic`) to `image/install_local_app.py`, which copies the mounted `site_blueprint` BuildKit context to a temporary directory, initializes a throwaway local git commit so `bench get-app --skip-assets` registers the app through bench's public CLI (`uv`/`pip`, `sites/apps.txt`, `sites/apps.json`), removes the temporary directory and `apps/site_blueprint/.git`, and preserves group-writable (`g=u`) permissions before the runtime stage copy.
+<!-- planned-change:worker-own-hours-and-material-requests -->
 - **Zero tenant artifacts in repository:** Committed manifests strip or normalize site-local ownership and timestamps (`owner`/`modified_by` set to `Administrator` or omitted) and never include company names, hostnames, user emails, or random seed-site hashes.
+<!-- change:worker-own-hours-and-material-requests -->
+- **Zero tenant artifacts in repository:** Committed manifests strip or normalize site-local ownership and timestamps (`owner`/`modified_by` set to `Administrator` or omitted) and never include company names, hostnames, user emails, or random seed-site hashes.
+- **Post-submit `Material Request` status guard:** `site_blueprint/hooks.py` overrides `erpnext.stock.doctype.material_request.material_request.update_status` via Frappe's supported `override_whitelisted_methods` hook (`site_blueprint/material_request_hooks.py`) to require `cancel` permission alongside `write` before delegating to `MaterialRequest.update_status`, preventing draft-only `Employee` (`if_owner`) logins from stopping or re-opening submitted requests over REST or MCP while preserving full access for purchase, stock, `Company Admin`, and `System Administrator` roles.
+- **Image-wide child-table query field-permission enforcement:** Because Frappe v16.56.0 `QueryEngine._check_field_permission` omits `parent_doctype` on child-table aggregate/function, filter, `group_by`, and `order_by` checks and `frappe.client.get` resolves filter lookups without field-permission filtering (with no Frappe app extension point for `QueryEngine`), `image/frappe-patches/<frappe-version>/` carries a version-bound patch (`0002-query-child-field-permlevel.patch`, gated by `image/apply_frappe_patches.py`) that resolves child-table `parent_doctype`, fails closed across all `QueryEngine` clauses, and routes `frappe.client.get` filter lookups through `QueryEngine` image-wide — protecting every permlevel-hidden child field (including `Material Request Item` prices, `Stock Entry Detail` costs, and `Timesheet Detail` rates) on every site the image serves.
+<!-- /planned-change:worker-own-hours-and-material-requests -->
 
 ## Primary flows
 
 ### Bench image build
 
+<!-- planned-change:worker-own-hours-and-material-requests -->
 1. `.github/workflows/image.yml` triggers on image, blueprint app, or workflow updates (or manual dispatch).
 2. The workflow checks out `frappe/frappe_docker` at the commit pinned in `image/image.env` as the primary build context and passes its declared BuildKit contexts and secret app list to `image/Containerfile`.
 3. In `image/Containerfile`'s `builder` stage, `bench init` installs `frappe`, `erpnext`, and `hrms` from `image/apps.json`, strips their `.git` directories, and sets group permissions.
 4. A single-line `RUN` step applies the sign-in provider patch set for the pinned Frappe version to the installed Frappe source, refusing the build on any version mismatch or unclean apply (`project/erpnext-ops/design/architecture/sign-in-provider`).
 5. A subsequent single-line `RUN` step mounts `site_blueprint` and `image/install_local_app.py` to install `site_blueprint` via `bench get-app --skip-assets`, strip `apps/site_blueprint/.git`, and preserve group permissions.
 6. The `backend` stage copies `/home/frappe/frappe-bench` from `builder` with no extra runtime layers or entrypoint changes.
+<!-- change:worker-own-hours-and-material-requests -->
+1. `.github/workflows/image.yml` triggers on image, blueprint app, or workflow updates (or manual dispatch).
+2. The workflow checks out `frappe/frappe_docker` at the commit pinned in `image/image.env` as the primary build context and passes its declared BuildKit contexts and secret app list to `image/Containerfile`.
+3. In `image/Containerfile`'s `builder` stage, `bench init` installs `frappe`, `erpnext`, and `hrms` from `image/apps.json`, strips their `.git` directories, and sets group permissions.
+4. A single-line `RUN` step applies the version-bound Frappe patch set for the pinned Frappe version (sign-in provider and child-table `QueryEngine` field-permission enforcement) to the installed Frappe source, refusing the build on any version mismatch or unclean apply (`project/erpnext-ops/design/architecture/sign-in-provider`).
+5. A subsequent single-line `RUN` step mounts `site_blueprint` and `image/install_local_app.py` to install `site_blueprint` via `bench get-app --skip-assets`, strip `apps/site_blueprint/.git`, and preserve group permissions.
+6. The `backend` stage copies `/home/frappe/frappe-bench` from `builder` with no extra runtime layers or entrypoint changes.
+<!-- /planned-change:worker-own-hours-and-material-requests -->
 
 ### Site install and migrate convergence
 

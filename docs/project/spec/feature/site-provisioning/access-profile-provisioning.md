@@ -151,7 +151,7 @@ Scenario Outline: Worker is refused unauthorized reads, edits, financial access,
     | restricted_action |
     | read another worker's hours or timesheet detail rows |
     | change, cancel, or delete another worker's hours, draft material entry, draft material request, calendar entry, or leave request |
-    | submit a material entry, submit or cancel a material request, or approve their own leave request |
+    | submit a material entry, submit, stop, re-open, or cancel a material request, or approve their own leave request |
     | rename their own login to an unused valid email address |
     | read an invoice, payment, or ledger entry |
     | read another person's private attendance record |

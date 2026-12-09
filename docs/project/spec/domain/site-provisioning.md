@@ -6,9 +6,15 @@ description: Domain model, ownership boundary, and invariants for the site-provi
 
 ## What it is
 
+<!-- planned-change:worker-own-hours-and-material-requests -->
 Owns repeatable, company-agnostic provisioning of uniform role-based access configuration on company ERPNext sites through the `site_blueprint` Frappe application and its inclusion in the bench container image. It manages blueprint Role Profiles, per-DocType custom permission sets, Property Setters (field permission levels and login-rename protection), and scoped automatic `Worker` profile assignment on staff-linked login creation.
 
 It also owns the sign-in provider every site on the bench image serves: the canonical issuer on authorization responses and in discovery, and resource discovery for the MCP endpoint, through which a person signs in from their own MCP client (`project/erpnext-ops/spec/feature/site-provisioning/mcp-client-sign-in`). The image carries it as a patch set to Frappe's OAuth provider bound to the exact Frappe version the image pins.
+<!-- change:worker-own-hours-and-material-requests -->
+Owns repeatable, company-agnostic provisioning of uniform role-based access configuration on company ERPNext sites through the `site_blueprint` Frappe application and its inclusion in the bench container image. It manages blueprint Role Profiles, per-DocType custom permission sets, Property Setters (field permission levels and login-rename protection), scoped automatic `Worker` profile assignment on staff-linked login creation, and whitelisted-method lifecycle guards (`Material Request` `update_status`).
+
+It also owns the bench image's version-bound Frappe patch set applied at image build time: the sign-in provider every site on the bench image serves (`project/erpnext-ops/spec/feature/site-provisioning/mcp-client-sign-in`), and child-table field permission-level enforcement across Frappe `QueryEngine` list, aggregate, filter, `group_by`, and `order_by` clauses so permlevel-hidden child fields remain unreadable across all query routes on every site the image serves.
+<!-- /planned-change:worker-own-hours-and-material-requests -->
 
 It does not own business-domain access semantics (`erpnext/spec/access-profiles`), per-company onboarding customizations (`project/erpnext-ops/procedure/customer-onboarding`), or fleet and site lifecycle operations (`project/erpnext-ops/procedure/create-site`).
 
@@ -63,7 +69,11 @@ None.
 
 ## Ownership boundary
 
+<!-- planned-change:worker-own-hours-and-material-requests -->
 - **Owns:** The `site_blueprint` Frappe application package, its exact Role Profile, `Custom DocPerm`, and `Property Setter` manifests, the scoped automatic `Worker` profile assignment rule on staff-linked login creation, install/migrate convergence invariants, and inclusion of `site_blueprint` in the bench container image; the sign-in provider patch set, its canonical issuer resolution, and the image build step that binds it to the pinned Frappe version.
+<!-- change:worker-own-hours-and-material-requests -->
+- **Owns:** The `site_blueprint` Frappe application package, its exact Role Profile, `Custom DocPerm`, and `Property Setter` manifests, the scoped automatic `Worker` profile assignment rule on staff-linked login creation, whitelisted-method lifecycle guards (`Material Request` `update_status`), install/migrate convergence invariants, and inclusion of `site_blueprint` in the bench container image; the version-bound Frappe patch set (sign-in provider and child-table `QueryEngine` field-permission enforcement), its canonical issuer resolution, and the image build step that binds it to the pinned Frappe version.
+<!-- /planned-change:worker-own-hours-and-material-requests -->
 - **Does not own:** Role-level business meaning, profile boundaries, and operating invariants (`erpnext/spec/access-profiles`, `erpnext/principle/role-based-access`, `erpnext/principle/business-and-system`); what a signed-in person may do through the MCP server (`erpnext/spec/agent-surface`); per-company onboarding choices, company statements, charts of accounts, and company-specific custom fields (`project/erpnext-ops/procedure/customer-onboarding`); tenant site creation, each site's configured public address, desired state, image promotion, and live fleet rollout (`project/erpnext-ops/procedure/create-site`, itsUP); or the `erpnext` Claude plugin build (`tools/`, `skill/`).
 - **Published contracts:**
   - Installable Frappe application `site_blueprint` bundled in the bench container image built by `.github/workflows/image.yml`.
@@ -96,7 +106,11 @@ This context emits no platform or domain events; it consumes only in-process Fra
 
 - `erpnext` domain access doctrine (`erpnext/spec/access-profiles`, `erpnext/principle/role-based-access`) — `customer-supplier`: `site-provisioning` realizes the two-profile access contract in executable Frappe configuration without duplicating exact permission tables into doctrine.
 - `erpnext` agent surface (`erpnext/spec/agent-surface`) — `customer-supplier`: `site-provisioning` establishes the signed-in ERPNext user every MCP call runs under; the agent surface owns what that user does there.
+<!-- planned-change:worker-own-hours-and-material-requests -->
 - Frappe / ERPNext / HRMS v16 bench stack — `conformist`: `site_blueprint` adopts native Frappe `sync_fixtures`, `sync_customizations`, `doc_events`, and `Employee.create_user` lifecycles directly. The one departure is Frappe's OAuth provider, which the image carries with the sign-in provider patch set reviewed against the pinned Frappe version.
+<!-- change:worker-own-hours-and-material-requests -->
+- Frappe / ERPNext / HRMS v16 bench stack — `conformist`: `site_blueprint` adopts native Frappe `sync_fixtures`, `sync_customizations`, `doc_events`, `override_whitelisted_methods`, and `Employee.create_user` lifecycles directly. Departures where Frappe exposes no supported app extension — the OAuth sign-in provider and child-table `QueryEngine` field-permission enforcement — are carried as version-bound Frappe patches reviewed against the pinned Frappe version.
+<!-- /planned-change:worker-own-hours-and-material-requests -->
 - itsUP site and fleet operations (`project/erpnext-ops/procedure/create-site`) — `open-host-service`: `site-provisioning` publishes the bench image containing `site_blueprint` and the sign-in provider; itsUP independently manages site declarations, each site's configured public address, image promotion, and live site rollouts.
 
 ## See Also

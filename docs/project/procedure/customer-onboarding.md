@@ -205,7 +205,7 @@ from the site's permission rules, changes nothing and creates nothing.
 | Company Admin | Read the same staff record, material and material request | Shown with the bank details, the value and the material request's prices |
 | Worker | Add a calendar entry and record a leave request; another worker reads the leave request | Allowed |
 | Worker | Read, change, cancel or delete another worker's hours (including detail lines), or change, cancel or delete another worker's draft material entry, draft material request, calendar entry or leave request | Refused |
-| Worker | Submit a material entry, submit or cancel a material request, or approve own leave request | Refused |
+| Worker | Submit a material entry, submit, stop, re-open or cancel a material request, or approve own leave request | Refused |
 | Worker | Rename own login to a valid address that no login holds | Refused, because renaming is switched off |
 | Worker | Read an invoice, a payment or a ledger entry | Refused |
 | Worker | Read a record about another person, such as their attendance | Refused |
