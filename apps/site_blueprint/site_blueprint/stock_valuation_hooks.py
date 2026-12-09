@@ -107,19 +107,6 @@ if TYPE_CHECKING:
     ) -> object: ...
 
 else:
-    from erpnext.stock.doctype.stock_entry.stock_entry import (
-        get_warehouse_details as _upstream_get_warehouse_details,
-    )
-    from erpnext.stock.get_item_details import (
-        get_valuation_rate as _upstream_get_valuation_rate,
-    )
-    from erpnext.stock.utils import (
-        get_incoming_rate as _upstream_get_incoming_rate,
-    )
-    from erpnext.stock.utils import (
-        get_stock_balance as _upstream_get_stock_balance,
-    )
-
     _whitelist = frappe.whitelist
 
 
@@ -156,7 +143,13 @@ def _require_stock_valuation_read() -> None:
 def get_valuation_rate(item_code: str, company: str, warehouse: str | None = None) -> object:
     """Refuse direct item valuation-rate lookups for callers without stock valuation read permission."""
     _require_stock_valuation_read()
-    return _upstream_get_valuation_rate(item_code, company, warehouse=warehouse)
+    if TYPE_CHECKING:
+        upstream = _upstream_get_valuation_rate
+    else:
+        from erpnext.stock.get_item_details import (  # noqa: PLC0415 — keep upstream callable out of module scope to prevent whitelisted alias path
+            get_valuation_rate as upstream,
+        )
+    return upstream(item_code, company, warehouse=warehouse)
 
 
 @_whitelist()
@@ -172,7 +165,13 @@ def get_stock_balance(
     """Allow stock quantity reads while refusing valuation-rate balance requests for unauthorized callers."""
     if with_valuation_rate:
         _require_stock_valuation_read()
-    return _upstream_get_stock_balance(
+    if TYPE_CHECKING:
+        upstream = _upstream_get_stock_balance
+    else:
+        from erpnext.stock.utils import (  # noqa: PLC0415 — keep upstream callable out of module scope to prevent whitelisted alias path
+            get_stock_balance as upstream,
+        )
+    return upstream(
         item_code,
         warehouse,
         posting_date=posting_date,
@@ -190,10 +189,16 @@ def get_incoming_rate(
     fallbacks: bool = True,
 ) -> object:
     """Keep upstream access checks and Desk Stock Entry edits working while withholding rates as 0.0."""
+    if TYPE_CHECKING:
+        upstream = _upstream_get_incoming_rate
+    else:
+        from erpnext.stock.utils import (  # noqa: PLC0415 — keep upstream callable out of module scope to prevent whitelisted alias path
+            get_incoming_rate as upstream,
+        )
     if not _can_read_stock_valuation_rates():
-        _upstream_get_incoming_rate(args, raise_error_if_no_rate=False, fallbacks=False)
+        upstream(args, raise_error_if_no_rate=False, fallbacks=False)
         return 0.0
-    return _upstream_get_incoming_rate(
+    return upstream(
         args,
         raise_error_if_no_rate=raise_error_if_no_rate,
         fallbacks=fallbacks,
@@ -203,7 +208,13 @@ def get_incoming_rate(
 @_whitelist()
 def get_warehouse_details(args: object) -> object:
     """Preserve warehouse actual_qty while zeroing basic_rate for callers without valuation-rate read."""
-    result = _upstream_get_warehouse_details(args)
+    if TYPE_CHECKING:
+        upstream = _upstream_get_warehouse_details
+    else:
+        from erpnext.stock.doctype.stock_entry.stock_entry import (  # noqa: PLC0415 — keep upstream callable out of module scope to prevent whitelisted alias path
+            get_warehouse_details as upstream,
+        )
+    result = upstream(args)
     if not _can_read_stock_valuation_rates() and isinstance(result, MutableMapping) and "basic_rate" in result:
         result["basic_rate"] = 0.0
     return result
