@@ -22,6 +22,12 @@ override_doctype_class: dict[str, str] = {
     "Role Profile": "site_blueprint.role_profile.BlueprintRoleProfile",
 }
 
+override_whitelisted_methods: dict[str, str] = {
+    "erpnext.stock.doctype.material_request.material_request.update_status": (
+        "site_blueprint.material_request_hooks.update_status"
+    ),
+}
+
 doc_events: dict[str, dict[str, str]] = {
     "User": {
         "before_validate": "site_blueprint.user_hooks.assign_worker_profile_for_employee",
