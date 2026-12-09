@@ -10,7 +10,7 @@ index 03d3691..128728f 100644
  from frappe.desk.reportview import validate_args
  from frappe.desk.search import PAGE_LENGTH_FOR_LINK_VALIDATION, search_widget
  from frappe.utils import attach_expanded_links, get_safe_filters
-@@ -91,6 +92,75 @@ def get_count(
+@@ -91,6 +92,77 @@ def get_count(
  	return get_count()
  
  
@@ -35,6 +35,8 @@ index 03d3691..128728f 100644
 +		return names[0]
 +
 +	if parent:
++		if not frappe.has_permission(doctype, "read", parent_doctype=parent):
++			frappe.throw(_("No permission for {0}").format(_(doctype)), frappe.PermissionError)
 +		names = frappe.qb.get_query(
 +			doctype,
 +			fields=["name"],
@@ -45,7 +47,7 @@ index 03d3691..128728f 100644
 +			ignore_permissions=False,
 +		).run(pluck=True)
 +		if not names:
-+			raise frappe.DoesNotExistError(doctype=doctype)
++			raise frappe.DoesNotExistError(_("{0} not found").format(_(doctype)))
 +		return names[0]
 +
 +	from frappe.desk.form.linked_with import get_parent_doctypes
@@ -80,13 +82,13 @@ index 03d3691..128728f 100644
 +			return names[0]
 +	if not any_succeeded and last_error is not None:
 +		raise last_error
-+	raise frappe.DoesNotExistError(doctype=doctype)
++	raise frappe.DoesNotExistError(_("{0} not found").format(_(doctype)))
 +
 +
  @frappe.whitelist()
  def get(
  	doctype: str,
-@@ -107,7 +177,12 @@ def get(
+@@ -107,7 +179,12 @@ def get(
  	if name:
  		doc = frappe.get_doc(doctype, name)
  	elif filters or filters == {}:
