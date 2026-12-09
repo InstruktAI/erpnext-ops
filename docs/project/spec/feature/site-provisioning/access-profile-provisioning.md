@@ -149,7 +149,6 @@ Scenario: Stock valuation and cost helpers withhold cost rates from a Worker whi
   And Company Admin, stock and purchase roles, and System Manager logins receive the item's current valuation and cost rates from those same helpers
 ```
 
-<!-- planned:fix-worker-permlevel-helper-leaks -->
 ### UC-APP9:
 
 ```gherkin
@@ -160,7 +159,6 @@ Scenario: Stock-value, item-detail, and customer-detail helpers refuse a Worker 
   Then ERPNext refuses those calls for the Worker login without returning stock values, hidden item prices or rates, or customer commission and sales-team details, while keeping Worker supplier party lookups usable
   And Company Admin, the permitted stock, purchase, and sales roles, and System Manager logins receive the current stock values, item rates, and customer commission and sales-team details from those same helpers
 ```
-<!-- /planned:fix-worker-permlevel-helper-leaks -->
 
 ## Known caveats
 

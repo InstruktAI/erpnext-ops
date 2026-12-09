@@ -6,11 +6,7 @@ description: Domain model, ownership boundary, and invariants for the site-provi
 
 ## What it is
 
-<!-- planned-change:fix-worker-permlevel-helper-leaks -->
-Owns repeatable, company-agnostic provisioning of uniform role-based access configuration on company ERPNext sites through the `site_blueprint` Frappe application and its inclusion in the bench container image. It manages blueprint Role Profiles, per-DocType custom permission sets, Property Setters (field permission levels and login-rename protection), scoped automatic `Worker` profile assignment on staff-linked login creation, and whitelisted-method access guards (`Material Request` status, pricing helpers, and stock-entry mapping, plus stock valuation and cost-rate helpers).
-<!-- change:fix-worker-permlevel-helper-leaks -->
 Owns repeatable, company-agnostic provisioning of uniform role-based access configuration on company ERPNext sites through the `site_blueprint` Frappe application and its inclusion in the bench container image. It manages blueprint Role Profiles, per-DocType custom permission sets, Property Setters (field permission levels and login-rename protection), scoped automatic `Worker` profile assignment on staff-linked login creation, and whitelisted-method access guards (`Material Request` status, pricing helpers, and stock-entry mapping, plus permlevel-protected stock valuation, stock-value, item-detail, and customer party-detail helpers).
-<!-- /planned-change:fix-worker-permlevel-helper-leaks -->
 
 It also owns the bench image's version-bound Frappe patch set applied at image build time: the sign-in provider every site on the bench image serves (`project/erpnext-ops/spec/feature/site-provisioning/mcp-client-sign-in`), and query, filter-lookup, and form-navigation permission enforcement across Frappe `QueryEngine`, `frappe.client.get`, and `frappe.desk.form.utils.get_next` so permlevel-hidden child fields and `if_owner`-restricted records remain protected across all query and lookup routes on every site the image serves.
 
@@ -67,11 +63,7 @@ None.
 
 ## Ownership boundary
 
-<!-- planned-change:fix-worker-permlevel-helper-leaks -->
-- **Owns:** The `site_blueprint` Frappe application package, its exact Role Profile, `Custom DocPerm`, and `Property Setter` manifests, the scoped automatic `Worker` profile assignment rule on staff-linked login creation, whitelisted-method access guards (`Material Request` status, pricing helpers, and stock-entry mapping, plus stock valuation and cost-rate helpers), install/migrate convergence invariants, and inclusion of `site_blueprint` in the bench container image; the version-bound Frappe patch set (sign-in provider and query, filter-lookup, and form-navigation permission enforcement), its canonical issuer resolution, and the image build step that binds it to the pinned Frappe version.
-<!-- change:fix-worker-permlevel-helper-leaks -->
 - **Owns:** The `site_blueprint` Frappe application package, its exact Role Profile, `Custom DocPerm`, and `Property Setter` manifests, the scoped automatic `Worker` profile assignment rule on staff-linked login creation, whitelisted-method access guards (`Material Request` status, pricing helpers, and stock-entry mapping, plus permlevel-protected stock valuation, stock-value, item-detail, and customer party-detail helpers), install/migrate convergence invariants, and inclusion of `site_blueprint` in the bench container image; the version-bound Frappe patch set (sign-in provider and query, filter-lookup, and form-navigation permission enforcement), its canonical issuer resolution, and the image build step that binds it to the pinned Frappe version.
-<!-- /planned-change:fix-worker-permlevel-helper-leaks -->
 - **Does not own:** Role-level business meaning, profile boundaries, and operating invariants (`erpnext/spec/access-profiles`, `erpnext/principle/role-based-access`, `erpnext/principle/business-and-system`); what a signed-in person may do through the MCP server (`erpnext/spec/agent-surface`); per-company onboarding choices, company statements, charts of accounts, and company-specific custom fields (`project/erpnext-ops/procedure/customer-onboarding`); tenant site creation, each site's configured public address, desired state, image promotion, and live fleet rollout (`project/erpnext-ops/procedure/create-site`, itsUP); or the `erpnext` Claude plugin build (`tools/`, `skill/`).
 - **Published contracts:**
   - Installable Frappe application `site_blueprint` bundled in the bench container image built by `.github/workflows/image.yml`.
@@ -90,11 +82,7 @@ This context emits no platform or domain events; it consumes only in-process Fra
 
 ## Use cases
 
-<!-- planned-change:fix-worker-permlevel-helper-leaks -->
-- `project/erpnext-ops/spec/feature/site-provisioning/access-profile-provisioning`: Repeatable provisioning, idempotent migration, scoped automatic `Worker` assignment, login-rename protection, and runtime enforcement of `Company Admin`, `Worker`, and `System Administrator` access boundaries (`UC-APP1` through `UC-APP8`).
-<!-- change:fix-worker-permlevel-helper-leaks -->
 - `project/erpnext-ops/spec/feature/site-provisioning/access-profile-provisioning`: Repeatable provisioning, idempotent migration, scoped automatic `Worker` assignment, login-rename protection, and runtime enforcement of `Company Admin`, `Worker`, and `System Administrator` access boundaries (`UC-APP1` through `UC-APP9`).
-<!-- /planned-change:fix-worker-permlevel-helper-leaks -->
 - `project/erpnext-ops/spec/feature/site-provisioning/mcp-client-sign-in`: Issuer-verified sign-in from a person's own MCP client discovered from the site's MCP endpoint, consent denial, and refusal when the site's public address cannot be trusted (`UC-MCS1`, `UC-MCS2`, `UC-MCS4`).
 
 ## Governing designs and decisions
