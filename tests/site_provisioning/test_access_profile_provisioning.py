@@ -86,27 +86,29 @@ def _ensure_sandbox_company(admin: FrappeSandboxClient) -> tuple[str, str]:
     raise RuntimeError("sandbox site has no Company configured; run setup wizard before running acceptance tests")
 
 
-def _create_profile_user(
+def _create_sandbox_user(
     admin: FrappeSandboxClient,
     cleanup: CleanupTracker,
     *,
     prefix: str,
-    role_profile: str,
     password: str,
+    role_profile: str | None = None,
+    roles: list[str] | None = None,
 ) -> tuple[str, FrappeSandboxClient]:
     email = f"{prefix}-{_uid()}@sandbox.invalid"
-    admin.create_doc(
-        "User",
-        {
-            "email": email,
-            "first_name": prefix.title(),
-            "send_welcome_email": 0,
-            "enabled": 1,
-            "user_type": "System User",
-            "new_password": password,
-            "role_profiles": [{"role_profile": role_profile}],
-        },
-    )
+    payload: JsonObject = {
+        "email": email,
+        "first_name": prefix.title(),
+        "send_welcome_email": 0,
+        "enabled": 1,
+        "user_type": "System User",
+        "new_password": password,
+    }
+    if role_profile is not None:
+        payload["role_profiles"] = [{"role_profile": role_profile}]
+    if roles is not None:
+        payload["roles"] = [{"role": role} for role in roles]
+    admin.create_doc("User", payload)
     cleanup.track_doc("User", email)
     client = cleanup.track_client(admin.new_session_for(email, password))
     return email, client
@@ -272,7 +274,7 @@ def test_reapply_blueprint_idempotently_on_migration(
     customer_name = _as_str(customer["name"])
     cleanup.track_doc("Customer", customer_name)
 
-    existing_email, _ = _create_profile_user(
+    existing_email, _ = _create_sandbox_user(
         admin_client,
         cleanup,
         prefix="migrate-check",
@@ -387,7 +389,7 @@ def test_company_admin_business_operations_and_worker_onboarding(
     """UC-APP3: Company Admin runs business ops, configures business settings, and onboards/offboards staff."""
     company, abbr = _ensure_sandbox_company(admin_client)
     token = _uid()
-    _, ca_client = _create_profile_user(
+    _, ca_client = _create_sandbox_user(
         admin_client,
         cleanup,
         prefix="ca-ops",
@@ -676,7 +678,7 @@ def test_company_admin_refused_system_and_access_changes(
     """UC-APP4: Company Admin is refused system settings, access/user mutations, code/layout, integrations, imports."""
     company, _ = _ensure_sandbox_company(admin_client)
     token = _uid()
-    _, ca_client = _create_profile_user(
+    _, ca_client = _create_sandbox_user(
         admin_client,
         cleanup,
         prefix="ca-deny",
@@ -795,7 +797,7 @@ def test_worker_site_work_visibility_and_own_entry_writes(
     """UC-APP5: Worker reads shared site context with private/financial fields hidden and writes own entries."""
     company, abbr = _ensure_sandbox_company(admin_client)
     token = _uid()
-    _, ca_client = _create_profile_user(
+    _, ca_client = _create_sandbox_user(
         admin_client,
         cleanup,
         prefix="ca-w5",
@@ -1544,7 +1546,7 @@ def test_worker_refused_unauthorized_edits_financial_access_and_rename(
     """UC-APP6: Worker is refused colleague hours/edits, stock/MR submit/cancel, leave approval, rename, finance, attendance, projects."""
     company, abbr = _ensure_sandbox_company(admin_client)
     token = _uid()
-    _, ca_client = _create_profile_user(
+    _, ca_client = _create_sandbox_user(
         admin_client,
         cleanup,
         prefix="ca-w6",
@@ -2176,32 +2178,6 @@ def test_system_administrator_reach_and_controlled_profile_assignment(
     assert refused_again.status_code >= 400
 
 
-def _create_role_user(
-    admin: FrappeSandboxClient,
-    cleanup: CleanupTracker,
-    *,
-    prefix: str,
-    roles: list[str],
-    password: str,
-) -> tuple[str, FrappeSandboxClient]:
-    email = f"{prefix}-{_uid()}@sandbox.invalid"
-    admin.create_doc(
-        "User",
-        {
-            "email": email,
-            "first_name": prefix.title(),
-            "send_welcome_email": 0,
-            "enabled": 1,
-            "user_type": "System User",
-            "new_password": password,
-            "roles": [{"role": role} for role in roles],
-        },
-    )
-    cleanup.track_doc("User", email)
-    client = cleanup.track_client(admin.new_session_for(email, password))
-    return email, client
-
-
 def _seed_synthetic_sle(
     admin: FrappeSandboxClient,
     cleanup: CleanupTracker,
@@ -2498,7 +2474,7 @@ def test_stock_valuation_helpers_hide_cost_rates_from_worker(
     if prior_enable_mcp != 1:
         admin_client.update_doc("System Settings", "System Settings", {"enable_mcp": 1})
 
-    _, ca_client = _create_profile_user(
+    _, ca_client = _create_sandbox_user(
         admin_client, cleanup, prefix="ca-val", role_profile="Company Admin", password=f"CaValPw!{token}"
     )
     _, _, worker_client = _create_worker_via_company_admin(
@@ -2584,7 +2560,7 @@ def test_stock_valuation_helpers_hide_cost_rates_from_worker(
         ("Administrator", admin_client, True),
     ]
     for role_label, prefix, roles, check_item_read in privileged_roles:
-        _, role_client = _create_role_user(
+        _, role_client = _create_sandbox_user(
             admin_client, cleanup, prefix=prefix, roles=roles, password=f"PrivPw!{token}"
         )
         privileged_matrix.append((role_label, role_client, check_item_read))
