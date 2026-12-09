@@ -102,15 +102,15 @@ Scenario Outline: Company admin is refused system administration and access or c
 Scenario: Worker views shared site-work context and records own work without seeing financial or private HR fields
   Given a company site provisioned with the site access blueprint
   And a login holding the Worker profile linked to a staff record
-  When the worker reads shared site-work records and records their own hours, draft material entries, leave requests, calendar entries, and dedicated-action notes
-  Then ERPNext permits those reads and own-entry writes including submitting and cancelling own hours
-  And payroll, bank, private HR, and financial or valuation rate fields are hidden from the worker while remaining visible to a Company Admin login
+  When the worker reads shared site-work records including colleagues' material requests and records their own hours, draft material entries, draft purchase material requests, leave requests, calendar entries, and dedicated-action notes
+  Then ERPNext permits those reads and own-entry writes including submitting and cancelling own hours and editing own draft material requests
+  And payroll, bank, private HR, material request price, and financial or valuation rate fields are hidden from the worker while remaining visible to a Company Admin login
 ```
 
 ### UC-APP6:
 
 ```gherkin
-Scenario Outline: Worker is refused unauthorized edits, financial access, and login renaming
+Scenario Outline: Worker is refused unauthorized reads, edits, financial access, and login renaming
   Given a company site provisioned with the site access blueprint
   And a login holding the Worker profile
   When the worker attempts to <restricted_action>
@@ -118,8 +118,9 @@ Scenario Outline: Worker is refused unauthorized edits, financial access, and lo
 
   Examples:
     | restricted_action |
-    | change, cancel, or delete another worker's hours, draft material entry, calendar entry, or leave request |
-    | submit a material entry or approve their own leave request |
+    | read another worker's hours or timesheet detail rows |
+    | change, cancel, or delete another worker's hours, draft material entry, draft material request, calendar entry, or leave request |
+    | submit a material entry, submit, stop, re-open, or cancel a material request, or approve their own leave request |
     | rename their own login to an unused valid email address |
     | read an invoice, payment, or ledger entry |
     | read another person's private attendance record |

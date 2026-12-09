@@ -174,6 +174,27 @@ def _first_doc_name(admin: FrappeSandboxClient, doctype: str, *, filters: object
     return _as_str(rows[0]["name"])
 
 
+def _active_fiscal_year_date(admin: FrappeSandboxClient, company: str) -> str:
+    """Return a valid date inside an enabled Fiscal Year covering `company`."""
+    fiscal_years = admin.list_docs(
+        "Fiscal Year",
+        fields=["name", "year_start_date"],
+        filters={"disabled": 0},
+    )
+    for row in fiscal_years:
+        fy_name = _as_str(row.get("name"))
+        if not fy_name:
+            continue
+        fy_doc = admin.get_doc("Fiscal Year", fy_name)
+        fy_companies = {_as_str(entry.get("company")) for entry in _as_dict_list(fy_doc.get("companies"))}
+        fy_companies.discard("")
+        if not fy_companies or company in fy_companies:
+            start_date = _as_str(fy_doc.get("year_start_date"))
+            if start_date:
+                return start_date
+    raise RuntimeError(f"sandbox site has no enabled Fiscal Year covering company '{company}'")
+
+
 @pytest.mark.integration
 @pytest.mark.spec(SPEC_ID, "UC-APP1")
 def test_provision_uniform_access_profiles(admin_client: FrappeSandboxClient) -> None:
@@ -284,7 +305,15 @@ def test_reapply_blueprint_idempotently_on_migration(
     unrelated_ps_name = _as_str(unrelated_ps["name"])
     cleanup.track_doc("Property Setter", unrelated_ps_name)
 
-    governed_sample = ("User", "Employee", "Item", "Timesheet", "Stock Entry", "Leave Application")
+    governed_sample = (
+        "User",
+        "Employee",
+        "Item",
+        "Timesheet",
+        "Stock Entry",
+        "Material Request",
+        "Leave Application",
+    )
     cdp_counts_before = {
         dt: admin_client.count_docs("Custom DocPerm", filters={"parent": dt}) for dt in governed_sample
     }
@@ -392,7 +421,184 @@ def test_company_admin_business_operations_and_worker_onboarding(
             "standard_rate": 85.0,
         },
     )
-    cleanup.track_doc("Item", _as_str(item["name"]))
+    item_code = _as_str(item["name"])
+    cleanup.track_doc("Item", item_code)
+
+    # Non-Material Request pricing/item-details operations stay unmodified for Company Admin (dict and JSON string payloads).
+    company_currency = _as_str(admin_client.get_doc("Company", company).get("default_currency")) or "EUR"
+    tx_date = _active_fiscal_year_date(admin_client, company)
+    selling_price = ca_client.create_doc(
+        "Item Price",
+        {
+            "item_code": item_code,
+            "price_list": "Standard Selling",
+            "price_list_rate": 85.0,
+            "selling": 1,
+            "currency": company_currency,
+            "valid_from": tx_date,
+        },
+    )
+    cleanup.track_doc("Item Price", _as_str(selling_price["name"]))
+
+    si_item_details_ctx: JsonObject = {
+        "doctype": "Sales Invoice",
+        "item_code": item_code,
+        "company": company,
+        "customer": _as_str(customer["name"]),
+        "selling_price_list": "Standard Selling",
+        "price_list_currency": company_currency,
+        "currency": company_currency,
+        "conversion_rate": 1,
+        "plc_conversion_rate": 1,
+        "transaction_date": tx_date,
+        "qty": 1,
+        "uom": uom,
+    }
+    si_details_resp = ca_client.call_method(
+        "erpnext.stock.get_item_details.get_item_details",
+        json_body={
+            "ctx": si_item_details_ctx,
+            "doc": json.dumps({"doctype": "Sales Invoice", "company": company, "customer": _as_str(customer["name"])}),
+        },
+    )
+    assert si_details_resp.status_code == 200
+    si_details_msg = si_details_resp.json().get("message")
+    assert isinstance(si_details_msg, dict)
+    assert _as_str(si_details_msg.get("item_code")) == item_code
+    assert _as_float(si_details_msg.get("price_list_rate")) == 85.0
+
+    po_details_resp = ca_client.call_method(
+        "erpnext.stock.get_item_details.get_item_details",
+        json_body={
+            "ctx": json.dumps(
+                {
+                    "doctype": "Purchase Order",
+                    "item_code": item_code,
+                    "company": company,
+                    "buying_price_list": "Standard Buying",
+                    "currency": company_currency,
+                    "conversion_rate": 1,
+                    "plc_conversion_rate": 1,
+                    "qty": 1,
+                }
+            ),
+            "doc": {"doctype": "Purchase Order", "company": company},
+        },
+    )
+    assert po_details_resp.status_code == 200
+    po_details_msg = po_details_resp.json().get("message")
+    assert isinstance(po_details_msg, dict)
+    assert _as_str(po_details_msg.get("item_code")) == item_code
+
+    si_apl_resp = ca_client.call_method(
+        "erpnext.stock.get_item_details.apply_price_list",
+        json_body={
+            "ctx": {
+                "doctype": "Sales Invoice",
+                "company": company,
+                "customer": _as_str(customer["name"]),
+                "price_list": "Standard Selling",
+                "price_list_currency": company_currency,
+                "currency": company_currency,
+                "conversion_rate": 1,
+                "plc_conversion_rate": 1,
+                "transaction_date": tx_date,
+                "items": [
+                    {
+                        "doctype": "Sales Invoice Item",
+                        "item_code": item_code,
+                        "qty": 1,
+                        "uom": uom,
+                        "stock_uom": uom,
+                        "conversion_factor": 1,
+                    }
+                ],
+            }
+        },
+    )
+    assert si_apl_resp.status_code == 200
+    si_apl_msg = si_apl_resp.json().get("message")
+    assert isinstance(si_apl_msg, dict)
+    si_apl_children = _as_dict_list(si_apl_msg.get("children"))
+    assert len(si_apl_children) == 1
+    assert _as_float(si_apl_children[0].get("price_list_rate")) == 85.0
+
+    si_non_mr_helpers: tuple[tuple[str, JsonObject], ...] = (
+        (
+            "erpnext.stock.get_item_details.get_batch_based_item_price",
+            {
+                "pctx": {
+                    "doctype": "Sales Invoice",
+                    "company": company,
+                    "price_list": "Standard Selling",
+                    "item_code": item_code,
+                    "uom": uom,
+                },
+                "item_code": item_code,
+            },
+        ),
+        (
+            "erpnext.stock.get_item_details.get_blanket_order_details",
+            {
+                "ctx": {
+                    "doctype": "Sales Invoice",
+                    "company": company,
+                    "customer": _as_str(customer["name"]),
+                    "item_code": item_code,
+                }
+            },
+        ),
+        (
+            "erpnext.accounts.doctype.pricing_rule.pricing_rule.apply_pricing_rule",
+            {
+                "args": json.dumps(
+                    {
+                        "doctype": "Sales Invoice",
+                        "company": company,
+                        "customer": _as_str(customer["name"]),
+                        "price_list": "Standard Selling",
+                        "currency": company_currency,
+                        "conversion_rate": 1,
+                        "plc_conversion_rate": 1,
+                        "transaction_date": tx_date,
+                        "items": [{"doctype": "Sales Invoice Item", "item_code": item_code, "qty": 1, "uom": uom}],
+                    }
+                )
+            },
+        ),
+        (
+            "erpnext.accounts.doctype.pricing_rule.pricing_rule.remove_pricing_rule_for_item",
+            {
+                "pricing_rules": "[]",
+                "item_details": {
+                    "doctype": "Sales Invoice Item",
+                    "parenttype": "Sales Invoice",
+                    "item_code": item_code,
+                },
+                "item_code": item_code,
+            },
+        ),
+        (
+            "erpnext.accounts.doctype.pricing_rule.pricing_rule.remove_pricing_rules",
+            {
+                "item_list": json.dumps(
+                    [
+                        {
+                            "doctype": "Sales Invoice Item",
+                            "parenttype": "Sales Invoice",
+                            "item_code": item_code,
+                            "pricing_rules": "",
+                        }
+                    ]
+                )
+            },
+        ),
+    )
+    for helper_method, helper_body in si_non_mr_helpers:
+        helper_resp = ca_client.call_method(helper_method, json_body=helper_body)
+        assert helper_resp.status_code == 200, (
+            f"{helper_method} failed ({helper_resp.status_code}): {helper_resp.text[:300]}"
+        )
 
     warehouse = ca_client.create_doc(
         "Warehouse",
@@ -694,25 +900,34 @@ def test_worker_site_work_visibility_and_own_entry_writes(
     project_name = _as_str(project["name"])
     cleanup.track_doc("Project", project_name)
 
-    colleague_ts = colleague.create_doc(
-        "Timesheet",
+    mr_date = _active_fiscal_year_date(admin_client, company)
+    colleague_mr = colleague.create_doc(
+        "Material Request",
         {
+            "material_request_type": "Purchase",
             "company": company,
-            "employee": colleague_emp,
-            "time_logs": [
+            "transaction_date": mr_date,
+            "schedule_date": mr_date,
+            "items": [
                 {
-                    "activity_type": activity_type,
-                    "from_time": "2026-12-01 08:00:00",
-                    "hours": 2.0,
+                    "item_code": item_code,
+                    "qty": 3,
+                    "warehouse": src_wh_name,
                     "project": project_name,
-                    "billing_rate": 95.0,
-                    "costing_rate": 45.0,
+                    "schedule_date": mr_date,
                 }
             ],
         },
     )
-    colleague_ts_name = _as_str(colleague_ts["name"])
-    cleanup.track_doc("Timesheet", colleague_ts_name)
+    colleague_mr_name = _as_str(colleague_mr["name"])
+    cleanup.track_doc("Material Request", colleague_mr_name)
+    colleague_mr_for_ca = ca_client.get_doc("Material Request", colleague_mr_name)
+    colleague_mr_items = _as_dict_list(colleague_mr_for_ca.get("items"))
+    assert len(colleague_mr_items) == 1
+    colleague_mr_items[0]["rate"] = 37.5
+    colleague_mr_items[0]["price_list_rate"] = 40.0
+    colleague_mr_items[0]["amount"] = 112.5
+    ca_client.update_doc("Material Request", colleague_mr_name, {"items": colleague_mr_items})
 
     colleague_leave = colleague.create_doc(
         "Leave Application",
@@ -773,15 +988,346 @@ def test_worker_site_work_visibility_and_own_entry_writes(
     assert _as_str(worker_project_view.get("name")) == project_name
     assert _as_float(worker_project_view.get("estimated_costing")) == 0.0
 
-    worker_colleague_ts = worker_a.get_doc("Timesheet", colleague_ts_name)
-    assert _as_str(worker_colleague_ts.get("name")) == colleague_ts_name
-    assert _as_float(worker_colleague_ts.get("total_billable_amount")) == 0.0
+    worker_colleague_mr = worker_a.get_doc("Material Request", colleague_mr_name)
+    assert _as_str(worker_colleague_mr.get("name")) == colleague_mr_name
+    worker_listed_mr_names = {
+        _as_str(row.get("name")) for row in worker_a.list_docs("Material Request", fields=["name"])
+    }
+    assert colleague_mr_name in worker_listed_mr_names
+    worker_mr_items = _as_dict_list(worker_colleague_mr.get("items"))
+    assert len(worker_mr_items) == 1
+    assert _as_float(worker_mr_items[0].get("rate")) == 0.0
+    assert _as_float(worker_mr_items[0].get("price_list_rate")) == 0.0
+    assert _as_float(worker_mr_items[0].get("amount")) == 0.0
+
+    ca_colleague_mr = ca_client.get_doc("Material Request", colleague_mr_name)
+    ca_mr_items = _as_dict_list(ca_colleague_mr.get("items"))
+    assert len(ca_mr_items) == 1
+    assert _as_float(ca_mr_items[0].get("rate")) == 37.5
+    assert _as_float(ca_mr_items[0].get("price_list_rate")) == 40.0
+    assert _as_float(ca_mr_items[0].get("amount")) == 112.5
+
+    # Hidden Material Request Item price fields stay inaccessible across list/aggregate/filter/group/order/client.get routes
+    blocked_mr_queries: tuple[JsonObject, ...] = (
+        {
+            "doctype": "Material Request Item",
+            "parent": "Material Request",
+            "fields": ["parent", {"SUM": "amount"}],
+            "group_by": "parent",
+        },
+        {
+            "doctype": "Material Request Item",
+            "parent": "Material Request",
+            "fields": ["parent", {"SUM": "rate"}],
+            "group_by": "parent",
+        },
+        {
+            "doctype": "Material Request Item",
+            "parent": "Material Request",
+            "fields": ["parent", {"MAX": "price_list_rate"}],
+            "group_by": "parent",
+        },
+        {
+            "doctype": "Material Request Item",
+            "parent": "Material Request",
+            "fields": ["name", "parent"],
+            "filters": [["rate", "=", 37.5]],
+        },
+        {
+            "doctype": "Material Request Item",
+            "parent": "Material Request",
+            "fields": ["parent"],
+            "group_by": "rate",
+        },
+        {
+            "doctype": "Material Request Item",
+            "parent": "Material Request",
+            "fields": ["name", "parent"],
+            "order_by": "rate desc",
+        },
+    )
+    for mr_query_body in blocked_mr_queries:
+        assert worker_a.call_method("frappe.client.get_list", json_body=mr_query_body).status_code == 403
+
+    assert (
+        worker_a.request(
+            "GET",
+            "/api/resource/Material%20Request%20Item",
+            params={
+                "parent": "Material Request",
+                "fields": json.dumps(["parent", {"SUM": "amount"}]),
+                "group_by": "parent",
+            },
+        ).status_code
+        == 403
+    )
+    assert (
+        worker_a.request(
+            "GET",
+            "/api/resource/Material%20Request%20Item",
+            params={
+                "parent": "Material Request",
+                "fields": json.dumps(["name", "parent"]),
+                "filters": json.dumps([["rate", "=", 37.5]]),
+            },
+        ).status_code
+        == 403
+    )
+
+    assert (
+        worker_a.call_method(
+            "frappe.client.get",
+            json_body={
+                "doctype": "Material Request Item",
+                "parent": "Material Request",
+                "filters": {"rate": 37.5},
+            },
+        ).status_code
+        == 403
+    )
+    assert (
+        worker_a.call_method(
+            "frappe.client.get",
+            json_body={"doctype": "Material Request Item", "filters": {"rate": 37.5}},
+        ).status_code
+        == 403
+    )
+
+    # Non-hidden parent-less client.get filter lookup still succeeds with prices zeroed
+    worker_mr_item_get = worker_a.call_method(
+        "frappe.client.get",
+        json_body={"doctype": "Material Request Item", "filters": {"item_code": item_code}},
+    )
+    assert worker_mr_item_get.status_code == 200
+    worker_mr_item_msg = worker_mr_item_get.json().get("message")
+    assert isinstance(worker_mr_item_msg, dict)
+    assert _as_float(worker_mr_item_msg.get("rate")) == 0.0
+    assert _as_float(worker_mr_item_msg.get("price_list_rate")) == 0.0
+    assert _as_float(worker_mr_item_msg.get("amount")) == 0.0
+
+    # Company Admin reads real values through the same aggregate and equality-filter queries
+    ca_mr_agg_resp = ca_client.call_method(
+        "frappe.client.get_list",
+        json_body={
+            "doctype": "Material Request Item",
+            "parent": "Material Request",
+            "fields": ["parent", {"SUM": "amount"}],
+            "filters": [["parent", "=", colleague_mr_name]],
+            "group_by": "parent",
+        },
+    )
+    assert ca_mr_agg_resp.status_code == 200
+    ca_mr_agg_rows = _as_dict_list(ca_mr_agg_resp.json().get("message"))
+    assert len(ca_mr_agg_rows) == 1
+    ca_mr_agg_vals = [_as_float(val) for key, val in ca_mr_agg_rows[0].items() if key != "parent"]
+    assert ca_mr_agg_vals == [112.5]
+
+    ca_mr_filter_resp = ca_client.call_method(
+        "frappe.client.get_list",
+        json_body={
+            "doctype": "Material Request Item",
+            "parent": "Material Request",
+            "fields": ["name", "parent"],
+            "filters": [["parent", "=", colleague_mr_name], ["rate", "=", 37.5]],
+        },
+    )
+    assert ca_mr_filter_resp.status_code == 200
+    ca_mr_filter_rows = _as_dict_list(ca_mr_filter_resp.json().get("message"))
+    assert len(ca_mr_filter_rows) == 1
+    assert _as_str(ca_mr_filter_rows[0].get("parent")) == colleague_mr_name
+
+    # Material Request pricing helpers: get_item_details strips prices for Worker; pure pricing helpers return 403
+    company_currency = _as_str(admin_client.get_doc("Company", company).get("default_currency")) or "EUR"
+    item_price = ca_client.create_doc(
+        "Item Price",
+        {
+            "item_code": item_code,
+            "price_list": "Standard Buying",
+            "price_list_rate": 8.4,
+            "buying": 1,
+            "currency": company_currency,
+            "valid_from": mr_date,
+        },
+    )
+    cleanup.track_doc("Item Price", _as_str(item_price["name"]))
+
+    mr_item_details_ctx: JsonObject = {
+        "item_code": item_code,
+        "company": company,
+        "doctype": "Material Request",
+        "buying_price_list": "Standard Buying",
+        "currency": company_currency,
+        "qty": 1,
+        "conversion_rate": 1,
+        "plc_conversion_rate": 1,
+    }
+    worker_details_resp = worker_a.call_method(
+        "erpnext.stock.get_item_details.get_item_details",
+        json_body={"ctx": mr_item_details_ctx},
+    )
+    assert worker_details_resp.status_code == 200
+    worker_details_msg = worker_details_resp.json().get("message")
+    assert isinstance(worker_details_msg, dict)
+    assert _as_str(worker_details_msg.get("item_code")) == item_code
+    assert _as_str(worker_details_msg.get("stock_uom"))
+    assert _as_float(worker_details_msg.get("price_list_rate")) == 0.0
+    assert _as_float(worker_details_msg.get("rate")) == 0.0
+    assert _as_float(worker_details_msg.get("amount")) == 0.0
+    assert _as_float(worker_details_msg.get("last_purchase_rate")) == 0.0
+    assert _as_float(worker_details_msg.get("valuation_rate")) == 0.0
+
+    ca_details_resp = ca_client.call_method(
+        "erpnext.stock.get_item_details.get_item_details",
+        json_body={"ctx": mr_item_details_ctx},
+    )
+    assert ca_details_resp.status_code == 200
+    ca_details_msg = ca_details_resp.json().get("message")
+    assert isinstance(ca_details_msg, dict)
+    assert _as_float(ca_details_msg.get("price_list_rate")) == 8.4
+    assert _as_float(ca_details_msg.get("rate")) == 8.4
+
+    apply_price_list_ctx: JsonObject = {
+        "doctype": "Material Request",
+        "company": company,
+        "price_list": "Standard Buying",
+        "price_list_currency": company_currency,
+        "currency": company_currency,
+        "conversion_rate": 1,
+        "plc_conversion_rate": 1,
+        "transaction_date": mr_date,
+        "items": [
+            {
+                "doctype": "Material Request Item",
+                "item_code": item_code,
+                "qty": 1,
+                "uom": uom,
+                "stock_uom": uom,
+                "conversion_factor": 1,
+            }
+        ],
+    }
+    assert (
+        worker_a.call_method(
+            "erpnext.stock.get_item_details.apply_price_list",
+            json_body={"ctx": apply_price_list_ctx},
+        ).status_code
+        == 403
+    )
+    assert (
+        worker_a.call_method(
+            "erpnext.stock.get_item_details.get_batch_based_item_price",
+            json_body={
+                "pctx": {
+                    "doctype": "Material Request",
+                    "company": company,
+                    "price_list": "Standard Buying",
+                    "item_code": item_code,
+                },
+                "item_code": item_code,
+            },
+        ).status_code
+        == 403
+    )
+    assert (
+        worker_a.call_method(
+            "erpnext.stock.get_item_details.get_blanket_order_details",
+            json_body={
+                "ctx": {
+                    "doctype": "Material Request",
+                    "company": company,
+                    "item_code": item_code,
+                }
+            },
+        ).status_code
+        == 403
+    )
+    assert (
+        worker_a.call_method(
+            "erpnext.accounts.doctype.pricing_rule.pricing_rule.apply_pricing_rule",
+            json_body={
+                "args": {
+                    "doctype": "Material Request",
+                    "company": company,
+                    "currency": company_currency,
+                    "items": [{"doctype": "Material Request Item", "item_code": item_code, "qty": 1}],
+                }
+            },
+        ).status_code
+        == 403
+    )
+
+    ca_apl_resp = ca_client.call_method(
+        "erpnext.stock.get_item_details.apply_price_list",
+        json_body={"ctx": apply_price_list_ctx},
+    )
+    assert ca_apl_resp.status_code == 200
+    ca_apl_msg = ca_apl_resp.json().get("message")
+    assert isinstance(ca_apl_msg, dict)
+    ca_apl_children = _as_dict_list(ca_apl_msg.get("children"))
+    assert len(ca_apl_children) == 1
+    assert _as_float(ca_apl_children[0].get("price_list_rate")) == 8.4
+
+    # Material Request -> Stock Entry mappers strip hidden valuation fields for Worker while Company Admin sees them
+    transfer_mr = ca_client.create_doc(
+        "Material Request",
+        {
+            "material_request_type": "Material Transfer",
+            "company": company,
+            "transaction_date": mr_date,
+            "schedule_date": mr_date,
+            "items": [
+                {
+                    "item_code": item_code,
+                    "qty": 2,
+                    "from_warehouse": src_wh_name,
+                    "warehouse": dst_wh_name,
+                    "schedule_date": mr_date,
+                }
+            ],
+        },
+    )
+    transfer_mr_name = _as_str(transfer_mr["name"])
+    cleanup.track_doc("Material Request", transfer_mr_name)
+    assert ca_client.submit_doc_response("Material Request", transfer_mr_name).status_code == 200
+
+    mr_mappers: tuple[tuple[str, JsonObject], ...] = (
+        (
+            "erpnext.stock.doctype.material_request.material_request.make_stock_entry",
+            {"source_name": transfer_mr_name},
+        ),
+        (
+            "erpnext.stock.doctype.material_request.material_request.make_in_transit_stock_entry",
+            {"source_name": transfer_mr_name, "in_transit_warehouse": dst_wh_name},
+        ),
+    )
+    for mapper_method, mapper_body in mr_mappers:
+        worker_mapped = worker_a.call_method(mapper_method, json_body=mapper_body)
+        assert worker_mapped.status_code == 200
+        worker_mapped_msg = worker_mapped.json().get("message")
+        assert isinstance(worker_mapped_msg, dict)
+        assert _as_float(worker_mapped_msg.get("total_outgoing_value")) == 0.0
+        assert _as_float(worker_mapped_msg.get("total_incoming_value")) == 0.0
+        worker_mapped_items = _as_dict_list(worker_mapped_msg.get("items"))
+        assert len(worker_mapped_items) == 1
+        assert _as_float(worker_mapped_items[0].get("basic_rate")) == 0.0
+        assert _as_float(worker_mapped_items[0].get("valuation_rate")) == 0.0
+        assert _as_float(worker_mapped_items[0].get("basic_amount")) == 0.0
+        assert _as_float(worker_mapped_items[0].get("amount")) == 0.0
+
+        ca_mapped = ca_client.call_method(mapper_method, json_body=mapper_body)
+        assert ca_mapped.status_code == 200
+        ca_mapped_msg = ca_mapped.json().get("message")
+        assert isinstance(ca_mapped_msg, dict)
+        ca_mapped_items = _as_dict_list(ca_mapped_msg.get("items"))
+        assert len(ca_mapped_items) == 1
+        assert _as_float(ca_mapped_items[0].get("basic_rate")) == 37.5
+        assert _as_float(ca_mapped_items[0].get("amount")) > 0.0
 
     worker_colleague_leave = worker_a.get_doc("Leave Application", colleague_leave_name)
     assert _as_str(worker_colleague_leave.get("description"))
     assert _as_str(worker_a.get_doc("Event", public_event_name).get("name")) == public_event_name
 
-    # Own-entry writes: Timesheet (create -> submit -> cancel)
+    # Own-entry writes: Timesheet (create -> read own with rates hidden -> submit -> cancel)
     own_ts = worker_a.create_doc(
         "Timesheet",
         {
@@ -800,6 +1346,44 @@ def test_worker_site_work_visibility_and_own_entry_writes(
     own_ts_name = _as_str(own_ts["name"])
     cleanup.track_doc("Timesheet", own_ts_name)
 
+    own_ts_for_ca = ca_client.get_doc("Timesheet", own_ts_name)
+    own_ts_logs = _as_dict_list(own_ts_for_ca.get("time_logs"))
+    assert len(own_ts_logs) == 1
+    own_ts_logs[0]["is_billable"] = 1
+    own_ts_logs[0]["billing_hours"] = 3.0
+    own_ts_logs[0]["billing_rate"] = 95.0
+    own_ts_logs[0]["costing_rate"] = 45.0
+    ca_client.update_doc("Timesheet", own_ts_name, {"time_logs": own_ts_logs})
+    assert _as_float(ca_client.get_doc("Timesheet", own_ts_name).get("total_billable_amount")) > 0.0
+    assert _as_float(worker_a.get_doc("Timesheet", own_ts_name).get("total_billable_amount")) == 0.0
+
+    # Own Timesheet and Timesheet Detail filtered frappe.client.get lookups succeed
+    assert (
+        worker_a.call_method(
+            "frappe.client.get",
+            json_body={"doctype": "Timesheet", "filters": {"employee": worker_a_emp}},
+        ).status_code
+        == 200
+    )
+    assert (
+        worker_a.call_method(
+            "frappe.client.get",
+            json_body={
+                "doctype": "Timesheet Detail",
+                "parent": "Timesheet",
+                "filters": {"parent": own_ts_name},
+            },
+        ).status_code
+        == 200
+    )
+    assert (
+        worker_a.call_method(
+            "frappe.client.get",
+            json_body={"doctype": "Timesheet Detail", "filters": {"parent": own_ts_name}},
+        ).status_code
+        == 200
+    )
+
     submit_resp = worker_a.submit_doc_response("Timesheet", own_ts_name)
     assert submit_resp.status_code == 200
     assert _as_int(worker_a.get_doc("Timesheet", own_ts_name).get("docstatus")) == 1
@@ -807,6 +1391,37 @@ def test_worker_site_work_visibility_and_own_entry_writes(
     cancel_resp = worker_a.cancel_doc_response("Timesheet", own_ts_name)
     assert cancel_resp.status_code == 200
     assert _as_int(worker_a.get_doc("Timesheet", own_ts_name).get("docstatus")) == 2
+
+    # Own draft purchase Material Request (create -> edit own draft)
+    own_mr = worker_a.create_doc(
+        "Material Request",
+        {
+            "material_request_type": "Purchase",
+            "company": company,
+            "transaction_date": mr_date,
+            "schedule_date": mr_date,
+            "items": [
+                {
+                    "item_code": item_code,
+                    "qty": 4,
+                    "warehouse": src_wh_name,
+                    "project": project_name,
+                    "schedule_date": mr_date,
+                }
+            ],
+        },
+    )
+    own_mr_name = _as_str(own_mr["name"])
+    cleanup.track_doc("Material Request", own_mr_name)
+    assert _as_int(own_mr.get("docstatus")) == 0
+    own_mr_items = _as_dict_list(own_mr.get("items"))
+    assert len(own_mr_items) == 1
+    own_mr_items[0]["qty"] = 6
+    worker_a.update_doc("Material Request", own_mr_name, {"items": own_mr_items})
+    own_mr_after = worker_a.get_doc("Material Request", own_mr_name)
+    own_mr_after_items = _as_dict_list(own_mr_after.get("items"))
+    assert len(own_mr_after_items) == 1
+    assert _as_float(own_mr_after_items[0].get("qty")) == 6.0
 
     # Draft Stock Entry (never submitted -> zero Stock Ledger Entry postings)
     own_se = worker_a.create_doc(
@@ -828,6 +1443,52 @@ def test_worker_site_work_visibility_and_own_entry_writes(
     own_se_name = _as_str(own_se["name"])
     cleanup.track_doc("Stock Entry", own_se_name)
     assert _as_int(own_se.get("docstatus")) == 0
+
+    # Hidden Stock Entry Detail valuation/basic_rate stays blocked on aggregate and filter queries
+    own_se_for_ca = ca_client.get_doc("Stock Entry", own_se_name)
+    own_se_items = _as_dict_list(own_se_for_ca.get("items"))
+    assert len(own_se_items) == 1
+    assert _as_float(own_se_items[0].get("basic_rate")) == 37.5
+
+    assert (
+        worker_a.call_method(
+            "frappe.client.get_list",
+            json_body={
+                "doctype": "Stock Entry Detail",
+                "parent": "Stock Entry",
+                "fields": ["parent", {"SUM": "basic_rate"}],
+                "group_by": "parent",
+            },
+        ).status_code
+        == 403
+    )
+    assert (
+        worker_a.call_method(
+            "frappe.client.get_list",
+            json_body={
+                "doctype": "Stock Entry Detail",
+                "parent": "Stock Entry",
+                "fields": ["name", "parent"],
+                "filters": [["basic_rate", "=", 37.5]],
+            },
+        ).status_code
+        == 403
+    )
+    ca_se_agg_resp = ca_client.call_method(
+        "frappe.client.get_list",
+        json_body={
+            "doctype": "Stock Entry Detail",
+            "parent": "Stock Entry",
+            "fields": ["parent", {"SUM": "basic_rate"}],
+            "filters": [["parent", "=", own_se_name]],
+            "group_by": "parent",
+        },
+    )
+    assert ca_se_agg_resp.status_code == 200
+    ca_se_agg_rows = _as_dict_list(ca_se_agg_resp.json().get("message"))
+    assert len(ca_se_agg_rows) == 1
+    ca_se_agg_vals = [_as_float(val) for key, val in ca_se_agg_rows[0].items() if key != "parent"]
+    assert ca_se_agg_vals == [37.5]
 
     # Own Leave Application
     own_leave = worker_a.create_doc(
@@ -878,7 +1539,7 @@ def test_worker_refused_unauthorized_edits_financial_access_and_rename(
     admin_client: FrappeSandboxClient,
     cleanup: CleanupTracker,
 ) -> None:
-    """UC-APP6: Worker is refused colleague edits, stock submit, leave self-approval, rename, finance, attendance, projects."""
+    """UC-APP6: Worker is refused colleague hours/edits, stock/MR submit/cancel, leave approval, rename, finance, attendance, projects."""
     company, abbr = _ensure_sandbox_company(admin_client)
     token = _uid()
     _, ca_client = _create_profile_user(
@@ -981,6 +1642,28 @@ def test_worker_refused_unauthorized_edits_financial_access_and_rename(
     b_se_name = _as_str(b_se["name"])
     cleanup.track_doc("Stock Entry", b_se_name)
 
+    mr_date = _active_fiscal_year_date(admin_client, company)
+    b_mr = worker_b.create_doc(
+        "Material Request",
+        {
+            "material_request_type": "Purchase",
+            "company": company,
+            "transaction_date": mr_date,
+            "schedule_date": mr_date,
+            "items": [
+                {
+                    "item_code": item_code,
+                    "qty": 2,
+                    "warehouse": wh_a_name,
+                    "project": project_name,
+                    "schedule_date": mr_date,
+                }
+            ],
+        },
+    )
+    b_mr_name = _as_str(b_mr["name"])
+    cleanup.track_doc("Material Request", b_mr_name)
+
     b_event = worker_b.create_doc(
         "Event",
         {"subject": f"Worker B Event {token}", "starts_on": "2026-12-23 09:00:00", "event_type": "Public"},
@@ -1035,6 +1718,72 @@ def test_worker_refused_unauthorized_edits_financial_access_and_rename(
     a_se_name = _as_str(a_se["name"])
     cleanup.track_doc("Stock Entry", a_se_name)
 
+    a_mr = worker_a.create_doc(
+        "Material Request",
+        {
+            "material_request_type": "Purchase",
+            "company": company,
+            "transaction_date": mr_date,
+            "schedule_date": mr_date,
+            "items": [
+                {
+                    "item_code": item_code,
+                    "qty": 2,
+                    "warehouse": wh_a_name,
+                    "project": project_name,
+                    "schedule_date": mr_date,
+                }
+            ],
+        },
+    )
+    a_mr_name = _as_str(a_mr["name"])
+    cleanup.track_doc("Material Request", a_mr_name)
+
+    a_submitted_mr = worker_a.create_doc(
+        "Material Request",
+        {
+            "material_request_type": "Purchase",
+            "company": company,
+            "transaction_date": mr_date,
+            "schedule_date": mr_date,
+            "items": [
+                {
+                    "item_code": item_code,
+                    "qty": 3,
+                    "warehouse": wh_a_name,
+                    "project": project_name,
+                    "schedule_date": mr_date,
+                }
+            ],
+        },
+    )
+    a_submitted_mr_name = _as_str(a_submitted_mr["name"])
+    cleanup.track_doc("Material Request", a_submitted_mr_name)
+    assert ca_client.submit_doc_response("Material Request", a_submitted_mr_name).status_code == 200
+    assert _as_str(admin_client.get_doc("Material Request", a_submitted_mr_name).get("status")) == "Pending"
+
+    ca_submitted_mr = ca_client.create_doc(
+        "Material Request",
+        {
+            "material_request_type": "Purchase",
+            "company": company,
+            "transaction_date": mr_date,
+            "schedule_date": mr_date,
+            "items": [
+                {
+                    "item_code": item_code,
+                    "qty": 5,
+                    "warehouse": wh_a_name,
+                    "project": project_name,
+                    "schedule_date": mr_date,
+                }
+            ],
+        },
+    )
+    ca_submitted_mr_name = _as_str(ca_submitted_mr["name"])
+    cleanup.track_doc("Material Request", ca_submitted_mr_name)
+    assert ca_client.submit_doc_response("Material Request", ca_submitted_mr_name).status_code == 200
+
     a_leave = worker_a.create_doc(
         "Leave Application",
         {
@@ -1049,13 +1798,117 @@ def test_worker_refused_unauthorized_edits_financial_access_and_rename(
     a_leave_name = _as_str(a_leave["name"])
     cleanup.track_doc("Leave Application", a_leave_name)
 
-    # 1. Change, cancel, or delete colleague's records -> refused
+    a_ts = worker_a.create_doc(
+        "Timesheet",
+        {
+            "company": company,
+            "employee": worker_a_emp,
+            "time_logs": [
+                {
+                    "activity_type": activity_type,
+                    "from_time": "2026-12-05 08:00:00",
+                    "hours": 2.5,
+                    "project": project_name,
+                }
+            ],
+        },
+    )
+    a_ts_name = _as_str(a_ts["name"])
+    cleanup.track_doc("Timesheet", a_ts_name)
+
+    # 1. Read another worker's hours or Timesheet Detail rows -> refused (and zero filter/get_next bisection oracle)
+    assert worker_a.get_doc_response("Timesheet", b_ts_name).status_code == 403
+    assert (
+        worker_a.call_method(
+            "frappe.client.get",
+            json_body={"doctype": "Timesheet", "name": b_ts_name},
+        ).status_code
+        == 403
+    )
+    assert (
+        worker_a.call_method(
+            "frappe.client.get",
+            json_body={
+                "doctype": "Timesheet",
+                "filters": {"employee": worker_b_emp, "total_hours": [">", 0.5], "docstatus": 1},
+            },
+        ).status_code
+        == 404
+    )
+    assert (
+        worker_a.call_method(
+            "frappe.client.get",
+            json_body={
+                "doctype": "Timesheet",
+                "filters": {"employee": worker_b_emp, "total_hours": [">", 99], "docstatus": 1},
+            },
+        ).status_code
+        == 404
+    )
+    ts_detail_filter_bodies: tuple[JsonObject, ...] = (
+        {"doctype": "Timesheet Detail", "parent": "Timesheet", "filters": {"hours": 1.0}},
+        {"doctype": "Timesheet Detail", "parent": "Timesheet", "filters": {"hours": 99.0}},
+        {"doctype": "Timesheet Detail", "filters": {"hours": 1.0}},
+        {"doctype": "Timesheet Detail", "filters": {"hours": 99.0}},
+    )
+    for ts_detail_filter_body in ts_detail_filter_bodies:
+        assert worker_a.call_method("frappe.client.get", json_body=ts_detail_filter_body).status_code == 404
+
+    assert (
+        worker_a.call_method(
+            "frappe.desk.form.utils.get_next",
+            json_body={"doctype": "Timesheet", "value": b_ts_name, "prev": 0, "sort_field": "total_hours"},
+        ).status_code
+        == 403
+    )
+    assert (
+        worker_a.call_method(
+            "frappe.desk.form.utils.get_next",
+            json_body={
+                "doctype": "Timesheet",
+                "value": a_ts_name,
+                "prev": 0,
+                "sort_field": "total_billable_amount",
+            },
+        ).status_code
+        == 403
+    )
+    worker_ts_names = {_as_str(row.get("name")) for row in worker_a.list_docs("Timesheet", fields=["name"])}
+    assert b_ts_name not in worker_ts_names
+
+    b_ts_logs = _as_dict_list(admin_client.get_doc("Timesheet", b_ts_name).get("time_logs"))
+    assert len(b_ts_logs) == 1
+    b_ts_detail_name = _as_str(b_ts_logs[0].get("name"))
+    assert worker_a.get_doc_response("Timesheet Detail", b_ts_detail_name).status_code == 403
+    assert worker_a.list_docs_response("Timesheet Detail").status_code == 403
+
+    ts_detail_list_resp = worker_a.call_method(
+        "frappe.client.get_list",
+        json_body={
+            "doctype": "Timesheet Detail",
+            "parent": "Timesheet",
+            "fields": ["name", "parent"],
+            "limit_page_length": 0,
+        },
+    )
+    assert ts_detail_list_resp.status_code == 200
+    ts_detail_rows = _as_dict_list(ts_detail_list_resp.json().get("message"))
+    assert all(
+        _as_str(row.get("parent")) != b_ts_name and _as_str(row.get("name")) != b_ts_detail_name
+        for row in ts_detail_rows
+    )
+
+    # 2. Change, cancel, or delete colleague's records -> refused
     assert worker_a.cancel_doc_response("Timesheet", b_ts_name).status_code == 403
     assert worker_a.delete_doc_response("Timesheet", b_ts_name).status_code == 403
     assert _as_int(admin_client.get_doc("Timesheet", b_ts_name).get("docstatus")) == 1
 
     assert worker_a.update_doc_response("Stock Entry", b_se_name, {"remarks": "tampered"}).status_code == 403
     assert worker_a.delete_doc_response("Stock Entry", b_se_name).status_code == 403
+
+    assert worker_a.update_doc_response("Material Request", b_mr_name, {"title": "Tampered"}).status_code == 403
+    assert worker_a.delete_doc_response("Material Request", b_mr_name).status_code == 403
+    assert admin_client.get_doc("Material Request", b_mr_name).get("title") == b_mr.get("title")
 
     assert worker_a.update_doc_response("Event", b_event_name, {"subject": "Tampered"}).status_code == 403
     assert worker_a.delete_doc_response("Event", b_event_name).status_code == 403
@@ -1067,16 +1920,53 @@ def test_worker_refused_unauthorized_edits_financial_access_and_rename(
     assert worker_a.delete_doc_response("Leave Application", b_leave_name).status_code == 403
     assert admin_client.get_doc("Leave Application", b_leave_name).get("description") == b_leave.get("description")
 
-    # 2. Submit own Stock Entry or approve/submit own Leave Application -> refused
+    # 3. Submit Stock Entry, submit/stop/re-open/cancel Material Request, or approve/submit own Leave Application -> refused
     assert worker_a.submit_doc_response("Stock Entry", a_se_name).status_code == 403
     assert _as_int(admin_client.get_doc("Stock Entry", a_se_name).get("docstatus")) == 0
+
+    assert worker_a.submit_doc_response("Material Request", a_mr_name).status_code == 403
+    assert _as_int(admin_client.get_doc("Material Request", a_mr_name).get("docstatus")) == 0
+    assert worker_a.cancel_doc_response("Material Request", ca_submitted_mr_name).status_code == 403
+    assert _as_int(admin_client.get_doc("Material Request", ca_submitted_mr_name).get("docstatus")) == 1
+
+    # Worker cannot stop or re-open own submitted Material Request; Company Admin can
+    mr_update_status = "erpnext.stock.doctype.material_request.material_request.update_status"
+    assert (
+        worker_a.call_method(mr_update_status, json_body={"name": a_submitted_mr_name, "status": "Stopped"}).status_code
+        == 403
+    )
+    assert _as_str(admin_client.get_doc("Material Request", a_submitted_mr_name).get("status")) == "Pending"
+
+    assert (
+        ca_client.call_method(
+            mr_update_status, json_body={"name": a_submitted_mr_name, "status": "Stopped"}
+        ).status_code
+        == 200
+    )
+    assert _as_str(admin_client.get_doc("Material Request", a_submitted_mr_name).get("status")) == "Stopped"
+
+    assert (
+        worker_a.call_method(
+            mr_update_status, json_body={"name": a_submitted_mr_name, "status": "Submitted"}
+        ).status_code
+        == 403
+    )
+    assert _as_str(admin_client.get_doc("Material Request", a_submitted_mr_name).get("status")) == "Stopped"
+
+    assert (
+        ca_client.call_method(
+            mr_update_status, json_body={"name": a_submitted_mr_name, "status": "Submitted"}
+        ).status_code
+        == 200
+    )
+    assert _as_str(admin_client.get_doc("Material Request", a_submitted_mr_name).get("status")) == "Pending"
 
     worker_a.update_doc_response("Leave Application", a_leave_name, {"status": "Approved"})
     assert _as_str(admin_client.get_doc("Leave Application", a_leave_name).get("status")) == "Open"
     assert worker_a.submit_doc_response("Leave Application", a_leave_name).status_code == 403
     assert _as_int(admin_client.get_doc("Leave Application", a_leave_name).get("docstatus")) == 0
 
-    # 3. Rename own login to an unused valid email -> refused
+    # 4. Rename own login to an unused valid email -> refused
     unused_email = f"worker-renamed-{token}@sandbox.invalid"
     rename_resp = worker_a.call_method(
         "frappe.client.rename_doc",
@@ -1086,15 +1976,22 @@ def test_worker_refused_unauthorized_edits_financial_access_and_rename(
     assert admin_client.get_doc_response("User", worker_a_email).status_code == 200
     assert admin_client.get_doc_response("User", unused_email).status_code == 404
 
-    # 4. Read Sales Invoice, Payment Entry, GL Entry -> refused
+    # 5. Read Sales Invoice, Payment Entry, GL Entry -> refused
     assert worker_a.list_docs_response("Sales Invoice").status_code == 403
+    assert (
+        worker_a.call_method(
+            "frappe.client.get",
+            json_body={"doctype": "Sales Invoice", "filters": {"name": "NONEXISTENT"}},
+        ).status_code
+        == 403
+    )
     assert worker_a.list_docs_response("Payment Entry").status_code == 403
     assert worker_a.list_docs_response("GL Entry").status_code == 403
 
-    # 5. Read another person's Attendance -> refused
+    # 6. Read another person's Attendance -> refused
     assert worker_a.get_doc_response("Attendance", b_att_name).status_code == 403
 
-    # 6. Create Project or Task -> refused
+    # 7. Create Project or Task -> refused
     assert (
         worker_a.create_doc_response(
             "Project", {"project_name": f"Denied Proj {token}", "company": company}

@@ -176,13 +176,13 @@ from the site's permission rules, changes nothing and creates nothing.
 | Company Admin | Add a field to a form, a workflow or an integration, or start a bulk import | Refused |
 | System Administrator | For every kind of record, compare what the roles of the system administrator's own login allow with what the site's permission rules allow to any enabled role, and list each difference with the kind of record, the action and why | Every difference is an expected built-in `Administrator`-only, record-owner, or staff-only rule; none is unexplained |
 | Worker | Record and submit own hours on a project, then cancel them | Allowed |
-| Worker | Read another worker's hours, a project, a customer, a material and a stock level | Allowed |
-| Worker | Record a material entry as a draft | Allowed |
-| Worker | Read a colleague's staff record, a material and a leave request | Shown with the birthday, the emergency contact, the health details and the reason; without the bank details and without the material's value |
-| Company Admin | Read the same staff record and material | Shown with the bank details and the value |
+| Worker | Read a project, a customer, a material, a stock level and another worker's material request | Allowed |
+| Worker | Record a material entry or a purchase material request as a draft, and edit own draft material request | Allowed |
+| Worker | Read a colleague's staff record, a material, a material request and a leave request | Shown with the birthday, the emergency contact, the health details and the reason; without the bank details, the material's value, or the material request's prices |
+| Company Admin | Read the same staff record, material and material request | Shown with the bank details, the value and the material request's prices |
 | Worker | Add a calendar entry and record a leave request; another worker reads the leave request | Allowed |
-| Worker | Change, cancel or delete another worker's hours, draft, calendar entry or leave request | Refused |
-| Worker | Submit a material entry, or approve own leave request | Refused |
+| Worker | Read, change, cancel or delete another worker's hours (including detail lines), or change, cancel or delete another worker's draft material entry, draft material request, calendar entry or leave request | Refused |
+| Worker | Submit a material entry, submit, stop, re-open or cancel a material request, or approve own leave request | Refused |
 | Worker | Rename own login to a valid address that no login holds | Refused, because renaming is switched off |
 | Worker | Read an invoice, a payment or a ledger entry | Refused |
 | Worker | Read a record about another person, such as their attendance | Refused |
