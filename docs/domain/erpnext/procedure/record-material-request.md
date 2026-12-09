@@ -70,9 +70,9 @@ hidden prices as real amounts.
 ### Checking, correcting, and ordering
 
 Anyone holding the `Worker` or `Company Admin` profile can read open material requests to
-see what has already been flagged. A worker edits or removes their own draft; a company
-admin reviews open requests, submits drafts as needed, and creates purchase orders from
-them (`erpnext/procedure/apply-native-operation`).
+see what has already been flagged. A worker edits their own draft; a company admin reviews
+open requests, submits drafts as needed, and creates purchase orders from them
+(`erpnext/procedure/apply-native-operation`).
 
 ## Outputs
 
@@ -84,6 +84,9 @@ them (`erpnext/procedure/apply-native-operation`).
 
 - Unclear item or quantity: ask one focused question naming only what is missing before
   recording anything.
+- ERPNext refuses a stock item without a target warehouse: resolve the company's stock
+  location from what the site holds; when more than one fits and no default is set, ask
+  which stock location the material should go to.
 - ERPNext refuses for lack of permission: report the refusal plainly as the answer and
   stop; if the person explicitly asks for an access or profile change, record that wish as
   a to-do for the system administrator (`erpnext/policy/operating-disciplines`,
