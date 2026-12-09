@@ -89,6 +89,10 @@ Defines the packaging structure, Frappe v16 synchronization mechanics, runtime h
 - **Missing `site_blueprint` BuildKit context during local Docker build:** Docker fails fast on the blueprint bind mount in `image/Containerfile` rather than silently publishing an image without `site_blueprint`.
 - **Missing `"Worker"` `Role Profile` on an installed site:** Because `sync_fixtures` runs inside `install_app` before installation completes, `"Worker"` `Role Profile` is a standing invariant on every blueprint-installed site. If it is ever removed manually, `assign_worker_profile_for_employee` still appends `"Worker"` and `User.validate()` (`populate_role_profile_roles()`) fails fast with `frappe.DoesNotExistError` rather than silently creating a roleless login.
 
+<!-- planned:fix-worker-stock-valuation-rate-leak -->
+- **Permlevel-hidden fields exposed by whitelisted ERPNext helpers:** Granting permlevel-0 `read` or `select` on a DocType (such as `Item`, `Bin`, or `Stock Entry`) satisfies the entry guards of whitelisted ERPNext helpers that return computed cost or valuation rates without applying field-level read permissions, exposing permlevel-3 values over REST, Desk XHR, and MCP `call_method`. Mitigated by registering `override_whitelisted_methods` wrappers in `site_blueprint/hooks.py` (`site_blueprint/stock_valuation_hooks.py` alongside `site_blueprint/material_request_hooks.py`) that check live field-level read permissions before returning rates, and verifying both REST and MCP responses on the dedicated sandbox site.
+<!-- /planned:fix-worker-stock-valuation-rate-leak -->
+
 ## See Also
 
 - [project/erpnext-ops/spec/domain/site-provisioning](../../spec/domain/site-provisioning.md)
