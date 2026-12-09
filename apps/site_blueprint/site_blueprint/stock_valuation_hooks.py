@@ -225,7 +225,7 @@ def get_stock_item_details(
     if TYPE_CHECKING:
         upstream = _upstream_get_stock_item_details
     else:
-        from erpnext.stock.doctype.quick_stock_balance.quick_stock_balance import (
+        from erpnext.stock.doctype.quick_stock_balance.quick_stock_balance import (  # noqa: PLC0415 — keep upstream callable out of module scope to prevent whitelisted alias path
             get_stock_item_details as upstream,
         )
     return upstream(warehouse, date, item=item, barcode=barcode)
@@ -252,7 +252,7 @@ def get_stock_value_by_item_group(
     if TYPE_CHECKING:
         upstream = _upstream_get_stock_value_by_item_group
     else:
-        from erpnext.stock.dashboard_chart_source.stock_value_by_item_group.stock_value_by_item_group import (
+        from erpnext.stock.dashboard_chart_source.stock_value_by_item_group.stock_value_by_item_group import (  # noqa: PLC0415 — keep upstream callable out of module scope to prevent whitelisted alias path
             get as upstream,
         )
     return upstream(
@@ -279,7 +279,9 @@ def get_item_details(item_code: str, company: str | None = None) -> object:
     if TYPE_CHECKING:
         upstream = _upstream_item_get_item_details
     else:
-        from erpnext.stock.doctype.item.item import get_item_details as upstream
+        from erpnext.stock.doctype.item.item import (  # noqa: PLC0415 — keep upstream callable out of module scope to prevent whitelisted alias path
+            get_item_details as upstream,
+        )
     return upstream(item_code, company=company)
 
 
@@ -313,7 +315,9 @@ def get_party_details(
     if TYPE_CHECKING:
         upstream = _upstream_get_party_details
     else:
-        from erpnext.accounts.party import get_party_details as upstream
+        from erpnext.accounts.party import (  # noqa: PLC0415 — keep upstream callable out of module scope to prevent whitelisted alias path
+            get_party_details as upstream,
+        )
     return upstream(
         party=party,
         account=account,

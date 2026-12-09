@@ -24,6 +24,9 @@ package = false
 line-length = 120
 target-version = "py312"
 
+[tool.ruff.lint]
+extend-select = ["PLC0415"]
+
 [tool.mypy]
 strict = true
 python_version = "3.12"
