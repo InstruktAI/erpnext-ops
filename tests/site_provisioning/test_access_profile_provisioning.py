@@ -1258,7 +1258,7 @@ def test_worker_refused_unauthorized_edits_financial_access_and_rename(
     assert worker_a.delete_doc_response("Leave Application", b_leave_name).status_code == 403
     assert admin_client.get_doc("Leave Application", b_leave_name).get("description") == b_leave.get("description")
 
-    # 3. Submit/cancel Stock Entry or Material Request, or approve/submit own Leave Application -> refused
+    # 3. Submit Stock Entry, submit or cancel Material Request, or approve/submit own Leave Application -> refused
     assert worker_a.submit_doc_response("Stock Entry", a_se_name).status_code == 403
     assert _as_int(admin_client.get_doc("Stock Entry", a_se_name).get("docstatus")) == 0
 
