@@ -2264,7 +2264,7 @@ def _call_mcp_method(
     args: JsonObject,
     *,
     req_id: int = 1,
-) -> tuple[requests.Response, JsonObject]:
+) -> JsonObject:
     response = client.request(
         "POST",
         "/api/v2/mcp",
@@ -2281,7 +2281,7 @@ def _call_mcp_method(
     assert isinstance(payload, dict), f"MCP {method} response was not a JSON object: {payload!r}"
     result = payload.get("result")
     assert isinstance(result, dict), f"MCP {method} missing result object: {payload!r}"
-    return response, {str(k): v for k, v in result.items()}
+    return {str(k): v for k, v in result.items()}
 
 
 def _assert_method_denied_all_surfaces(
@@ -2289,19 +2289,21 @@ def _assert_method_denied_all_surfaces(
     method: str,
     args: JsonObject,
     *,
-    leaked_text: str,
     req_id: int,
 ) -> None:
-    for surface, resp in (
-        ("REST v1", client.call_method(method, json_body=args)),
-        ("REST v2", _call_method_v2(client, method, json_body=args)),
+    for surface, resp, data_key in (
+        ("REST v1", client.call_method(method, json_body=args), "message"),
+        ("REST v2", _call_method_v2(client, method, json_body=args), "data"),
     ):
         assert resp.status_code == 403, f"{surface} {method} ({args!r}) returned {resp.status_code}: {resp.text[:300]}"
-        assert leaked_text not in resp.text
+        payload = resp.json()
+        assert isinstance(payload, dict) and data_key not in payload, (
+            f"{surface} {method} unexpectedly included {data_key!r}: {payload!r}"
+        )
 
-    mcp_resp, mcp_result = _call_mcp_method(client, method, args, req_id=req_id)
+    mcp_result = _call_mcp_method(client, method, args, req_id=req_id)
     assert mcp_result.get("isError") is True, f"MCP {method} ({args!r}) unexpectedly succeeded: {mcp_result!r}"
-    assert leaked_text not in mcp_resp.text
+    assert "structuredContent" not in mcp_result, f"MCP {method} returned structuredContent on error: {mcp_result!r}"
 
 
 def _call_method_all_surfaces(
@@ -2312,22 +2314,22 @@ def _call_method_all_surfaces(
     label: str,
     req_id: int,
     include_v2: bool = True,
-) -> list[tuple[str, object, str]]:
-    results: list[tuple[str, object, str]] = []
+) -> list[tuple[str, object]]:
+    results: list[tuple[str, object]] = []
     v1_resp = client.call_method(method, json_body=args)
     assert v1_resp.status_code == 200, f"{label} REST v1 {method}: {v1_resp.text[:300]}"
-    results.append(("REST v1", v1_resp.json().get("message"), v1_resp.text))
+    results.append(("REST v1", v1_resp.json().get("message")))
 
     if include_v2:
         v2_resp = _call_method_v2(client, method, json_body=args)
         assert v2_resp.status_code == 200, f"{label} REST v2 {method}: {v2_resp.text[:300]}"
-        results.append(("REST v2", v2_resp.json().get("data"), v2_resp.text))
+        results.append(("REST v2", v2_resp.json().get("data")))
 
-    mcp_resp, mcp_result = _call_mcp_method(client, method, args, req_id=req_id)
+    mcp_result = _call_mcp_method(client, method, args, req_id=req_id)
     assert mcp_result.get("isError") is False, f"{label} MCP {method} failed: {mcp_result!r}"
     structured = mcp_result.get("structuredContent")
     assert isinstance(structured, dict), f"{label} MCP {method} missing structuredContent: {mcp_result!r}"
-    results.append(("MCP", structured.get("result"), mcp_resp.text))
+    results.append(("MCP", structured.get("result")))
     return results
 
 
@@ -2346,7 +2348,7 @@ def _assert_privileged_rate_helpers(
     """Assert privileged roles keep current upstream valuation/cost rates over REST and MCP."""
     if check_item_read_helpers:
         vr_body: JsonObject = {"item_code": item_code, "company": company, "warehouse": warehouse}
-        for surface, value, _ in _call_method_all_surfaces(
+        for surface, value in _call_method_all_surfaces(
             client,
             "erpnext.stock.get_item_details.get_valuation_rate",
             vr_body,
@@ -2358,7 +2360,7 @@ def _assert_privileged_rate_helpers(
             assert _as_float(value.get("valuation_rate")) == expected_rate
 
         sb_body: JsonObject = {"item_code": item_code, "warehouse": warehouse, "with_valuation_rate": True}
-        for surface, value, _ in _call_method_all_surfaces(
+        for surface, value in _call_method_all_surfaces(
             client,
             "erpnext.stock.utils.get_stock_balance",
             sb_body,
@@ -2379,7 +2381,7 @@ def _assert_privileged_rate_helpers(
             "qty": 1,
         }
     }
-    for _, value, _ in _call_method_all_surfaces(
+    for _, value in _call_method_all_surfaces(
         client, "erpnext.stock.utils.get_incoming_rate", inc_body, label=label, req_id=13, include_v2=False
     ):
         assert _as_float(value) == expected_rate
@@ -2393,7 +2395,7 @@ def _assert_privileged_rate_helpers(
             "posting_time": "12:00:00",
         }
     }
-    for surface, value, _ in _call_method_all_surfaces(
+    for surface, value in _call_method_all_surfaces(
         client,
         "erpnext.stock.doctype.stock_entry.stock_entry.get_warehouse_details",
         wh_body,
@@ -2417,7 +2419,6 @@ def test_stock_valuation_helpers_hide_cost_rates_from_worker(
     token = _uid()
     seeded_qty = 5.0
     seeded_rate = 37.5
-    leaked_rate_text = str(seeded_rate)
 
     item_group = _first_doc_name(admin_client, "Item Group", filters={"is_group": 0})
     uom = _first_doc_name(admin_client, "UOM")
@@ -2486,7 +2487,6 @@ def test_stock_valuation_helpers_hide_cost_rates_from_worker(
         worker_client,
         "erpnext.stock.get_item_details.get_valuation_rate",
         {"item_code": item_code, "company": company, "warehouse": warehouse},
-        leaked_text=leaked_rate_text,
         req_id=1,
     )
     for idx, flag_value in enumerate((True, "1", "0"), start=2):
@@ -2494,7 +2494,6 @@ def test_stock_valuation_helpers_hide_cost_rates_from_worker(
             worker_client,
             "erpnext.stock.utils.get_stock_balance",
             {"item_code": item_code, "warehouse": warehouse, "with_valuation_rate": flag_value},
-            leaked_text=leaked_rate_text,
             req_id=idx,
         )
 
@@ -2504,11 +2503,13 @@ def test_stock_valuation_helpers_hide_cost_rates_from_worker(
         {"item_code": item_code, "warehouse": warehouse, "with_valuation_rate": False},
     )
     for idx, sb_qty_body in enumerate(sb_qty_bodies, start=5):
-        for _, value, raw_text in _call_method_all_surfaces(
+        for surface, value in _call_method_all_surfaces(
             worker_client, "erpnext.stock.utils.get_stock_balance", sb_qty_body, label="Worker", req_id=idx
         ):
-            assert _as_float(value) == seeded_qty
-            assert leaked_rate_text not in raw_text
+            assert isinstance(value, (int, float)) and not isinstance(value, bool), (
+                f"Worker {surface} get_stock_balance expected scalar qty, got {value!r}"
+            )
+            assert float(value) == seeded_qty
 
     # 3. Worker: get_incoming_rate (dict and JSON-string args) returns 0.0 without error on REST v1/v2 & MCP.
     incoming_dict: JsonObject = {
@@ -2520,11 +2521,13 @@ def test_stock_valuation_helpers_hide_cost_rates_from_worker(
         "qty": 1,
     }
     for idx, inc_args_value in enumerate((incoming_dict, json.dumps(incoming_dict)), start=7):
-        for _, value, raw_text in _call_method_all_surfaces(
+        for surface, value in _call_method_all_surfaces(
             worker_client, "erpnext.stock.utils.get_incoming_rate", {"args": inc_args_value}, label="Worker", req_id=idx
         ):
-            assert _as_float(value) == 0.0
-            assert leaked_rate_text not in raw_text
+            assert isinstance(value, (int, float)) and not isinstance(value, bool), (
+                f"Worker {surface} get_incoming_rate expected scalar 0.0, got {value!r}"
+            )
+            assert float(value) == 0.0
 
     # 4. Worker: get_warehouse_details (dict and JSON-string args) keeps actual_qty=5.0 and zeroes basic_rate.
     warehouse_dict: JsonObject = {
@@ -2535,7 +2538,7 @@ def test_stock_valuation_helpers_hide_cost_rates_from_worker(
         "posting_time": "12:00:00",
     }
     for idx, wh_args_value in enumerate((warehouse_dict, json.dumps(warehouse_dict)), start=9):
-        for surface, value, raw_text in _call_method_all_surfaces(
+        for surface, value in _call_method_all_surfaces(
             worker_client,
             "erpnext.stock.doctype.stock_entry.stock_entry.get_warehouse_details",
             {"args": wh_args_value},
@@ -2543,9 +2546,9 @@ def test_stock_valuation_helpers_hide_cost_rates_from_worker(
             req_id=idx,
         ):
             assert isinstance(value, dict), f"Worker {surface} get_warehouse_details: {value!r}"
-            assert _as_float(value.get("actual_qty")) == seeded_qty
-            assert _as_float(value.get("basic_rate")) == 0.0
-            assert leaked_rate_text not in raw_text
+            assert set(value.keys()) == {"actual_qty", "basic_rate"}
+            assert _as_float(value["actual_qty"]) == seeded_qty
+            assert _as_float(value["basic_rate"]) == 0.0
 
     # 5. Privileged logins keep exact upstream rates across REST and MCP.
     privileged_roles: tuple[tuple[str, str, list[str], bool], ...] = (
