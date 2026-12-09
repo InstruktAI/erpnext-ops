@@ -55,6 +55,26 @@ override_whitelisted_methods: dict[str, str] = {
         "site_blueprint.stock_valuation_hooks.get_warehouse_details"
     ),
     "erpnext.stock.utils.get_stock_balance": ("site_blueprint.stock_valuation_hooks.get_stock_balance"),
+    "erpnext.stock.doctype.quick_stock_balance.quick_stock_balance.get_stock_item_details": (
+        "site_blueprint.stock_valuation_hooks.get_stock_item_details"
+    ),
+    "erpnext.stock.doctype.quick_stock_balance.test_quick_stock_balance.get_stock_item_details": (
+        "site_blueprint.stock_valuation_hooks.get_stock_item_details"
+    ),
+    "erpnext.stock.dashboard_chart_source.stock_value_by_item_group.stock_value_by_item_group.get": (
+        "site_blueprint.stock_valuation_hooks.get_stock_value_by_item_group"
+    ),
+    "erpnext.stock.dashboard_chart_source.stock_value_by_item_group.test_stock_value_by_item_group.get": (
+        "site_blueprint.stock_valuation_hooks.get_stock_value_by_item_group"
+    ),
+    "erpnext.stock.doctype.item.item.get_item_details": ("site_blueprint.stock_valuation_hooks.get_item_details"),
+    "erpnext.accounts.party.get_party_details": ("site_blueprint.stock_valuation_hooks.get_party_details"),
+    "erpnext.accounts.doctype.sales_invoice.sales_invoice.get_party_details": (
+        "site_blueprint.stock_valuation_hooks.get_party_details"
+    ),
+    "erpnext.stock.doctype.company_restriction.test_company_restriction.get_party_details": (
+        "site_blueprint.stock_valuation_hooks.get_party_details"
+    ),
 }
 
 doc_events: dict[str, dict[str, str]] = {
