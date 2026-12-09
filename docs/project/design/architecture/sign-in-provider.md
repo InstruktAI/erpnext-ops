@@ -27,8 +27,9 @@ and site migration change on a site.
   version-bound Frappe patches for exactly that release: for this design, the changes to
   Frappe's OAuth provider module (`frappe/integrations/oauth2.py`) and its authentication
   challenge (`frappe/app.py`), kept beside other version-bound Frappe patches owned by
-  `site-provisioning` (such as child-table query field-permission enforcement in
-  `frappe/database/query.py` and `frappe/client.py`, described in
+  `site-provisioning` (such as query, filter-lookup, and form-navigation permission
+  enforcement in `frappe/database/query.py`, `frappe/client.py`, and
+  `frappe/desk/form/utils.py`, described in
   `project/erpnext-ops/design/architecture/site-blueprint-packaging`).
 <!-- /planned-change:worker-own-hours-and-material-requests -->
 - **Site configuration per request** — the site's configured public address (`host_name`),
