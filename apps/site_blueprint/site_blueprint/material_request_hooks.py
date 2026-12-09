@@ -134,19 +134,30 @@ def _can_read_material_request_prices() -> bool:
     return "rate" in permitted
 
 
-def _payload_has_material_request(value: object) -> bool:
-    if isinstance(value, str):
-        parsed: object = frappe.parse_json(value)
-        if parsed is not value:
-            return _payload_has_material_request(parsed)
-        return False
+def _mapping_or_doc_has_material_request(value: object) -> bool:
     if isinstance(value, Mapping):
         if value.get("doctype") == "Material Request" or value.get("parenttype") == "Material Request":
             return True
-        return any(_payload_has_material_request(nested) for nested in value.values())
+        return any(
+            _mapping_or_doc_has_material_request(nested)
+            for nested in value.values()
+            if not isinstance(nested, (str, bytes))
+        )
     if isinstance(value, (list, tuple)):
-        return any(_payload_has_material_request(item) for item in value)
-    return False
+        return any(_mapping_or_doc_has_material_request(item) for item in value if not isinstance(item, (str, bytes)))
+    doctype: object = getattr(value, "doctype", None)
+    parenttype: object = getattr(value, "parenttype", None)
+    return doctype == "Material Request" or parenttype == "Material Request"
+
+
+def _payload_has_material_request(payload: object) -> bool:
+    if isinstance(payload, str):
+        stripped = payload.strip()
+        if not stripped or stripped[0] not in ("{", "["):
+            return False
+        parsed: object = frappe.parse_json(stripped)
+        return _mapping_or_doc_has_material_request(parsed)
+    return _mapping_or_doc_has_material_request(payload)
 
 
 def _is_material_request_context(*payloads: object) -> bool:

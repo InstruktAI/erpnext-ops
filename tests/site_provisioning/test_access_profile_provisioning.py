@@ -421,7 +421,184 @@ def test_company_admin_business_operations_and_worker_onboarding(
             "standard_rate": 85.0,
         },
     )
-    cleanup.track_doc("Item", _as_str(item["name"]))
+    item_code = _as_str(item["name"])
+    cleanup.track_doc("Item", item_code)
+
+    # Non-Material Request pricing/item-details operations stay unmodified for Company Admin (dict and JSON string payloads).
+    company_currency = _as_str(admin_client.get_doc("Company", company).get("default_currency")) or "EUR"
+    tx_date = _active_fiscal_year_date(admin_client, company)
+    selling_price = ca_client.create_doc(
+        "Item Price",
+        {
+            "item_code": item_code,
+            "price_list": "Standard Selling",
+            "price_list_rate": 85.0,
+            "selling": 1,
+            "currency": company_currency,
+            "valid_from": tx_date,
+        },
+    )
+    cleanup.track_doc("Item Price", _as_str(selling_price["name"]))
+
+    si_item_details_ctx: JsonObject = {
+        "doctype": "Sales Invoice",
+        "item_code": item_code,
+        "company": company,
+        "customer": _as_str(customer["name"]),
+        "selling_price_list": "Standard Selling",
+        "price_list_currency": company_currency,
+        "currency": company_currency,
+        "conversion_rate": 1,
+        "plc_conversion_rate": 1,
+        "transaction_date": tx_date,
+        "qty": 1,
+        "uom": uom,
+    }
+    si_details_resp = ca_client.call_method(
+        "erpnext.stock.get_item_details.get_item_details",
+        json_body={
+            "ctx": si_item_details_ctx,
+            "doc": json.dumps({"doctype": "Sales Invoice", "company": company, "customer": _as_str(customer["name"])}),
+        },
+    )
+    assert si_details_resp.status_code == 200
+    si_details_msg = si_details_resp.json().get("message")
+    assert isinstance(si_details_msg, dict)
+    assert _as_str(si_details_msg.get("item_code")) == item_code
+    assert _as_float(si_details_msg.get("price_list_rate")) == 85.0
+
+    po_details_resp = ca_client.call_method(
+        "erpnext.stock.get_item_details.get_item_details",
+        json_body={
+            "ctx": json.dumps(
+                {
+                    "doctype": "Purchase Order",
+                    "item_code": item_code,
+                    "company": company,
+                    "buying_price_list": "Standard Buying",
+                    "currency": company_currency,
+                    "conversion_rate": 1,
+                    "plc_conversion_rate": 1,
+                    "qty": 1,
+                }
+            ),
+            "doc": {"doctype": "Purchase Order", "company": company},
+        },
+    )
+    assert po_details_resp.status_code == 200
+    po_details_msg = po_details_resp.json().get("message")
+    assert isinstance(po_details_msg, dict)
+    assert _as_str(po_details_msg.get("item_code")) == item_code
+
+    si_apl_resp = ca_client.call_method(
+        "erpnext.stock.get_item_details.apply_price_list",
+        json_body={
+            "ctx": {
+                "doctype": "Sales Invoice",
+                "company": company,
+                "customer": _as_str(customer["name"]),
+                "price_list": "Standard Selling",
+                "price_list_currency": company_currency,
+                "currency": company_currency,
+                "conversion_rate": 1,
+                "plc_conversion_rate": 1,
+                "transaction_date": tx_date,
+                "items": [
+                    {
+                        "doctype": "Sales Invoice Item",
+                        "item_code": item_code,
+                        "qty": 1,
+                        "uom": uom,
+                        "stock_uom": uom,
+                        "conversion_factor": 1,
+                    }
+                ],
+            }
+        },
+    )
+    assert si_apl_resp.status_code == 200
+    si_apl_msg = si_apl_resp.json().get("message")
+    assert isinstance(si_apl_msg, dict)
+    si_apl_children = _as_dict_list(si_apl_msg.get("children"))
+    assert len(si_apl_children) == 1
+    assert _as_float(si_apl_children[0].get("price_list_rate")) == 85.0
+
+    si_non_mr_helpers: tuple[tuple[str, JsonObject], ...] = (
+        (
+            "erpnext.stock.get_item_details.get_batch_based_item_price",
+            {
+                "pctx": {
+                    "doctype": "Sales Invoice",
+                    "company": company,
+                    "price_list": "Standard Selling",
+                    "item_code": item_code,
+                    "uom": uom,
+                },
+                "item_code": item_code,
+            },
+        ),
+        (
+            "erpnext.stock.get_item_details.get_blanket_order_details",
+            {
+                "ctx": {
+                    "doctype": "Sales Invoice",
+                    "company": company,
+                    "customer": _as_str(customer["name"]),
+                    "item_code": item_code,
+                }
+            },
+        ),
+        (
+            "erpnext.accounts.doctype.pricing_rule.pricing_rule.apply_pricing_rule",
+            {
+                "args": json.dumps(
+                    {
+                        "doctype": "Sales Invoice",
+                        "company": company,
+                        "customer": _as_str(customer["name"]),
+                        "price_list": "Standard Selling",
+                        "currency": company_currency,
+                        "conversion_rate": 1,
+                        "plc_conversion_rate": 1,
+                        "transaction_date": tx_date,
+                        "items": [{"doctype": "Sales Invoice Item", "item_code": item_code, "qty": 1, "uom": uom}],
+                    }
+                )
+            },
+        ),
+        (
+            "erpnext.accounts.doctype.pricing_rule.pricing_rule.remove_pricing_rule_for_item",
+            {
+                "pricing_rules": "[]",
+                "item_details": {
+                    "doctype": "Sales Invoice Item",
+                    "parenttype": "Sales Invoice",
+                    "item_code": item_code,
+                },
+                "item_code": item_code,
+            },
+        ),
+        (
+            "erpnext.accounts.doctype.pricing_rule.pricing_rule.remove_pricing_rules",
+            {
+                "item_list": json.dumps(
+                    [
+                        {
+                            "doctype": "Sales Invoice Item",
+                            "parenttype": "Sales Invoice",
+                            "item_code": item_code,
+                            "pricing_rules": "",
+                        }
+                    ]
+                )
+            },
+        ),
+    )
+    for helper_method, helper_body in si_non_mr_helpers:
+        helper_resp = ca_client.call_method(helper_method, json_body=helper_body)
+        assert helper_resp.status_code == 200, (
+            f"{helper_method} failed ({helper_resp.status_code}): {helper_resp.text[:300]}"
+        )
 
     warehouse = ca_client.create_doc(
         "Warehouse",
