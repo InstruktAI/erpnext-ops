@@ -22,8 +22,8 @@ requested without seeing prices.
 - The person explicitly addressed or mentioned the agent; no channel is treated as an
   automatic material-request intake.
 - The agent is connected to the company's site under the signed-in person's ERPNext login.
-- The material resolves to one existing item and the quantity is clear; otherwise ask before
-  recording.
+- The material and quantity are clear enough to resolve against existing items; otherwise ask
+  before recording (or leave a follow-up when no existing item fits).
 
 ## Steps
 
@@ -54,9 +54,10 @@ was asked for, tell the person what is already open instead of creating a duplic
 
 Create one purchase `Material Request` (`material_request_type = Purchase`) for the report
 with the company, required-by date (the date the person named, or today when none was
-named), each item line (item, quantity, unit, project if any, and target warehouse when the
-company keeps one or the person named it), and a note naming who asked alongside the
-person's words so whoever orders sees the requester clearly. Leave it as a draft under a
+named), and each item line (item, quantity, unit, project if any, and target warehouse when
+the company keeps one or the person named it), then add a comment on the request through the
+dedicated comment action (`erpnext/policy/operating-disciplines`) naming who asked alongside
+the person's words so whoever orders sees the requester clearly. Leave it as a draft under a
 `Worker` login (`erpnext/procedure/apply-native-operation`); a company admin who is ready to
 place the request in the open ordering queue may submit it.
 
