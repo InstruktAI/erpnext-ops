@@ -1,9 +1,11 @@
 """Whitelisted permlevel-protected stock, item, and party helper guards for site_blueprint."""
 
-from collections.abc import Callable, MutableMapping, Sequence
-from typing import TYPE_CHECKING, Protocol, TypeVar
+from collections.abc import Callable, MutableMapping
+from typing import TYPE_CHECKING, TypeVar
 
 import frappe
+
+from .permlevel import has_field_read
 
 _F = TypeVar("_F", bound=Callable[..., object])
 
@@ -15,24 +17,6 @@ _ITEM_RESTRICTED_FIELDS: tuple[str, ...] = (
     "over_billing_allowance",
     "taxes",
 )
-
-
-class _DocField(Protocol):
-    """Minimal Frappe DocField shape read for permlevel evaluation."""
-
-    permlevel: int | None
-
-
-class _PermlevelMeta(Protocol):
-    """Minimal Frappe Meta shape used to evaluate scalar and Table field read permlevels."""
-
-    def get_field(self, fieldname: str) -> _DocField | None: ...
-
-    def get_permlevel_access(
-        self,
-        permission_type: str = "read",
-        parenttype: str | None = None,
-    ) -> Sequence[int]: ...
 
 
 if TYPE_CHECKING:
@@ -110,23 +94,12 @@ else:
     _whitelist = frappe.whitelist
 
 
-def _has_field_read(doctype: str, fieldname: str, *, parenttype: str | None = None) -> bool:
-    """Evaluate live read access for scalar and Table fields via Meta.get_permlevel_access."""
-    if frappe.session.user == "Administrator":
-        return True
-    meta: _PermlevelMeta = frappe.get_meta(doctype)
-    df = meta.get_field(fieldname)
-    if df is None:
-        return False
-    return int(df.permlevel or 0) in meta.get_permlevel_access("read", parenttype=parenttype)
-
-
 def _can_read_stock_valuation_rates() -> bool:
     """Return True when the current login holds read permission on any blueprint stock valuation field."""
     return (
-        _has_field_read("Item", "valuation_rate")
-        or _has_field_read("Bin", "valuation_rate")
-        or _has_field_read("Stock Entry Detail", "basic_rate", parenttype="Stock Entry")
+        has_field_read("Item", "valuation_rate")
+        or has_field_read("Bin", "valuation_rate")
+        or has_field_read("Stock Entry Detail", "basic_rate", parenttype="Stock Entry")
     )
 
 
@@ -228,7 +201,7 @@ def get_stock_item_details(
     barcode: str | None = None,
 ) -> object:
     """Refuse quick stock balance lookups for callers without Bin.stock_value read; import upstream locally to bind no module alias."""
-    if not _has_field_read("Bin", "stock_value"):
+    if not has_field_read("Bin", "stock_value"):
         frappe.throw(
             frappe._("You do not have permission to read stock values"),
             frappe.PermissionError,
@@ -255,7 +228,7 @@ def get_stock_value_by_item_group(
     heatmap_year: object = None,
 ) -> object:
     """Refuse stock-value chart lookups before @cache_source runs when caller lacks Bin.stock_value read; import upstream locally."""
-    if not _has_field_read("Bin", "stock_value"):
+    if not has_field_read("Bin", "stock_value"):
         frappe.throw(
             frappe._("You do not have permission to read stock values"),
             frappe.PermissionError,
@@ -282,7 +255,7 @@ def get_stock_value_by_item_group(
 @_whitelist()
 def get_item_details(item_code: str, company: str | None = None) -> object:
     """Refuse unfiltered Item.as_dict() lookups unless caller can read all permlevel-3 Item fields; import upstream locally."""
-    if not all(_has_field_read("Item", fieldname) for fieldname in _ITEM_RESTRICTED_FIELDS):
+    if not all(has_field_read("Item", fieldname) for fieldname in _ITEM_RESTRICTED_FIELDS):
         frappe.throw(
             frappe._("You do not have permission to read hidden item pricing fields"),
             frappe.PermissionError,
@@ -317,7 +290,7 @@ def get_party_details(
 ) -> object:
     """Refuse Customer party lookups without commission/sales_team read while preserving Supplier lookups; import upstream locally."""
     if party_type == "Customer" and not (
-        _has_field_read("Customer", "default_commission_rate") and _has_field_read("Customer", "sales_team")
+        has_field_read("Customer", "default_commission_rate") and has_field_read("Customer", "sales_team")
     ):
         frappe.throw(
             frappe._("You do not have permission to read customer commission details"),
