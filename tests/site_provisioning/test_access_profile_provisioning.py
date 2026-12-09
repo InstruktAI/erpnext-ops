@@ -1,10 +1,12 @@
-"""Scenario-bound sandbox acceptance tests for site_blueprint (UC-APP1 through UC-APP7)."""
+"""Scenario-bound sandbox acceptance tests for site_blueprint (UC-APP1 through UC-APP8)."""
 
 import json
+import subprocess
 import uuid
 from collections import defaultdict
 
 import pytest
+import requests
 
 from tests.conftest import CleanupTracker, FrappeSandboxClient, JsonObject
 
@@ -2172,3 +2174,430 @@ def test_system_administrator_reach_and_controlled_profile_assignment(
         json_body={"doctype": "User", "old_name": new_email, "new_name": f"rename-denied-{token}@sandbox.invalid"},
     )
     assert refused_again.status_code >= 400
+
+
+def _create_role_user(
+    admin: FrappeSandboxClient,
+    cleanup: CleanupTracker,
+    *,
+    prefix: str,
+    roles: list[str],
+    password: str,
+) -> tuple[str, FrappeSandboxClient]:
+    email = f"{prefix}-{_uid()}@sandbox.invalid"
+    admin.create_doc(
+        "User",
+        {
+            "email": email,
+            "first_name": prefix.title(),
+            "send_welcome_email": 0,
+            "enabled": 1,
+            "user_type": "System User",
+            "new_password": password,
+            "roles": [{"role": role} for role in roles],
+        },
+    )
+    cleanup.track_doc("User", email)
+    client = cleanup.track_client(admin.new_session_for(email, password))
+    return email, client
+
+
+def _seed_synthetic_sle(
+    admin: FrappeSandboxClient,
+    cleanup: CleanupTracker,
+    *,
+    company: str,
+    item_code: str,
+    warehouse: str,
+    posting_date: str,
+    posting_time: str,
+    qty: float,
+    valuation_rate: float,
+    token: str,
+) -> str:
+    """Insert one synthetic Stock Ledger Entry directly without posting GL rows and register LIFO deletion."""
+    stock_value = qty * valuation_rate
+    payload: JsonObject = {
+        "doctype": "Stock Ledger Entry",
+        "company": company,
+        "item_code": item_code,
+        "warehouse": warehouse,
+        "posting_date": posting_date,
+        "posting_time": posting_time,
+        "posting_datetime": f"{posting_date} {posting_time}",
+        "actual_qty": qty,
+        "qty_after_transaction": qty,
+        "valuation_rate": valuation_rate,
+        "incoming_rate": valuation_rate,
+        "stock_value": stock_value,
+        "stock_value_difference": stock_value,
+        "stock_queue": json.dumps([[qty, valuation_rate]]),
+        "voucher_type": "Stock Reconciliation",
+        "voucher_no": f"SYNTH-SLE-{token}",
+        "is_cancelled": 0,
+        "docstatus": 1,
+    }
+    script = (
+        "import json, sys, frappe\n"
+        "site, raw = sys.argv[1], sys.argv[2]\n"
+        "frappe.init(site=site, sites_path='/home/frappe/frappe-bench/sites')\n"
+        "frappe.connect()\n"
+        "try:\n"
+        "    doc = frappe.get_doc(json.loads(raw))\n"
+        "    doc.set_new_name()\n"
+        "    doc.db_insert()\n"
+        "    frappe.db.commit()\n"
+        "    print(doc.name)\n"
+        "finally:\n"
+        "    frappe.destroy()\n"
+    )
+    # docker exec invokes the bench Python runtime inside the sandbox container; no host Python API exists.
+    command = (
+        "docker",
+        "exec",
+        "-w",
+        "/home/frappe/frappe-bench/sites",
+        admin.config.bench_container,
+        "/home/frappe/frappe-bench/env/bin/python",
+        "-c",
+        script,
+        admin.config.site,
+        json.dumps(payload),
+    )
+    completed = subprocess.run(command, capture_output=True, text=True, check=True)
+    sle_name = completed.stdout.strip().splitlines()[-1].strip()
+    assert sle_name, "synthetic Stock Ledger Entry db_insert returned empty name"
+    cleanup.track_restore(
+        lambda: admin.run_bench(
+            "execute",
+            "frappe.db.delete",
+            "--args",
+            json.dumps(["Stock Ledger Entry", {"name": sle_name}]),
+        )
+    )
+    return sle_name
+
+
+def _call_method_v2(client: FrappeSandboxClient, method: str, *, json_body: JsonObject) -> requests.Response:
+    return client.request("POST", f"/api/v2/method/{method}", json_body=json_body)
+
+
+def _call_mcp_method(
+    client: FrappeSandboxClient,
+    method: str,
+    args: JsonObject,
+    *,
+    req_id: int = 1,
+) -> tuple[requests.Response, JsonObject]:
+    response = client.request(
+        "POST",
+        "/api/v2/mcp",
+        headers={"Accept": "application/json, text/event-stream"},
+        json_body={
+            "jsonrpc": "2.0",
+            "id": req_id,
+            "method": "tools/call",
+            "params": {"name": "call_method", "arguments": {"method": method, "args": args}},
+        },
+    )
+    assert response.status_code == 200, f"MCP {method} returned HTTP {response.status_code}: {response.text[:400]}"
+    payload = response.json()
+    assert isinstance(payload, dict), f"MCP {method} response was not a JSON object: {payload!r}"
+    result = payload.get("result")
+    assert isinstance(result, dict), f"MCP {method} missing result object: {payload!r}"
+    return response, {str(k): v for k, v in result.items()}
+
+
+def _assert_method_denied_all_surfaces(
+    client: FrappeSandboxClient,
+    method: str,
+    args: JsonObject,
+    *,
+    leaked_text: str,
+    req_id: int,
+) -> None:
+    for surface, resp in (
+        ("REST v1", client.call_method(method, json_body=args)),
+        ("REST v2", _call_method_v2(client, method, json_body=args)),
+    ):
+        assert resp.status_code == 403, f"{surface} {method} ({args!r}) returned {resp.status_code}: {resp.text[:300]}"
+        assert leaked_text not in resp.text
+
+    mcp_resp, mcp_result = _call_mcp_method(client, method, args, req_id=req_id)
+    assert mcp_result.get("isError") is True, f"MCP {method} ({args!r}) unexpectedly succeeded: {mcp_result!r}"
+    assert leaked_text not in mcp_resp.text
+
+
+def _call_method_all_surfaces(
+    client: FrappeSandboxClient,
+    method: str,
+    args: JsonObject,
+    *,
+    label: str,
+    req_id: int,
+    include_v2: bool = True,
+) -> list[tuple[str, object, str]]:
+    results: list[tuple[str, object, str]] = []
+    v1_resp = client.call_method(method, json_body=args)
+    assert v1_resp.status_code == 200, f"{label} REST v1 {method}: {v1_resp.text[:300]}"
+    results.append(("REST v1", v1_resp.json().get("message"), v1_resp.text))
+
+    if include_v2:
+        v2_resp = _call_method_v2(client, method, json_body=args)
+        assert v2_resp.status_code == 200, f"{label} REST v2 {method}: {v2_resp.text[:300]}"
+        results.append(("REST v2", v2_resp.json().get("data"), v2_resp.text))
+
+    mcp_resp, mcp_result = _call_mcp_method(client, method, args, req_id=req_id)
+    assert mcp_result.get("isError") is False, f"{label} MCP {method} failed: {mcp_result!r}"
+    structured = mcp_result.get("structuredContent")
+    assert isinstance(structured, dict), f"{label} MCP {method} missing structuredContent: {mcp_result!r}"
+    results.append(("MCP", structured.get("result"), mcp_resp.text))
+    return results
+
+
+def _assert_privileged_rate_helpers(
+    client: FrappeSandboxClient,
+    *,
+    label: str,
+    item_code: str,
+    company: str,
+    warehouse: str,
+    posting_date: str,
+    expected_qty: float,
+    expected_rate: float,
+    check_item_read_helpers: bool,
+) -> None:
+    """Assert privileged roles keep current upstream valuation/cost rates over REST and MCP."""
+    if check_item_read_helpers:
+        vr_body: JsonObject = {"item_code": item_code, "company": company, "warehouse": warehouse}
+        for surface, value, _ in _call_method_all_surfaces(
+            client,
+            "erpnext.stock.get_item_details.get_valuation_rate",
+            vr_body,
+            label=label,
+            req_id=11,
+            include_v2=False,
+        ):
+            assert isinstance(value, dict), f"{label} {surface} get_valuation_rate: {value!r}"
+            assert _as_float(value.get("valuation_rate")) == expected_rate
+
+        sb_body: JsonObject = {"item_code": item_code, "warehouse": warehouse, "with_valuation_rate": True}
+        for surface, value, _ in _call_method_all_surfaces(
+            client,
+            "erpnext.stock.utils.get_stock_balance",
+            sb_body,
+            label=label,
+            req_id=12,
+            include_v2=False,
+        ):
+            assert isinstance(value, list) and len(value) == 2, f"{label} {surface} get_stock_balance: {value!r}"
+            assert [_as_float(value[0]), _as_float(value[1])] == [expected_qty, expected_rate]
+
+    inc_body: JsonObject = {
+        "args": {
+            "item_code": item_code,
+            "warehouse": warehouse,
+            "company": company,
+            "posting_date": posting_date,
+            "posting_time": "12:00:00",
+            "qty": 1,
+        }
+    }
+    for _, value, _ in _call_method_all_surfaces(
+        client, "erpnext.stock.utils.get_incoming_rate", inc_body, label=label, req_id=13, include_v2=False
+    ):
+        assert _as_float(value) == expected_rate
+
+    wh_body: JsonObject = {
+        "args": {
+            "item_code": item_code,
+            "warehouse": warehouse,
+            "company": company,
+            "posting_date": posting_date,
+            "posting_time": "12:00:00",
+        }
+    }
+    for surface, value, _ in _call_method_all_surfaces(
+        client,
+        "erpnext.stock.doctype.stock_entry.stock_entry.get_warehouse_details",
+        wh_body,
+        label=label,
+        req_id=14,
+        include_v2=False,
+    ):
+        assert isinstance(value, dict), f"{label} {surface} get_warehouse_details: {value!r}"
+        assert _as_float(value.get("actual_qty")) == expected_qty
+        assert _as_float(value.get("basic_rate")) == expected_rate
+
+
+@pytest.mark.integration
+@pytest.mark.spec(SPEC_ID, "UC-APP8")
+def test_stock_valuation_helpers_hide_cost_rates_from_worker(
+    admin_client: FrappeSandboxClient,
+    cleanup: CleanupTracker,
+) -> None:
+    """UC-APP8: Stock valuation helpers withhold cost rates from Workers over REST and MCP while keeping privileged values."""
+    company, abbr = _ensure_sandbox_company(admin_client)
+    token = _uid()
+    seeded_qty = 5.0
+    seeded_rate = 37.5
+    leaked_rate_text = str(seeded_rate)
+
+    item_group = _first_doc_name(admin_client, "Item Group", filters={"is_group": 0})
+    uom = _first_doc_name(admin_client, "UOM")
+    item_code = f"VAL-RATE-{token}"
+    admin_client.create_doc(
+        "Item",
+        {
+            "item_code": item_code,
+            "item_name": f"Valuation Item {token}",
+            "item_group": item_group,
+            "stock_uom": uom,
+            "is_stock_item": 1,
+            "valuation_rate": seeded_rate,
+        },
+    )
+    cleanup.track_doc("Item", item_code)
+
+    warehouse_doc = admin_client.create_doc(
+        "Warehouse",
+        {
+            "warehouse_name": f"Val Store {token}",
+            "company": company,
+            "parent_warehouse": f"All Warehouses - {abbr}",
+        },
+    )
+    warehouse = _as_str(warehouse_doc["name"])
+    cleanup.track_doc("Warehouse", warehouse)
+
+    # Seed one synthetic SLE strictly before today so default-date get_stock_balance and dated lookups see it.
+    server_today = admin_client.run_bench("execute", "frappe.utils.nowdate").strip().strip('"')
+    sle_date = (
+        admin_client.run_bench("execute", "frappe.utils.add_days", "--args", json.dumps([server_today, -1]))
+        .strip()
+        .strip('"')
+    )
+    assert server_today and sle_date
+    _seed_synthetic_sle(
+        admin_client,
+        cleanup,
+        company=company,
+        item_code=item_code,
+        warehouse=warehouse,
+        posting_date=sle_date,
+        posting_time="00:00:00",
+        qty=seeded_qty,
+        valuation_rate=seeded_rate,
+        token=token,
+    )
+
+    prior_enable_mcp = _as_int(admin_client.get_doc("System Settings", "System Settings").get("enable_mcp"))
+    cleanup.track_restore(
+        lambda: admin_client.update_doc("System Settings", "System Settings", {"enable_mcp": prior_enable_mcp})
+    )
+    if prior_enable_mcp != 1:
+        admin_client.update_doc("System Settings", "System Settings", {"enable_mcp": 1})
+
+    _, ca_client = _create_profile_user(
+        admin_client, cleanup, prefix="ca-val", role_profile="Company Admin", password=f"CaValPw!{token}"
+    )
+    _, _, worker_client = _create_worker_via_company_admin(
+        admin_client, ca_client, cleanup, company=company, prefix="worker-val", password=f"WorkerValPw!{token}"
+    )
+
+    # 1. Worker: get_valuation_rate and get_stock_balance(with_valuation_rate=<truthy>) refused on REST v1/v2 & MCP.
+    _assert_method_denied_all_surfaces(
+        worker_client,
+        "erpnext.stock.get_item_details.get_valuation_rate",
+        {"item_code": item_code, "company": company, "warehouse": warehouse},
+        leaked_text=leaked_rate_text,
+        req_id=1,
+    )
+    for idx, flag_value in enumerate((True, "1", "0"), start=2):
+        _assert_method_denied_all_surfaces(
+            worker_client,
+            "erpnext.stock.utils.get_stock_balance",
+            {"item_code": item_code, "warehouse": warehouse, "with_valuation_rate": flag_value},
+            leaked_text=leaked_rate_text,
+            req_id=idx,
+        )
+
+    # 2. Worker: get_stock_balance without with_valuation_rate and with False keeps returning stock quantity.
+    sb_qty_bodies: tuple[JsonObject, ...] = (
+        {"item_code": item_code, "warehouse": warehouse},
+        {"item_code": item_code, "warehouse": warehouse, "with_valuation_rate": False},
+    )
+    for idx, sb_qty_body in enumerate(sb_qty_bodies, start=5):
+        for _, value, raw_text in _call_method_all_surfaces(
+            worker_client, "erpnext.stock.utils.get_stock_balance", sb_qty_body, label="Worker", req_id=idx
+        ):
+            assert _as_float(value) == seeded_qty
+            assert leaked_rate_text not in raw_text
+
+    # 3. Worker: get_incoming_rate (dict and JSON-string args) returns 0.0 without error on REST v1/v2 & MCP.
+    incoming_dict: JsonObject = {
+        "item_code": item_code,
+        "warehouse": warehouse,
+        "company": company,
+        "posting_date": server_today,
+        "posting_time": "12:00:00",
+        "qty": 1,
+    }
+    for idx, inc_args_value in enumerate((incoming_dict, json.dumps(incoming_dict)), start=7):
+        for _, value, raw_text in _call_method_all_surfaces(
+            worker_client, "erpnext.stock.utils.get_incoming_rate", {"args": inc_args_value}, label="Worker", req_id=idx
+        ):
+            assert _as_float(value) == 0.0
+            assert leaked_rate_text not in raw_text
+
+    # 4. Worker: get_warehouse_details (dict and JSON-string args) keeps actual_qty=5.0 and zeroes basic_rate.
+    warehouse_dict: JsonObject = {
+        "item_code": item_code,
+        "warehouse": warehouse,
+        "company": company,
+        "posting_date": server_today,
+        "posting_time": "12:00:00",
+    }
+    for idx, wh_args_value in enumerate((warehouse_dict, json.dumps(warehouse_dict)), start=9):
+        for surface, value, raw_text in _call_method_all_surfaces(
+            worker_client,
+            "erpnext.stock.doctype.stock_entry.stock_entry.get_warehouse_details",
+            {"args": wh_args_value},
+            label="Worker",
+            req_id=idx,
+        ):
+            assert isinstance(value, dict), f"Worker {surface} get_warehouse_details: {value!r}"
+            assert _as_float(value.get("actual_qty")) == seeded_qty
+            assert _as_float(value.get("basic_rate")) == 0.0
+            assert leaked_rate_text not in raw_text
+
+    # 5. Privileged logins keep exact upstream rates across REST and MCP.
+    privileged_roles: tuple[tuple[str, str, list[str], bool], ...] = (
+        ("Stock User", "stock-user-val", ["Stock User"], True),
+        ("Stock Manager", "stock-mgr-val", ["Stock Manager"], True),
+        ("Purchase User", "purch-user-val", ["Purchase User"], True),
+        ("Purchase Manager", "purch-mgr-val", ["Purchase Manager"], False),
+        ("System Manager", "sysmgr-val", ["System Manager"], False),
+    )
+    privileged_matrix: list[tuple[str, FrappeSandboxClient, bool]] = [
+        ("Company Admin", ca_client, True),
+        ("Administrator", admin_client, True),
+    ]
+    for role_label, prefix, roles, check_item_read in privileged_roles:
+        _, role_client = _create_role_user(
+            admin_client, cleanup, prefix=prefix, roles=roles, password=f"PrivPw!{token}"
+        )
+        privileged_matrix.append((role_label, role_client, check_item_read))
+
+    for role_label, role_client, check_item_read in privileged_matrix:
+        _assert_privileged_rate_helpers(
+            role_client,
+            label=role_label,
+            item_code=item_code,
+            company=company,
+            warehouse=warehouse,
+            posting_date=server_today,
+            expected_qty=seeded_qty,
+            expected_rate=seeded_rate,
+            check_item_read_helpers=check_item_read,
+        )
