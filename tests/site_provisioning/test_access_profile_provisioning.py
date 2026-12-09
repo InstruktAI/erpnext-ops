@@ -284,7 +284,15 @@ def test_reapply_blueprint_idempotently_on_migration(
     unrelated_ps_name = _as_str(unrelated_ps["name"])
     cleanup.track_doc("Property Setter", unrelated_ps_name)
 
-    governed_sample = ("User", "Employee", "Item", "Timesheet", "Stock Entry", "Leave Application")
+    governed_sample = (
+        "User",
+        "Employee",
+        "Item",
+        "Timesheet",
+        "Stock Entry",
+        "Material Request",
+        "Leave Application",
+    )
     cdp_counts_before = {
         dt: admin_client.count_docs("Custom DocPerm", filters={"parent": dt}) for dt in governed_sample
     }
@@ -694,25 +702,32 @@ def test_worker_site_work_visibility_and_own_entry_writes(
     project_name = _as_str(project["name"])
     cleanup.track_doc("Project", project_name)
 
-    colleague_ts = colleague.create_doc(
-        "Timesheet",
+    colleague_mr = colleague.create_doc(
+        "Material Request",
         {
+            "material_request_type": "Purchase",
             "company": company,
-            "employee": colleague_emp,
-            "time_logs": [
+            "schedule_date": "2026-12-20",
+            "items": [
                 {
-                    "activity_type": activity_type,
-                    "from_time": "2026-12-01 08:00:00",
-                    "hours": 2.0,
+                    "item_code": item_code,
+                    "qty": 3,
+                    "warehouse": src_wh_name,
                     "project": project_name,
-                    "billing_rate": 95.0,
-                    "costing_rate": 45.0,
+                    "schedule_date": "2026-12-20",
                 }
             ],
         },
     )
-    colleague_ts_name = _as_str(colleague_ts["name"])
-    cleanup.track_doc("Timesheet", colleague_ts_name)
+    colleague_mr_name = _as_str(colleague_mr["name"])
+    cleanup.track_doc("Material Request", colleague_mr_name)
+    colleague_mr_for_ca = ca_client.get_doc("Material Request", colleague_mr_name)
+    colleague_mr_items = _as_dict_list(colleague_mr_for_ca.get("items"))
+    assert len(colleague_mr_items) == 1
+    colleague_mr_items[0]["rate"] = 37.5
+    colleague_mr_items[0]["price_list_rate"] = 40.0
+    colleague_mr_items[0]["amount"] = 112.5
+    ca_client.update_doc("Material Request", colleague_mr_name, {"items": colleague_mr_items})
 
     colleague_leave = colleague.create_doc(
         "Leave Application",
@@ -773,15 +788,30 @@ def test_worker_site_work_visibility_and_own_entry_writes(
     assert _as_str(worker_project_view.get("name")) == project_name
     assert _as_float(worker_project_view.get("estimated_costing")) == 0.0
 
-    worker_colleague_ts = worker_a.get_doc("Timesheet", colleague_ts_name)
-    assert _as_str(worker_colleague_ts.get("name")) == colleague_ts_name
-    assert _as_float(worker_colleague_ts.get("total_billable_amount")) == 0.0
+    worker_colleague_mr = worker_a.get_doc("Material Request", colleague_mr_name)
+    assert _as_str(worker_colleague_mr.get("name")) == colleague_mr_name
+    worker_listed_mr_names = {
+        _as_str(row.get("name")) for row in worker_a.list_docs("Material Request", fields=["name"])
+    }
+    assert colleague_mr_name in worker_listed_mr_names
+    worker_mr_items = _as_dict_list(worker_colleague_mr.get("items"))
+    assert len(worker_mr_items) == 1
+    assert _as_float(worker_mr_items[0].get("rate")) == 0.0
+    assert _as_float(worker_mr_items[0].get("price_list_rate")) == 0.0
+    assert _as_float(worker_mr_items[0].get("amount")) == 0.0
+
+    ca_colleague_mr = ca_client.get_doc("Material Request", colleague_mr_name)
+    ca_mr_items = _as_dict_list(ca_colleague_mr.get("items"))
+    assert len(ca_mr_items) == 1
+    assert _as_float(ca_mr_items[0].get("rate")) == 37.5
+    assert _as_float(ca_mr_items[0].get("price_list_rate")) == 40.0
+    assert _as_float(ca_mr_items[0].get("amount")) == 112.5
 
     worker_colleague_leave = worker_a.get_doc("Leave Application", colleague_leave_name)
     assert _as_str(worker_colleague_leave.get("description"))
     assert _as_str(worker_a.get_doc("Event", public_event_name).get("name")) == public_event_name
 
-    # Own-entry writes: Timesheet (create -> submit -> cancel)
+    # Own-entry writes: Timesheet (create -> read own with rates hidden -> submit -> cancel)
     own_ts = worker_a.create_doc(
         "Timesheet",
         {
@@ -800,6 +830,17 @@ def test_worker_site_work_visibility_and_own_entry_writes(
     own_ts_name = _as_str(own_ts["name"])
     cleanup.track_doc("Timesheet", own_ts_name)
 
+    own_ts_for_ca = ca_client.get_doc("Timesheet", own_ts_name)
+    own_ts_logs = _as_dict_list(own_ts_for_ca.get("time_logs"))
+    assert len(own_ts_logs) == 1
+    own_ts_logs[0]["is_billable"] = 1
+    own_ts_logs[0]["billing_hours"] = 3.0
+    own_ts_logs[0]["billing_rate"] = 95.0
+    own_ts_logs[0]["costing_rate"] = 45.0
+    ca_client.update_doc("Timesheet", own_ts_name, {"time_logs": own_ts_logs})
+    assert _as_float(ca_client.get_doc("Timesheet", own_ts_name).get("total_billable_amount")) > 0.0
+    assert _as_float(worker_a.get_doc("Timesheet", own_ts_name).get("total_billable_amount")) == 0.0
+
     submit_resp = worker_a.submit_doc_response("Timesheet", own_ts_name)
     assert submit_resp.status_code == 200
     assert _as_int(worker_a.get_doc("Timesheet", own_ts_name).get("docstatus")) == 1
@@ -807,6 +848,36 @@ def test_worker_site_work_visibility_and_own_entry_writes(
     cancel_resp = worker_a.cancel_doc_response("Timesheet", own_ts_name)
     assert cancel_resp.status_code == 200
     assert _as_int(worker_a.get_doc("Timesheet", own_ts_name).get("docstatus")) == 2
+
+    # Own draft purchase Material Request (create -> edit own draft)
+    own_mr = worker_a.create_doc(
+        "Material Request",
+        {
+            "material_request_type": "Purchase",
+            "company": company,
+            "schedule_date": "2026-12-20",
+            "items": [
+                {
+                    "item_code": item_code,
+                    "qty": 4,
+                    "warehouse": src_wh_name,
+                    "project": project_name,
+                    "schedule_date": "2026-12-20",
+                }
+            ],
+        },
+    )
+    own_mr_name = _as_str(own_mr["name"])
+    cleanup.track_doc("Material Request", own_mr_name)
+    assert _as_int(own_mr.get("docstatus")) == 0
+    own_mr_items = _as_dict_list(own_mr.get("items"))
+    assert len(own_mr_items) == 1
+    own_mr_items[0]["qty"] = 6
+    worker_a.update_doc("Material Request", own_mr_name, {"items": own_mr_items})
+    own_mr_after = worker_a.get_doc("Material Request", own_mr_name)
+    own_mr_after_items = _as_dict_list(own_mr_after.get("items"))
+    assert len(own_mr_after_items) == 1
+    assert _as_float(own_mr_after_items[0].get("qty")) == 6.0
 
     # Draft Stock Entry (never submitted -> zero Stock Ledger Entry postings)
     own_se = worker_a.create_doc(
@@ -878,7 +949,7 @@ def test_worker_refused_unauthorized_edits_financial_access_and_rename(
     admin_client: FrappeSandboxClient,
     cleanup: CleanupTracker,
 ) -> None:
-    """UC-APP6: Worker is refused colleague edits, stock submit, leave self-approval, rename, finance, attendance, projects."""
+    """UC-APP6: Worker is refused colleague hours/edits, stock/MR submit/cancel, leave approval, rename, finance, attendance, projects."""
     company, abbr = _ensure_sandbox_company(admin_client)
     token = _uid()
     _, ca_client = _create_profile_user(
@@ -981,6 +1052,26 @@ def test_worker_refused_unauthorized_edits_financial_access_and_rename(
     b_se_name = _as_str(b_se["name"])
     cleanup.track_doc("Stock Entry", b_se_name)
 
+    b_mr = worker_b.create_doc(
+        "Material Request",
+        {
+            "material_request_type": "Purchase",
+            "company": company,
+            "schedule_date": "2026-12-20",
+            "items": [
+                {
+                    "item_code": item_code,
+                    "qty": 2,
+                    "warehouse": wh_a_name,
+                    "project": project_name,
+                    "schedule_date": "2026-12-20",
+                }
+            ],
+        },
+    )
+    b_mr_name = _as_str(b_mr["name"])
+    cleanup.track_doc("Material Request", b_mr_name)
+
     b_event = worker_b.create_doc(
         "Event",
         {"subject": f"Worker B Event {token}", "starts_on": "2026-12-23 09:00:00", "event_type": "Public"},
@@ -1035,6 +1126,47 @@ def test_worker_refused_unauthorized_edits_financial_access_and_rename(
     a_se_name = _as_str(a_se["name"])
     cleanup.track_doc("Stock Entry", a_se_name)
 
+    a_mr = worker_a.create_doc(
+        "Material Request",
+        {
+            "material_request_type": "Purchase",
+            "company": company,
+            "schedule_date": "2026-12-20",
+            "items": [
+                {
+                    "item_code": item_code,
+                    "qty": 2,
+                    "warehouse": wh_a_name,
+                    "project": project_name,
+                    "schedule_date": "2026-12-20",
+                }
+            ],
+        },
+    )
+    a_mr_name = _as_str(a_mr["name"])
+    cleanup.track_doc("Material Request", a_mr_name)
+
+    ca_submitted_mr = ca_client.create_doc(
+        "Material Request",
+        {
+            "material_request_type": "Purchase",
+            "company": company,
+            "schedule_date": "2026-12-20",
+            "items": [
+                {
+                    "item_code": item_code,
+                    "qty": 5,
+                    "warehouse": wh_a_name,
+                    "project": project_name,
+                    "schedule_date": "2026-12-20",
+                }
+            ],
+        },
+    )
+    ca_submitted_mr_name = _as_str(ca_submitted_mr["name"])
+    cleanup.track_doc("Material Request", ca_submitted_mr_name)
+    assert ca_client.submit_doc_response("Material Request", ca_submitted_mr_name).status_code == 200
+
     a_leave = worker_a.create_doc(
         "Leave Application",
         {
@@ -1049,13 +1181,44 @@ def test_worker_refused_unauthorized_edits_financial_access_and_rename(
     a_leave_name = _as_str(a_leave["name"])
     cleanup.track_doc("Leave Application", a_leave_name)
 
-    # 1. Change, cancel, or delete colleague's records -> refused
+    # 1. Read another worker's hours or Timesheet Detail rows -> refused
+    assert worker_a.get_doc_response("Timesheet", b_ts_name).status_code == 403
+    worker_ts_names = {_as_str(row.get("name")) for row in worker_a.list_docs("Timesheet", fields=["name"])}
+    assert b_ts_name not in worker_ts_names
+
+    b_ts_logs = _as_dict_list(admin_client.get_doc("Timesheet", b_ts_name).get("time_logs"))
+    assert len(b_ts_logs) == 1
+    b_ts_detail_name = _as_str(b_ts_logs[0].get("name"))
+    assert worker_a.get_doc_response("Timesheet Detail", b_ts_detail_name).status_code == 403
+    assert worker_a.list_docs_response("Timesheet Detail").status_code == 403
+
+    ts_detail_list_resp = worker_a.call_method(
+        "frappe.client.get_list",
+        json_body={
+            "doctype": "Timesheet Detail",
+            "parent": "Timesheet",
+            "fields": ["name", "parent"],
+            "limit_page_length": 0,
+        },
+    )
+    assert ts_detail_list_resp.status_code == 200
+    ts_detail_rows = _as_dict_list(ts_detail_list_resp.json().get("message"))
+    assert all(
+        _as_str(row.get("parent")) != b_ts_name and _as_str(row.get("name")) != b_ts_detail_name
+        for row in ts_detail_rows
+    )
+
+    # 2. Change, cancel, or delete colleague's records -> refused
     assert worker_a.cancel_doc_response("Timesheet", b_ts_name).status_code == 403
     assert worker_a.delete_doc_response("Timesheet", b_ts_name).status_code == 403
     assert _as_int(admin_client.get_doc("Timesheet", b_ts_name).get("docstatus")) == 1
 
     assert worker_a.update_doc_response("Stock Entry", b_se_name, {"remarks": "tampered"}).status_code == 403
     assert worker_a.delete_doc_response("Stock Entry", b_se_name).status_code == 403
+
+    assert worker_a.update_doc_response("Material Request", b_mr_name, {"title": "Tampered"}).status_code == 403
+    assert worker_a.delete_doc_response("Material Request", b_mr_name).status_code == 403
+    assert admin_client.get_doc("Material Request", b_mr_name).get("title") == b_mr.get("title")
 
     assert worker_a.update_doc_response("Event", b_event_name, {"subject": "Tampered"}).status_code == 403
     assert worker_a.delete_doc_response("Event", b_event_name).status_code == 403
@@ -1067,16 +1230,21 @@ def test_worker_refused_unauthorized_edits_financial_access_and_rename(
     assert worker_a.delete_doc_response("Leave Application", b_leave_name).status_code == 403
     assert admin_client.get_doc("Leave Application", b_leave_name).get("description") == b_leave.get("description")
 
-    # 2. Submit own Stock Entry or approve/submit own Leave Application -> refused
+    # 3. Submit/cancel Stock Entry or Material Request, or approve/submit own Leave Application -> refused
     assert worker_a.submit_doc_response("Stock Entry", a_se_name).status_code == 403
     assert _as_int(admin_client.get_doc("Stock Entry", a_se_name).get("docstatus")) == 0
+
+    assert worker_a.submit_doc_response("Material Request", a_mr_name).status_code == 403
+    assert _as_int(admin_client.get_doc("Material Request", a_mr_name).get("docstatus")) == 0
+    assert worker_a.cancel_doc_response("Material Request", ca_submitted_mr_name).status_code == 403
+    assert _as_int(admin_client.get_doc("Material Request", ca_submitted_mr_name).get("docstatus")) == 1
 
     worker_a.update_doc_response("Leave Application", a_leave_name, {"status": "Approved"})
     assert _as_str(admin_client.get_doc("Leave Application", a_leave_name).get("status")) == "Open"
     assert worker_a.submit_doc_response("Leave Application", a_leave_name).status_code == 403
     assert _as_int(admin_client.get_doc("Leave Application", a_leave_name).get("docstatus")) == 0
 
-    # 3. Rename own login to an unused valid email -> refused
+    # 4. Rename own login to an unused valid email -> refused
     unused_email = f"worker-renamed-{token}@sandbox.invalid"
     rename_resp = worker_a.call_method(
         "frappe.client.rename_doc",
@@ -1086,15 +1254,15 @@ def test_worker_refused_unauthorized_edits_financial_access_and_rename(
     assert admin_client.get_doc_response("User", worker_a_email).status_code == 200
     assert admin_client.get_doc_response("User", unused_email).status_code == 404
 
-    # 4. Read Sales Invoice, Payment Entry, GL Entry -> refused
+    # 5. Read Sales Invoice, Payment Entry, GL Entry -> refused
     assert worker_a.list_docs_response("Sales Invoice").status_code == 403
     assert worker_a.list_docs_response("Payment Entry").status_code == 403
     assert worker_a.list_docs_response("GL Entry").status_code == 403
 
-    # 5. Read another person's Attendance -> refused
+    # 6. Read another person's Attendance -> refused
     assert worker_a.get_doc_response("Attendance", b_att_name).status_code == 403
 
-    # 6. Create Project or Task -> refused
+    # 7. Create Project or Task -> refused
     assert (
         worker_a.create_doc_response(
             "Project", {"project_name": f"Denied Proj {token}", "company": company}
