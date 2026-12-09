@@ -959,6 +959,193 @@ def test_worker_site_work_visibility_and_own_entry_writes(
     assert len(ca_mr_filter_rows) == 1
     assert _as_str(ca_mr_filter_rows[0].get("parent")) == colleague_mr_name
 
+    # Material Request pricing helpers: get_item_details strips prices for Worker; pure pricing helpers return 403
+    company_currency = _as_str(admin_client.get_doc("Company", company).get("default_currency")) or "EUR"
+    item_price = ca_client.create_doc(
+        "Item Price",
+        {
+            "item_code": item_code,
+            "price_list": "Standard Buying",
+            "price_list_rate": 8.4,
+            "buying": 1,
+            "currency": company_currency,
+            "valid_from": mr_date,
+        },
+    )
+    cleanup.track_doc("Item Price", _as_str(item_price["name"]))
+
+    mr_item_details_ctx: JsonObject = {
+        "item_code": item_code,
+        "company": company,
+        "doctype": "Material Request",
+        "buying_price_list": "Standard Buying",
+        "currency": company_currency,
+        "qty": 1,
+        "conversion_rate": 1,
+        "plc_conversion_rate": 1,
+    }
+    worker_details_resp = worker_a.call_method(
+        "erpnext.stock.get_item_details.get_item_details",
+        json_body={"ctx": mr_item_details_ctx},
+    )
+    assert worker_details_resp.status_code == 200
+    worker_details_msg = worker_details_resp.json().get("message")
+    assert isinstance(worker_details_msg, dict)
+    assert _as_str(worker_details_msg.get("item_code")) == item_code
+    assert _as_str(worker_details_msg.get("stock_uom"))
+    assert _as_float(worker_details_msg.get("price_list_rate")) == 0.0
+    assert _as_float(worker_details_msg.get("rate")) == 0.0
+    assert _as_float(worker_details_msg.get("amount")) == 0.0
+    assert _as_float(worker_details_msg.get("last_purchase_rate")) == 0.0
+    assert _as_float(worker_details_msg.get("valuation_rate")) == 0.0
+
+    ca_details_resp = ca_client.call_method(
+        "erpnext.stock.get_item_details.get_item_details",
+        json_body={"ctx": mr_item_details_ctx},
+    )
+    assert ca_details_resp.status_code == 200
+    ca_details_msg = ca_details_resp.json().get("message")
+    assert isinstance(ca_details_msg, dict)
+    assert _as_float(ca_details_msg.get("price_list_rate")) == 8.4
+    assert _as_float(ca_details_msg.get("rate")) == 8.4
+
+    apply_price_list_ctx: JsonObject = {
+        "doctype": "Material Request",
+        "company": company,
+        "price_list": "Standard Buying",
+        "price_list_currency": company_currency,
+        "currency": company_currency,
+        "conversion_rate": 1,
+        "plc_conversion_rate": 1,
+        "transaction_date": mr_date,
+        "items": [
+            {
+                "doctype": "Material Request Item",
+                "item_code": item_code,
+                "qty": 1,
+                "uom": uom,
+                "stock_uom": uom,
+                "conversion_factor": 1,
+            }
+        ],
+    }
+    assert (
+        worker_a.call_method(
+            "erpnext.stock.get_item_details.apply_price_list",
+            json_body={"ctx": apply_price_list_ctx},
+        ).status_code
+        == 403
+    )
+    assert (
+        worker_a.call_method(
+            "erpnext.stock.get_item_details.get_batch_based_item_price",
+            json_body={
+                "pctx": {
+                    "doctype": "Material Request",
+                    "company": company,
+                    "price_list": "Standard Buying",
+                    "item_code": item_code,
+                },
+                "item_code": item_code,
+            },
+        ).status_code
+        == 403
+    )
+    assert (
+        worker_a.call_method(
+            "erpnext.stock.get_item_details.get_blanket_order_details",
+            json_body={
+                "ctx": {
+                    "doctype": "Material Request",
+                    "company": company,
+                    "item_code": item_code,
+                }
+            },
+        ).status_code
+        == 403
+    )
+    assert (
+        worker_a.call_method(
+            "erpnext.accounts.doctype.pricing_rule.pricing_rule.apply_pricing_rule",
+            json_body={
+                "args": {
+                    "doctype": "Material Request",
+                    "company": company,
+                    "currency": company_currency,
+                    "items": [{"doctype": "Material Request Item", "item_code": item_code, "qty": 1}],
+                }
+            },
+        ).status_code
+        == 403
+    )
+
+    ca_apl_resp = ca_client.call_method(
+        "erpnext.stock.get_item_details.apply_price_list",
+        json_body={"ctx": apply_price_list_ctx},
+    )
+    assert ca_apl_resp.status_code == 200
+    ca_apl_msg = ca_apl_resp.json().get("message")
+    assert isinstance(ca_apl_msg, dict)
+    ca_apl_children = _as_dict_list(ca_apl_msg.get("children"))
+    assert len(ca_apl_children) == 1
+    assert _as_float(ca_apl_children[0].get("price_list_rate")) == 8.4
+
+    # Material Request -> Stock Entry mappers strip hidden valuation fields for Worker while Company Admin sees them
+    transfer_mr = ca_client.create_doc(
+        "Material Request",
+        {
+            "material_request_type": "Material Transfer",
+            "company": company,
+            "transaction_date": mr_date,
+            "schedule_date": mr_date,
+            "items": [
+                {
+                    "item_code": item_code,
+                    "qty": 2,
+                    "from_warehouse": src_wh_name,
+                    "warehouse": dst_wh_name,
+                    "schedule_date": mr_date,
+                }
+            ],
+        },
+    )
+    transfer_mr_name = _as_str(transfer_mr["name"])
+    cleanup.track_doc("Material Request", transfer_mr_name)
+    assert ca_client.submit_doc_response("Material Request", transfer_mr_name).status_code == 200
+
+    mr_mappers: tuple[tuple[str, JsonObject], ...] = (
+        (
+            "erpnext.stock.doctype.material_request.material_request.make_stock_entry",
+            {"source_name": transfer_mr_name},
+        ),
+        (
+            "erpnext.stock.doctype.material_request.material_request.make_in_transit_stock_entry",
+            {"source_name": transfer_mr_name, "in_transit_warehouse": dst_wh_name},
+        ),
+    )
+    for mapper_method, mapper_body in mr_mappers:
+        worker_mapped = worker_a.call_method(mapper_method, json_body=mapper_body)
+        assert worker_mapped.status_code == 200
+        worker_mapped_msg = worker_mapped.json().get("message")
+        assert isinstance(worker_mapped_msg, dict)
+        assert _as_float(worker_mapped_msg.get("total_outgoing_value")) == 0.0
+        assert _as_float(worker_mapped_msg.get("total_incoming_value")) == 0.0
+        worker_mapped_items = _as_dict_list(worker_mapped_msg.get("items"))
+        assert len(worker_mapped_items) == 1
+        assert _as_float(worker_mapped_items[0].get("basic_rate")) == 0.0
+        assert _as_float(worker_mapped_items[0].get("valuation_rate")) == 0.0
+        assert _as_float(worker_mapped_items[0].get("basic_amount")) == 0.0
+        assert _as_float(worker_mapped_items[0].get("amount")) == 0.0
+
+        ca_mapped = ca_client.call_method(mapper_method, json_body=mapper_body)
+        assert ca_mapped.status_code == 200
+        ca_mapped_msg = ca_mapped.json().get("message")
+        assert isinstance(ca_mapped_msg, dict)
+        ca_mapped_items = _as_dict_list(ca_mapped_msg.get("items"))
+        assert len(ca_mapped_items) == 1
+        assert _as_float(ca_mapped_items[0].get("basic_rate")) == 37.5
+        assert _as_float(ca_mapped_items[0].get("amount")) > 0.0
+
     worker_colleague_leave = worker_a.get_doc("Leave Application", colleague_leave_name)
     assert _as_str(worker_colleague_leave.get("description"))
     assert _as_str(worker_a.get_doc("Event", public_event_name).get("name")) == public_event_name
@@ -992,6 +1179,33 @@ def test_worker_site_work_visibility_and_own_entry_writes(
     ca_client.update_doc("Timesheet", own_ts_name, {"time_logs": own_ts_logs})
     assert _as_float(ca_client.get_doc("Timesheet", own_ts_name).get("total_billable_amount")) > 0.0
     assert _as_float(worker_a.get_doc("Timesheet", own_ts_name).get("total_billable_amount")) == 0.0
+
+    # Own Timesheet and Timesheet Detail filtered frappe.client.get lookups succeed
+    assert (
+        worker_a.call_method(
+            "frappe.client.get",
+            json_body={"doctype": "Timesheet", "filters": {"employee": worker_a_emp}},
+        ).status_code
+        == 200
+    )
+    assert (
+        worker_a.call_method(
+            "frappe.client.get",
+            json_body={
+                "doctype": "Timesheet Detail",
+                "parent": "Timesheet",
+                "filters": {"parent": own_ts_name},
+            },
+        ).status_code
+        == 200
+    )
+    assert (
+        worker_a.call_method(
+            "frappe.client.get",
+            json_body={"doctype": "Timesheet Detail", "filters": {"parent": own_ts_name}},
+        ).status_code
+        == 200
+    )
 
     submit_resp = worker_a.submit_doc_response("Timesheet", own_ts_name)
     assert submit_resp.status_code == 200
@@ -1407,12 +1621,78 @@ def test_worker_refused_unauthorized_edits_financial_access_and_rename(
     a_leave_name = _as_str(a_leave["name"])
     cleanup.track_doc("Leave Application", a_leave_name)
 
-    # 1. Read another worker's hours or Timesheet Detail rows -> refused
+    a_ts = worker_a.create_doc(
+        "Timesheet",
+        {
+            "company": company,
+            "employee": worker_a_emp,
+            "time_logs": [
+                {
+                    "activity_type": activity_type,
+                    "from_time": "2026-12-05 08:00:00",
+                    "hours": 2.5,
+                    "project": project_name,
+                }
+            ],
+        },
+    )
+    a_ts_name = _as_str(a_ts["name"])
+    cleanup.track_doc("Timesheet", a_ts_name)
+
+    # 1. Read another worker's hours or Timesheet Detail rows -> refused (and zero filter/get_next bisection oracle)
     assert worker_a.get_doc_response("Timesheet", b_ts_name).status_code == 403
     assert (
         worker_a.call_method(
             "frappe.client.get",
-            json_body={"doctype": "Timesheet", "filters": {"employee": worker_b_emp}},
+            json_body={"doctype": "Timesheet", "name": b_ts_name},
+        ).status_code
+        == 403
+    )
+    assert (
+        worker_a.call_method(
+            "frappe.client.get",
+            json_body={
+                "doctype": "Timesheet",
+                "filters": {"employee": worker_b_emp, "total_hours": [">", 0.5], "docstatus": 1},
+            },
+        ).status_code
+        == 404
+    )
+    assert (
+        worker_a.call_method(
+            "frappe.client.get",
+            json_body={
+                "doctype": "Timesheet",
+                "filters": {"employee": worker_b_emp, "total_hours": [">", 99], "docstatus": 1},
+            },
+        ).status_code
+        == 404
+    )
+    ts_detail_filter_bodies: tuple[JsonObject, ...] = (
+        {"doctype": "Timesheet Detail", "parent": "Timesheet", "filters": {"hours": 1.0}},
+        {"doctype": "Timesheet Detail", "parent": "Timesheet", "filters": {"hours": 99.0}},
+        {"doctype": "Timesheet Detail", "filters": {"hours": 1.0}},
+        {"doctype": "Timesheet Detail", "filters": {"hours": 99.0}},
+    )
+    for ts_detail_filter_body in ts_detail_filter_bodies:
+        assert worker_a.call_method("frappe.client.get", json_body=ts_detail_filter_body).status_code == 404
+
+    assert (
+        worker_a.call_method(
+            "frappe.desk.form.utils.get_next",
+            json_body={"doctype": "Timesheet", "value": b_ts_name, "prev": 0, "sort_field": "total_hours"},
+        ).status_code
+        == 403
+    )
+    assert (
+        worker_a.call_method(
+            "frappe.desk.form.utils.get_next",
+            json_body={
+                "doctype": "Timesheet",
+                "value": a_ts_name,
+                "prev": 0,
+                "sort_field": "total_billable_amount",
+            },
         ).status_code
         == 403
     )
@@ -1521,6 +1801,13 @@ def test_worker_refused_unauthorized_edits_financial_access_and_rename(
 
     # 5. Read Sales Invoice, Payment Entry, GL Entry -> refused
     assert worker_a.list_docs_response("Sales Invoice").status_code == 403
+    assert (
+        worker_a.call_method(
+            "frappe.client.get",
+            json_body={"doctype": "Sales Invoice", "filters": {"name": "NONEXISTENT"}},
+        ).status_code
+        == 403
+    )
     assert worker_a.list_docs_response("Payment Entry").status_code == 403
     assert worker_a.list_docs_response("GL Entry").status_code == 403
 
