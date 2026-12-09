@@ -49,6 +49,12 @@ override_whitelisted_methods: dict[str, str] = {
     "erpnext.stock.doctype.material_request.material_request.make_in_transit_stock_entry": (
         "site_blueprint.material_request_hooks.make_in_transit_stock_entry"
     ),
+    "erpnext.stock.get_item_details.get_valuation_rate": ("site_blueprint.stock_valuation_hooks.get_valuation_rate"),
+    "erpnext.stock.utils.get_incoming_rate": ("site_blueprint.stock_valuation_hooks.get_incoming_rate"),
+    "erpnext.stock.doctype.stock_entry.stock_entry.get_warehouse_details": (
+        "site_blueprint.stock_valuation_hooks.get_warehouse_details"
+    ),
+    "erpnext.stock.utils.get_stock_balance": ("site_blueprint.stock_valuation_hooks.get_stock_balance"),
 }
 
 doc_events: dict[str, dict[str, str]] = {
