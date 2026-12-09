@@ -1,0 +1,89 @@
+diff --git a/frappe/client.py b/frappe/client.py
+index 03d3691..5c9b648 100644
+--- a/frappe/client.py
++++ b/frappe/client.py
+@@ -91,6 +91,46 @@ def get_count(
+ 	return get_count()
+ 
+ 
++def _validate_get_filter_fields(doctype: str, filters: Any, parent: str | None = None) -> None:
++	if not isinstance(filters, dict | list | tuple):
++		return
++	meta = frappe.get_meta(doctype)
++	if meta.issingle:
++		return
++	if not meta.istable:
++		if frappe.has_permission(doctype, "read") or frappe.has_permission(doctype, "select"):
++			frappe.qb.get_query(doctype, fields=["name"], filters=filters, ignore_permissions=False)
++		return
++	if parent:
++		frappe.qb.get_query(
++			doctype, fields=["name"], filters=filters, parent_doctype=parent, ignore_permissions=False
++		)
++		return
++
++	from frappe.desk.form.linked_with import get_parent_doctypes
++
++	candidate_parents = dict.fromkeys(get_parent_doctypes([doctype]).get(doctype, ()))
++	permitted_parents = [
++		candidate
++		for candidate in candidate_parents
++		if frappe.has_permission(doctype, "read", parent_doctype=candidate)
++	]
++	if not permitted_parents:
++		return
++
++	last_error: frappe.PermissionError | None = None
++	for candidate in permitted_parents:
++		try:
++			frappe.qb.get_query(
++				doctype, fields=["name"], filters=filters, parent_doctype=candidate, ignore_permissions=False
++			)
++			return
++		except frappe.PermissionError as exc:
++			last_error = exc
++	if last_error is not None:
++		raise last_error
++
++
+ @frappe.whitelist()
+ def get(
+ 	doctype: str,
+@@ -104,14 +144,19 @@ def get(
+ 	:param name: return document of this `name`
+ 	:param filters: If name is not set, filter by these values and return the first match"""
+ 
++	parsed_filters = None
+ 	if name:
+ 		doc = frappe.get_doc(doctype, name)
+ 	elif filters or filters == {}:
+-		doc = frappe.get_doc(doctype, frappe.parse_json(filters))
++		parsed_filters = frappe.parse_json(filters)
++		_validate_get_filter_fields(doctype, parsed_filters, parent)
++		doc = frappe.get_doc(doctype, parsed_filters)
+ 	else:
+ 		doc = frappe.get_doc(doctype)  # single
+ 
+ 	doc.check_permission()
++	if parsed_filters is not None and not parent and doc.meta.istable and doc.parenttype:
++		_validate_get_filter_fields(doctype, parsed_filters, doc.parenttype)
+ 	doc.apply_fieldlevel_read_permissions()
+ 
+ 	return doc.as_dict()
+diff --git a/frappe/database/query.py b/frappe/database/query.py
+index 84e2331..77b2aed 100644
+--- a/frappe/database/query.py
++++ b/frappe/database/query.py
+@@ -1027,8 +1027,11 @@ class Engine:
+ 		if fieldname in OPTIONAL_FIELDS:
+ 			return
+ 
+-		# Skip field permission check if doctype has no permissions defined
+ 		meta = frappe.get_meta(doctype)
++		if not parent_doctype and meta.istable:
++			parent_doctype = self.parent_doctype or self.doctype
++
++		# Skip field permission check if doctype has no permissions defined
+ 		if not meta.get_permissions(parenttype=parent_doctype):
+ 			return
+ 
