@@ -1,4 +1,4 @@
-"""Scenario-bound sandbox acceptance tests for site_blueprint (UC-APP1 through UC-APP8)."""
+"""Scenario-bound sandbox acceptance tests for site_blueprint (UC-APP1 through UC-APP9)."""
 
 import json
 import subprocess
@@ -2178,41 +2178,9 @@ def test_system_administrator_reach_and_controlled_profile_assignment(
     assert refused_again.status_code >= 400
 
 
-def _seed_synthetic_sle(
-    admin: FrappeSandboxClient,
-    cleanup: CleanupTracker,
-    *,
-    company: str,
-    item_code: str,
-    warehouse: str,
-    posting_date: str,
-    posting_time: str,
-    qty: float,
-    valuation_rate: float,
-    token: str,
-) -> str:
-    """Insert one synthetic Stock Ledger Entry directly without posting GL rows and register LIFO deletion."""
-    stock_value = qty * valuation_rate
-    payload: JsonObject = {
-        "doctype": "Stock Ledger Entry",
-        "company": company,
-        "item_code": item_code,
-        "warehouse": warehouse,
-        "posting_date": posting_date,
-        "posting_time": posting_time,
-        "posting_datetime": f"{posting_date} {posting_time}",
-        "actual_qty": qty,
-        "qty_after_transaction": qty,
-        "valuation_rate": valuation_rate,
-        "incoming_rate": valuation_rate,
-        "stock_value": stock_value,
-        "stock_value_difference": stock_value,
-        "stock_queue": json.dumps([[qty, valuation_rate]]),
-        "voucher_type": "Stock Reconciliation",
-        "voucher_no": f"SYNTH-SLE-{token}",
-        "is_cancelled": 0,
-        "docstatus": 1,
-    }
+def _db_insert_synthetic(admin: FrappeSandboxClient, cleanup: CleanupTracker, payload: JsonObject) -> str:
+    """Insert one synthetic row directly via db_insert() without posting GL/SLE rows and register LIFO deletion."""
+    doctype = _as_str(payload["doctype"])
     script = (
         "import json, sys, frappe\n"
         "site, raw = sys.argv[1], sys.argv[2]\n"
@@ -2241,17 +2209,53 @@ def _seed_synthetic_sle(
         json.dumps(payload),
     )
     completed = subprocess.run(command, capture_output=True, text=True, check=True)
-    sle_name = completed.stdout.strip().splitlines()[-1].strip()
-    assert sle_name, "synthetic Stock Ledger Entry db_insert returned empty name"
+    name = completed.stdout.strip().splitlines()[-1].strip()
+    assert name, f"synthetic {doctype} db_insert returned empty name"
     cleanup.track_restore(
-        lambda: admin.run_bench(
-            "execute",
-            "frappe.db.delete",
-            "--args",
-            json.dumps(["Stock Ledger Entry", {"name": sle_name}]),
-        )
+        lambda: admin.run_bench("execute", "frappe.db.delete", "--args", json.dumps([doctype, {"name": name}]))
     )
-    return sle_name
+    return name
+
+
+def _seed_synthetic_sle(
+    admin: FrappeSandboxClient,
+    cleanup: CleanupTracker,
+    *,
+    company: str,
+    item_code: str,
+    warehouse: str,
+    posting_date: str,
+    posting_time: str,
+    qty: float,
+    valuation_rate: float,
+    token: str,
+) -> str:
+    """Insert one synthetic Stock Ledger Entry directly without posting GL rows and register LIFO deletion."""
+    stock_value = qty * valuation_rate
+    return _db_insert_synthetic(
+        admin,
+        cleanup,
+        {
+            "doctype": "Stock Ledger Entry",
+            "company": company,
+            "item_code": item_code,
+            "warehouse": warehouse,
+            "posting_date": posting_date,
+            "posting_time": posting_time,
+            "posting_datetime": f"{posting_date} {posting_time}",
+            "actual_qty": qty,
+            "qty_after_transaction": qty,
+            "valuation_rate": valuation_rate,
+            "incoming_rate": valuation_rate,
+            "stock_value": stock_value,
+            "stock_value_difference": stock_value,
+            "stock_queue": json.dumps([[qty, valuation_rate]]),
+            "voucher_type": "Stock Reconciliation",
+            "voucher_no": f"SYNTH-SLE-{token}",
+            "is_cancelled": 0,
+            "docstatus": 1,
+        },
+    )
 
 
 def _call_method_v2(client: FrappeSandboxClient, method: str, *, json_body: JsonObject) -> requests.Response:
@@ -2576,4 +2580,388 @@ def test_stock_valuation_helpers_hide_cost_rates_from_worker(
             expected_qty=seeded_qty,
             expected_rate=seeded_rate,
             check_item_read_helpers=check_item_read,
+        )
+
+
+def _seed_synthetic_bin(
+    admin: FrappeSandboxClient,
+    cleanup: CleanupTracker,
+    *,
+    item_code: str,
+    warehouse: str,
+    stock_uom: str,
+    qty: float,
+    valuation_rate: float,
+) -> str:
+    """Insert one synthetic Bin row directly without posting GL/SLE rows and register LIFO deletion."""
+    return _db_insert_synthetic(
+        admin,
+        cleanup,
+        {
+            "doctype": "Bin",
+            "item_code": item_code,
+            "warehouse": warehouse,
+            "stock_uom": stock_uom,
+            "actual_qty": qty,
+            "projected_qty": qty,
+            "valuation_rate": valuation_rate,
+            "stock_value": qty * valuation_rate,
+        },
+    )
+
+
+def _ensure_item_tax_template(admin: FrappeSandboxClient, cleanup: CleanupTracker, *, company: str, token: str) -> str:
+    existing = admin.list_docs("Item Tax Template", fields=["name"], filters={"company": company}, limit=1)
+    if existing:
+        return _as_str(existing[0]["name"])
+    tax_account = _first_doc_name(admin, "Account", filters={"company": company, "is_group": 0, "account_type": "Tax"})
+    template = admin.create_doc(
+        "Item Tax Template",
+        {"title": f"Perm Tax {token}", "company": company, "taxes": [{"tax_type": tax_account, "tax_rate": 21.0}]},
+    )
+    name = _as_str(template["name"])
+    cleanup.track_doc("Item Tax Template", name)
+    return name
+
+
+def _assert_v1_denied(client: FrappeSandboxClient, method: str, args: JsonObject) -> None:
+    resp = client.call_method(method, json_body=args)
+    assert resp.status_code == 403, f"REST v1 {method} ({args!r}) returned {resp.status_code}: {resp.text[:300]}"
+    payload = resp.json()
+    assert isinstance(payload, dict) and "message" not in payload
+
+
+def _assert_privileged_permlevel_helpers(
+    client: FrappeSandboxClient,
+    *,
+    label: str,
+    seed: dict[str, object],
+    check_stock_item: bool,
+    check_customer: bool,
+) -> None:
+    """Assert privileged logins keep upstream values across REST v1 and MCP for UC-APP9 helpers."""
+    company = _as_str(seed["company"])
+    if check_stock_item:
+        qsb_args: JsonObject = {
+            "warehouse": seed["warehouse"],
+            "date": seed["posting_date"],
+            "item": seed["item_code"],
+        }
+        for surface, val in _call_method_all_surfaces(
+            client,
+            "erpnext.stock.doctype.quick_stock_balance.quick_stock_balance.get_stock_item_details",
+            qsb_args,
+            label=label,
+            req_id=21,
+            include_v2=False,
+        ):
+            assert isinstance(val, dict), f"{label} {surface} quick_stock_balance: {val!r}"
+            assert _as_float(val.get("qty")) == _as_float(seed["qty"])
+            assert _as_float(val.get("value")) == _as_float(seed["stock_value"])
+
+        svig_args: JsonObject = {"no_cache": 1, "filters": json.dumps({"company": company})}
+        item_group = _as_str(seed["item_group"])
+        for surface, val in _call_method_all_surfaces(
+            client,
+            "erpnext.stock.dashboard_chart_source.stock_value_by_item_group.stock_value_by_item_group.get",
+            svig_args,
+            label=label,
+            req_id=22,
+            include_v2=False,
+        ):
+            assert isinstance(val, dict), f"{label} {surface} stock_value_by_item_group: {val!r}"
+            labels = val.get("labels")
+            datasets = _as_dict_list(val.get("datasets"))
+            assert isinstance(labels, list) and item_group in labels and len(datasets) == 1
+            values = datasets[0].get("values")
+            assert isinstance(values, list)
+            assert _as_float(values[labels.index(item_group)]) == _as_float(seed["stock_value"])
+
+        for surface, val in _call_method_all_surfaces(
+            client,
+            "erpnext.stock.doctype.item.item.get_item_details",
+            {"item_code": seed["item_code"], "company": company},
+            label=label,
+            req_id=23,
+            include_v2=False,
+        ):
+            assert isinstance(val, dict), f"{label} {surface} item.get_item_details: {val!r}"
+            for key in (
+                "valuation_rate",
+                "standard_rate",
+                "last_purchase_rate",
+                "max_discount",
+                "over_billing_allowance",
+            ):
+                assert _as_float(val.get(key)) == _as_float(seed[key]), (
+                    f"{label} {surface} Item.{key}: {val.get(key)!r}"
+                )
+            assert any(
+                _as_str(row.get("item_tax_template")) == _as_str(seed["tax_template"])
+                for row in _as_dict_list(val.get("taxes"))
+            )
+
+    if check_customer:
+        party_args: JsonObject = {"party": seed["customer"], "party_type": "Customer", "company": company}
+        for req_id, method in (
+            (24, "erpnext.accounts.party.get_party_details"),
+            (25, "erpnext.accounts.doctype.sales_invoice.sales_invoice.get_party_details"),
+        ):
+            for surface, val in _call_method_all_surfaces(
+                client, method, party_args, label=label, req_id=req_id, include_v2=False
+            ):
+                assert isinstance(val, dict), f"{label} {surface} {method}: {val!r}"
+                assert _as_float(val.get("commission_rate")) == _as_float(seed["commission_rate"])
+                sales_team = _as_dict_list(val.get("sales_team"))
+                assert len(sales_team) == 1
+                assert _as_str(sales_team[0].get("sales_person")) == _as_str(seed["sales_person"])
+                assert _as_float(sales_team[0].get("commission_rate")) == _as_float(seed["sales_person_commission"])
+                assert _as_float(sales_team[0].get("allocated_percentage")) == 100.0
+
+
+@pytest.mark.integration
+@pytest.mark.spec(SPEC_ID, "UC-APP9")
+def test_permlevel_helpers_refuse_worker_and_keep_privileged_values(
+    admin_client: FrappeSandboxClient,
+    cleanup: CleanupTracker,
+) -> None:
+    """UC-APP9: Stock-value, item-detail, and customer-detail helpers refuse Workers while keeping privileged values and supplier lookups."""
+    company, abbr = _ensure_sandbox_company(admin_client)
+    token = _uid()
+    qty, val_rate = 4.0, 42.5
+    parent_item_group = _first_doc_name(admin_client, "Item Group", filters={"is_group": 1})
+    item_group = _as_str(
+        admin_client.create_doc(
+            "Item Group",
+            {"item_group_name": f"Perm Group {token}", "parent_item_group": parent_item_group, "is_group": 0},
+        )["name"]
+    )
+    cleanup.track_doc("Item Group", item_group)
+    uom = _first_doc_name(admin_client, "UOM")
+    tax_template = _ensure_item_tax_template(admin_client, cleanup, company=company, token=token)
+    item_code = f"PERM-ITEM-{token}"
+    admin_client.create_doc(
+        "Item",
+        {
+            "item_code": item_code,
+            "item_name": f"Perm Item {token}",
+            "item_group": item_group,
+            "stock_uom": uom,
+            "is_stock_item": 1,
+            "valuation_rate": val_rate,
+            "standard_rate": 95.0,
+            "max_discount": 12.5,
+            "over_billing_allowance": 7.5,
+            "taxes": [{"item_tax_template": tax_template}],
+        },
+    )
+    cleanup.track_doc("Item", item_code)
+    admin_client.run_bench(
+        "execute", "frappe.db.set_value", "--args", json.dumps(["Item", item_code, "last_purchase_rate", 38.25])
+    )
+    admin_client.run_bench("execute", "frappe.clear_document_cache", "--args", json.dumps(["Item", item_code]))
+
+    warehouse = _as_str(
+        admin_client.create_doc(
+            "Warehouse",
+            {
+                "warehouse_name": f"Perm Store {token}",
+                "company": company,
+                "parent_warehouse": f"All Warehouses - {abbr}",
+            },
+        )["name"]
+    )
+    cleanup.track_doc("Warehouse", warehouse)
+
+    server_today = admin_client.run_bench("execute", "frappe.utils.nowdate").strip().strip('"')
+    sle_date = (
+        admin_client.run_bench("execute", "frappe.utils.add_days", "--args", json.dumps([server_today, -1]))
+        .strip()
+        .strip('"')
+    )
+    _seed_synthetic_sle(
+        admin_client,
+        cleanup,
+        company=company,
+        item_code=item_code,
+        warehouse=warehouse,
+        posting_date=sle_date,
+        posting_time="00:00:00",
+        qty=qty,
+        valuation_rate=val_rate,
+        token=token,
+    )
+    _seed_synthetic_bin(
+        admin_client, cleanup, item_code=item_code, warehouse=warehouse, stock_uom=uom, qty=qty, valuation_rate=val_rate
+    )
+
+    parent_sp = _first_doc_name(admin_client, "Sales Person", filters={"is_group": 1})
+    sales_person = _as_str(
+        admin_client.create_doc(
+            "Sales Person",
+            {
+                "sales_person_name": f"Perm Rep {token}",
+                "parent_sales_person": parent_sp,
+                "commission_rate": "8.5",
+                "enabled": 1,
+            },
+        )["name"]
+    )
+    cleanup.track_doc("Sales Person", sales_person)
+    customer = _as_str(
+        admin_client.create_doc(
+            "Customer",
+            {
+                "customer_name": f"Perm Customer {token}",
+                "customer_type": "Company",
+                "customer_group": _first_doc_name(admin_client, "Customer Group", filters={"is_group": 0}),
+                "territory": _first_doc_name(admin_client, "Territory", filters={"is_group": 0}),
+                "default_commission_rate": 6.5,
+                "sales_team": [{"sales_person": sales_person, "commission_rate": "8.5", "allocated_percentage": 100.0}],
+            },
+        )["name"]
+    )
+    cleanup.track_doc("Customer", customer)
+    supplier = _as_str(
+        admin_client.create_doc(
+            "Supplier",
+            {
+                "supplier_name": f"Perm Supplier {token}",
+                "supplier_group": _first_doc_name(admin_client, "Supplier Group", filters={"is_group": 0}),
+                "supplier_type": "Company",
+            },
+        )["name"]
+    )
+    cleanup.track_doc("Supplier", supplier)
+
+    prior_enable_mcp = _as_int(admin_client.get_doc("System Settings", "System Settings").get("enable_mcp"))
+    cleanup.track_restore(
+        lambda: admin_client.update_doc("System Settings", "System Settings", {"enable_mcp": prior_enable_mcp})
+    )
+    if prior_enable_mcp != 1:
+        admin_client.update_doc("System Settings", "System Settings", {"enable_mcp": 1})
+
+    _, ca_client = _create_sandbox_user(
+        admin_client, cleanup, prefix="ca-perm", role_profile="Company Admin", password=f"CaPermPw!{token}"
+    )
+    _, _, worker_client = _create_worker_via_company_admin(
+        admin_client, ca_client, cleanup, company=company, prefix="worker-perm", password=f"WorkerPermPw!{token}"
+    )
+
+    # 1-4. Worker refusals across REST v1/v2 & MCP on canonical paths and all O14 aliases.
+    qsb_args: JsonObject = {"warehouse": warehouse, "date": server_today, "item": item_code}
+    _assert_method_denied_all_surfaces(
+        worker_client,
+        "erpnext.stock.doctype.quick_stock_balance.quick_stock_balance.get_stock_item_details",
+        qsb_args,
+        req_id=1,
+    )
+    _assert_v1_denied(
+        worker_client,
+        "erpnext.stock.doctype.quick_stock_balance.test_quick_stock_balance.get_stock_item_details",
+        qsb_args,
+    )
+
+    svig_chart: JsonObject = {
+        "chart": json.dumps({"name": f"test-svig-{token}"}),
+        "filters": json.dumps({"company": company}),
+    }
+    svig_nocache: JsonObject = {"no_cache": 1, "filters": json.dumps({"company": company})}
+    svig_method = "erpnext.stock.dashboard_chart_source.stock_value_by_item_group.stock_value_by_item_group.get"
+    _assert_method_denied_all_surfaces(worker_client, svig_method, svig_chart, req_id=2)
+    _assert_method_denied_all_surfaces(worker_client, svig_method, svig_nocache, req_id=3)
+    _assert_v1_denied(
+        worker_client,
+        "erpnext.stock.dashboard_chart_source.stock_value_by_item_group.test_stock_value_by_item_group.get",
+        svig_nocache,
+    )
+
+    _assert_method_denied_all_surfaces(
+        worker_client,
+        "erpnext.stock.doctype.item.item.get_item_details",
+        {"item_code": item_code, "company": company},
+        req_id=4,
+    )
+
+    cust_args: JsonObject = {"party": customer, "party_type": "Customer", "company": company}
+    _assert_method_denied_all_surfaces(worker_client, "erpnext.accounts.party.get_party_details", cust_args, req_id=5)
+    _assert_method_denied_all_surfaces(
+        worker_client, "erpnext.accounts.doctype.sales_invoice.sales_invoice.get_party_details", cust_args, req_id=6
+    )
+    v2_doctype = _call_method_v2(worker_client, "Sales%20Invoice/get_party_details", json_body=cust_args)
+    assert v2_doctype.status_code == 403 and isinstance(v2_doctype.json(), dict) and "data" not in v2_doctype.json()
+    _assert_v1_denied(
+        worker_client, "erpnext.stock.doctype.company_restriction.test_company_restriction.get_party_details", cust_args
+    )
+
+    # 5. Worker Supplier lookup stays usable across REST v1/v2 & MCP.
+    for surface, value in _call_method_all_surfaces(
+        worker_client,
+        "erpnext.accounts.party.get_party_details",
+        {"party": supplier, "party_type": "Supplier", "company": company},
+        label="Worker",
+        req_id=7,
+    ):
+        assert isinstance(value, dict) and _as_str(value.get("supplier")) == supplier, f"Worker {surface}: {value!r}"
+
+    # 6. Privileged logins keep exact upstream values across REST v1 and MCP.
+    seed: dict[str, object] = {
+        "company": company,
+        "warehouse": warehouse,
+        "posting_date": server_today,
+        "item_code": item_code,
+        "item_group": item_group,
+        "tax_template": tax_template,
+        "qty": qty,
+        "stock_value": qty * val_rate,
+        "valuation_rate": val_rate,
+        "standard_rate": 95.0,
+        "last_purchase_rate": 38.25,
+        "max_discount": 12.5,
+        "over_billing_allowance": 7.5,
+        "customer": customer,
+        "sales_person": sales_person,
+        "commission_rate": 6.5,
+        "sales_person_commission": 8.5,
+    }
+    privileged_matrix: list[tuple[str, FrappeSandboxClient, bool, bool]] = [
+        ("Company Admin", ca_client, True, True),
+        ("Administrator", admin_client, True, True),
+    ]
+    for role_label, prefix, roles, chk_stock, chk_cust in (
+        ("Stock User", "stock-user-perm", ["Stock User"], True, True),
+        ("Stock Manager", "stock-mgr-perm", ["Stock Manager"], True, True),
+        ("Sales User", "sales-user-perm", ["Sales User"], True, True),
+        ("Purchase User", "purch-user-perm", ["Purchase User"], True, False),
+        ("Sales Manager", "sales-mgr-perm", ["Sales Manager"], False, True),
+    ):
+        _, role_client = _create_sandbox_user(
+            admin_client, cleanup, prefix=prefix, roles=roles, password=f"PrivPermPw!{token}"
+        )
+        privileged_matrix.append((role_label, role_client, chk_stock, chk_cust))
+
+    # ERPNext's validate_employee_role strips Employee unless a linked Employee record references user_id.
+    sm_email, sm_client = _create_sandbox_user(
+        admin_client, cleanup, prefix="sysmgr-emp-perm", roles=["System Manager"], password=f"PrivPermPw!{token}"
+    )
+    sm_emp = admin_client.create_doc(
+        "Employee",
+        {
+            "first_name": f"SysMgrEmp{token}",
+            "gender": _first_doc_name(admin_client, "Gender"),
+            "date_of_birth": "1990-01-01",
+            "date_of_joining": "2026-01-01",
+            "company": company,
+            "status": "Active",
+            "user_id": sm_email,
+            "create_user_permission": 0,
+        },
+    )
+    cleanup.track_doc("Employee", _as_str(sm_emp["name"]))
+    assert {"System Manager", "Employee"}.issubset(_extract_roles(admin_client.get_doc("User", sm_email)))
+    privileged_matrix.append(("System Manager + Employee", sm_client, True, True))
+
+    for role_label, role_client, chk_stock, chk_cust in privileged_matrix:
+        _assert_privileged_permlevel_helpers(
+            role_client, label=role_label, seed=seed, check_stock_item=chk_stock, check_customer=chk_cust
         )
