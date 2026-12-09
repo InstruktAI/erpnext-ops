@@ -2848,7 +2848,7 @@ def test_permlevel_helpers_refuse_worker_and_keep_privileged_values(
         admin_client, ca_client, cleanup, company=company, prefix="worker-perm", password=f"WorkerPermPw!{token}"
     )
 
-    # 1-4. Worker refusals across REST v1/v2 & MCP on canonical paths and all O14 aliases.
+    # 1-4. Worker refusals across REST v1/v2 & MCP on canonical paths and module-level import aliases.
     qsb_args: JsonObject = {"warehouse": warehouse, "date": server_today, "item": item_code}
     _assert_method_denied_all_surfaces(
         worker_client,
