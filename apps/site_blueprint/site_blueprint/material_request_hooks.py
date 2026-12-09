@@ -92,34 +92,6 @@ if TYPE_CHECKING:
     ) -> FieldLevelReadableDocument: ...
 
 else:
-    from erpnext.accounts.doctype.pricing_rule.pricing_rule import (
-        apply_pricing_rule as _upstream_apply_pricing_rule,
-    )
-    from erpnext.accounts.doctype.pricing_rule.pricing_rule import (
-        remove_pricing_rule_for_item as _upstream_remove_pricing_rule_for_item,
-    )
-    from erpnext.accounts.doctype.pricing_rule.pricing_rule import (
-        remove_pricing_rules as _upstream_remove_pricing_rules,
-    )
-    from erpnext.stock.doctype.material_request.material_request import (
-        make_in_transit_stock_entry as _upstream_make_in_transit_stock_entry,
-    )
-    from erpnext.stock.doctype.material_request.material_request import (
-        make_stock_entry as _upstream_make_stock_entry,
-    )
-    from erpnext.stock.get_item_details import (
-        apply_price_list as _upstream_apply_price_list,
-    )
-    from erpnext.stock.get_item_details import (
-        get_batch_based_item_price as _upstream_get_batch_based_item_price,
-    )
-    from erpnext.stock.get_item_details import (
-        get_blanket_order_details as _upstream_get_blanket_order_details,
-    )
-    from erpnext.stock.get_item_details import (
-        get_item_details as _upstream_get_item_details,
-    )
-
     _whitelist = frappe.whitelist
 
 
@@ -201,7 +173,13 @@ def get_item_details(
     overwrite_warehouse: bool = True,
 ) -> object:
     """Keep item defaults working on Material Request while stripping prices for callers without price read."""
-    result = _upstream_get_item_details(
+    if TYPE_CHECKING:
+        upstream = _upstream_get_item_details
+    else:
+        from erpnext.stock.get_item_details import (  # noqa: PLC0415 — keep upstream callable out of module scope to prevent whitelisted alias path
+            get_item_details as upstream,
+        )
+    result = upstream(
         ctx,
         doc=doc,
         for_validate=for_validate,
@@ -220,28 +198,52 @@ def get_item_details(
 def apply_price_list(ctx: object, as_doc: bool = False, doc: object = None) -> object:
     """Refuse apply_price_list on Material Request for callers without Material Request price read."""
     _require_material_request_price_read(ctx, doc)
-    return _upstream_apply_price_list(ctx, as_doc=as_doc, doc=doc)
+    if TYPE_CHECKING:
+        upstream = _upstream_apply_price_list
+    else:
+        from erpnext.stock.get_item_details import (  # noqa: PLC0415 — keep upstream callable out of module scope to prevent whitelisted alias path
+            apply_price_list as upstream,
+        )
+    return upstream(ctx, as_doc=as_doc, doc=doc)
 
 
 @_whitelist()
 def get_batch_based_item_price(pctx: object, item_code: str) -> object:
     """Refuse get_batch_based_item_price on Material Request for callers without Material Request price read."""
     _require_material_request_price_read(pctx)
-    return _upstream_get_batch_based_item_price(pctx, item_code)
+    if TYPE_CHECKING:
+        upstream = _upstream_get_batch_based_item_price
+    else:
+        from erpnext.stock.get_item_details import (  # noqa: PLC0415 — keep upstream callable out of module scope to prevent whitelisted alias path
+            get_batch_based_item_price as upstream,
+        )
+    return upstream(pctx, item_code)
 
 
 @_whitelist()
 def get_blanket_order_details(ctx: object) -> object:
     """Refuse get_blanket_order_details on Material Request for callers without Material Request price read."""
     _require_material_request_price_read(ctx)
-    return _upstream_get_blanket_order_details(ctx)
+    if TYPE_CHECKING:
+        upstream = _upstream_get_blanket_order_details
+    else:
+        from erpnext.stock.get_item_details import (  # noqa: PLC0415 — keep upstream callable out of module scope to prevent whitelisted alias path
+            get_blanket_order_details as upstream,
+        )
+    return upstream(ctx)
 
 
 @_whitelist()
 def apply_pricing_rule(args: object, doc: object = None) -> object:
     """Refuse apply_pricing_rule on Material Request for callers without Material Request price read."""
     _require_material_request_price_read(args, doc)
-    return _upstream_apply_pricing_rule(args, doc=doc)
+    if TYPE_CHECKING:
+        upstream = _upstream_apply_pricing_rule
+    else:
+        from erpnext.accounts.doctype.pricing_rule.pricing_rule import (  # noqa: PLC0415 — keep upstream callable out of module scope to prevent whitelisted alias path
+            apply_pricing_rule as upstream,
+        )
+    return upstream(args, doc=doc)
 
 
 @_whitelist()
@@ -253,7 +255,13 @@ def remove_pricing_rule_for_item(
 ) -> object:
     """Refuse remove_pricing_rule_for_item on Material Request for callers without price read."""
     _require_material_request_price_read(item_details)
-    return _upstream_remove_pricing_rule_for_item(
+    if TYPE_CHECKING:
+        upstream = _upstream_remove_pricing_rule_for_item
+    else:
+        from erpnext.accounts.doctype.pricing_rule.pricing_rule import (  # noqa: PLC0415 — keep upstream callable out of module scope to prevent whitelisted alias path
+            remove_pricing_rule_for_item as upstream,
+        )
+    return upstream(
         pricing_rules,
         item_details,
         item_code=item_code,
@@ -265,13 +273,25 @@ def remove_pricing_rule_for_item(
 def remove_pricing_rules(item_list: object) -> object:
     """Refuse remove_pricing_rules on Material Request for callers without Material Request price read."""
     _require_material_request_price_read(item_list)
-    return _upstream_remove_pricing_rules(item_list)
+    if TYPE_CHECKING:
+        upstream = _upstream_remove_pricing_rules
+    else:
+        from erpnext.accounts.doctype.pricing_rule.pricing_rule import (  # noqa: PLC0415 — keep upstream callable out of module scope to prevent whitelisted alias path
+            remove_pricing_rules as upstream,
+        )
+    return upstream(item_list)
 
 
 @_whitelist()
 def make_stock_entry(source_name: str, target_doc: object = None) -> FieldLevelReadableDocument:
     """Strip field-level hidden valuation fields on unsaved Stock Entries mapped from Material Request."""
-    doc = _upstream_make_stock_entry(source_name, target_doc=target_doc)
+    if TYPE_CHECKING:
+        upstream = _upstream_make_stock_entry
+    else:
+        from erpnext.stock.doctype.material_request.material_request import (  # noqa: PLC0415 — keep upstream callable out of module scope to prevent whitelisted alias path
+            make_stock_entry as upstream,
+        )
+    doc = upstream(source_name, target_doc=target_doc)
     doc.apply_fieldlevel_read_permissions()
     return doc
 
@@ -279,6 +299,12 @@ def make_stock_entry(source_name: str, target_doc: object = None) -> FieldLevelR
 @_whitelist()
 def make_in_transit_stock_entry(source_name: str, in_transit_warehouse: str) -> FieldLevelReadableDocument:
     """Strip field-level hidden valuation fields on unsaved in-transit Stock Entries from Material Request."""
-    doc = _upstream_make_in_transit_stock_entry(source_name, in_transit_warehouse)
+    if TYPE_CHECKING:
+        upstream = _upstream_make_in_transit_stock_entry
+    else:
+        from erpnext.stock.doctype.material_request.material_request import (  # noqa: PLC0415 — keep upstream callable out of module scope to prevent whitelisted alias path
+            make_in_transit_stock_entry as upstream,
+        )
+    doc = upstream(source_name, in_transit_warehouse)
     doc.apply_fieldlevel_read_permissions()
     return doc

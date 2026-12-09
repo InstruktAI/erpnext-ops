@@ -1141,6 +1141,13 @@ def test_worker_site_work_visibility_and_own_entry_writes(
     assert _as_str(ca_mr_filter_rows[0].get("parent")) == colleague_mr_name
 
     # Material Request pricing helpers: get_item_details strips prices for Worker; pure pricing helpers return 403
+    prior_enable_mcp = _as_int(admin_client.get_doc("System Settings", "System Settings").get("enable_mcp"))
+    cleanup.track_restore(
+        lambda: admin_client.update_doc("System Settings", "System Settings", {"enable_mcp": prior_enable_mcp})
+    )
+    if prior_enable_mcp != 1:
+        admin_client.update_doc("System Settings", "System Settings", {"enable_mcp": 1})
+
     company_currency = _as_str(admin_client.get_doc("Company", company).get("default_currency")) or "EUR"
     item_price = ca_client.create_doc(
         "Item Price",
@@ -1170,15 +1177,49 @@ def test_worker_site_work_visibility_and_own_entry_writes(
         json_body={"ctx": mr_item_details_ctx},
     )
     assert worker_details_resp.status_code == 200
-    worker_details_msg = worker_details_resp.json().get("message")
-    assert isinstance(worker_details_msg, dict)
-    assert _as_str(worker_details_msg.get("item_code")) == item_code
-    assert _as_str(worker_details_msg.get("stock_uom"))
-    assert _as_float(worker_details_msg.get("price_list_rate")) == 0.0
-    assert _as_float(worker_details_msg.get("rate")) == 0.0
-    assert _as_float(worker_details_msg.get("amount")) == 0.0
-    assert _as_float(worker_details_msg.get("last_purchase_rate")) == 0.0
-    assert _as_float(worker_details_msg.get("valuation_rate")) == 0.0
+    _assert_mr_item_details_prices_stripped(
+        worker_details_resp.json().get("message"),
+        item_code=item_code,
+        context="Worker REST v1 erpnext.stock.get_item_details.get_item_details",
+    )
+
+    # Production alias (REST v1, REST v2 direct + doctype-expanded, MCP) and test-module aliases for get_item_details.
+    for surface, value in _call_method_all_surfaces(
+        worker_a,
+        "erpnext.stock.doctype.packed_item.packed_item.get_item_details",
+        {"ctx": mr_item_details_ctx},
+        label="Worker",
+        req_id=31,
+    ):
+        _assert_mr_item_details_prices_stripped(
+            value,
+            item_code=item_code,
+            context=f"Worker {surface} packed_item.get_item_details",
+        )
+    v2_packed_resp = _call_method_v2(worker_a, "Packed%20Item/get_item_details", json_body={"ctx": mr_item_details_ctx})
+    assert v2_packed_resp.status_code == 200, (
+        f"Worker REST v2 Packed Item/get_item_details returned {v2_packed_resp.status_code}: {v2_packed_resp.text[:300]}"
+    )
+    _assert_mr_item_details_prices_stripped(
+        v2_packed_resp.json().get("data"),
+        item_code=item_code,
+        context="Worker REST v2 Packed Item/get_item_details",
+    )
+    for alias_method in (
+        "erpnext.accounts.doctype.pricing_rule.test_pricing_rule.get_item_details",
+        "erpnext.stock.doctype.batch.test_batch.get_item_details",
+        "erpnext.stock.doctype.item.test_item.get_item_details",
+        "erpnext.stock.tests.test_get_item_details.get_item_details",
+    ):
+        alias_resp = worker_a.call_method(alias_method, json_body={"ctx": mr_item_details_ctx})
+        assert alias_resp.status_code == 200, (
+            f"Worker REST v1 {alias_method} returned {alias_resp.status_code}: {alias_resp.text[:300]}"
+        )
+        _assert_mr_item_details_prices_stripped(
+            alias_resp.json().get("message"),
+            item_code=item_code,
+            context=f"Worker REST v1 {alias_method}",
+        )
 
     ca_details_resp = ca_client.call_method(
         "erpnext.stock.get_item_details.get_item_details",
@@ -1210,6 +1251,30 @@ def test_worker_site_work_visibility_and_own_entry_writes(
             }
         ],
     }
+    batch_price_body: JsonObject = {
+        "pctx": {
+            "doctype": "Material Request",
+            "company": company,
+            "price_list": "Standard Buying",
+            "item_code": item_code,
+        },
+        "item_code": item_code,
+    }
+    blanket_order_body: JsonObject = {
+        "ctx": {
+            "doctype": "Material Request",
+            "company": company,
+            "item_code": item_code,
+        }
+    }
+    pricing_rule_body: JsonObject = {
+        "args": {
+            "doctype": "Material Request",
+            "company": company,
+            "currency": company_currency,
+            "items": [{"doctype": "Material Request Item", "item_code": item_code, "qty": 1}],
+        }
+    }
     assert (
         worker_a.call_method(
             "erpnext.stock.get_item_details.apply_price_list",
@@ -1217,47 +1282,41 @@ def test_worker_site_work_visibility_and_own_entry_writes(
         ).status_code
         == 403
     )
+    _assert_v1_denied(
+        worker_a,
+        "erpnext.accounts.doctype.pricing_rule.test_pricing_rule.apply_price_list",
+        {"ctx": apply_price_list_ctx},
+    )
     assert (
         worker_a.call_method(
             "erpnext.stock.get_item_details.get_batch_based_item_price",
-            json_body={
-                "pctx": {
-                    "doctype": "Material Request",
-                    "company": company,
-                    "price_list": "Standard Buying",
-                    "item_code": item_code,
-                },
-                "item_code": item_code,
-            },
+            json_body=batch_price_body,
         ).status_code
         == 403
     )
     assert (
         worker_a.call_method(
             "erpnext.stock.get_item_details.get_blanket_order_details",
-            json_body={
-                "ctx": {
-                    "doctype": "Material Request",
-                    "company": company,
-                    "item_code": item_code,
-                }
-            },
+            json_body=blanket_order_body,
         ).status_code
         == 403
+    )
+    _assert_v1_denied(
+        worker_a,
+        "erpnext.manufacturing.doctype.blanket_order.test_blanket_order.get_blanket_order_details",
+        blanket_order_body,
     )
     assert (
         worker_a.call_method(
             "erpnext.accounts.doctype.pricing_rule.pricing_rule.apply_pricing_rule",
-            json_body={
-                "args": {
-                    "doctype": "Material Request",
-                    "company": company,
-                    "currency": company_currency,
-                    "items": [{"doctype": "Material Request Item", "item_code": item_code, "qty": 1}],
-                }
-            },
+            json_body=pricing_rule_body,
         ).status_code
         == 403
+    )
+    _assert_v1_denied(
+        worker_a,
+        "erpnext.accounts.doctype.coupon_code.test_coupon_code.apply_pricing_rule",
+        pricing_rule_body,
     )
 
     ca_apl_resp = ca_client.call_method(
@@ -1307,16 +1366,10 @@ def test_worker_site_work_visibility_and_own_entry_writes(
     for mapper_method, mapper_body in mr_mappers:
         worker_mapped = worker_a.call_method(mapper_method, json_body=mapper_body)
         assert worker_mapped.status_code == 200
-        worker_mapped_msg = worker_mapped.json().get("message")
-        assert isinstance(worker_mapped_msg, dict)
-        assert _as_float(worker_mapped_msg.get("total_outgoing_value")) == 0.0
-        assert _as_float(worker_mapped_msg.get("total_incoming_value")) == 0.0
-        worker_mapped_items = _as_dict_list(worker_mapped_msg.get("items"))
-        assert len(worker_mapped_items) == 1
-        assert _as_float(worker_mapped_items[0].get("basic_rate")) == 0.0
-        assert _as_float(worker_mapped_items[0].get("valuation_rate")) == 0.0
-        assert _as_float(worker_mapped_items[0].get("basic_amount")) == 0.0
-        assert _as_float(worker_mapped_items[0].get("amount")) == 0.0
+        _assert_mr_mapped_stock_entry_stripped(
+            worker_mapped.json().get("message"),
+            context=f"Worker REST v1 {mapper_method}",
+        )
 
         ca_mapped = ca_client.call_method(mapper_method, json_body=mapper_body)
         assert ca_mapped.status_code == 200
@@ -1326,6 +1379,57 @@ def test_worker_site_work_visibility_and_own_entry_writes(
         assert len(ca_mapped_items) == 1
         assert _as_float(ca_mapped_items[0].get("basic_rate")) == 37.5
         assert _as_float(ca_mapped_items[0].get("amount")) > 0.0
+
+    mr_mapper_aliases: tuple[tuple[str, JsonObject], ...] = (
+        (
+            "erpnext.stock.doctype.material_request.test_material_request.make_stock_entry",
+            {"source_name": transfer_mr_name},
+        ),
+        (
+            "erpnext.stock.doctype.material_request.test_material_request.make_in_transit_stock_entry",
+            {"source_name": transfer_mr_name, "in_transit_warehouse": dst_wh_name},
+        ),
+        (
+            "erpnext.stock.doctype.stock_entry.test_stock_entry.make_in_transit_stock_entry",
+            {"source_name": transfer_mr_name, "in_transit_warehouse": dst_wh_name},
+        ),
+    )
+    for alias_mapper, mapper_body in mr_mapper_aliases:
+        alias_mapped = worker_a.call_method(alias_mapper, json_body=mapper_body)
+        assert alias_mapped.status_code == 200, (
+            f"Worker REST v1 {alias_mapper} returned {alias_mapped.status_code}: {alias_mapped.text[:300]}"
+        )
+        _assert_mr_mapped_stock_entry_stripped(
+            alias_mapped.json().get("message"),
+            context=f"Worker REST v1 {alias_mapper}",
+        )
+
+    # Module-level _upstream_* attributes must not exist on site_blueprint.material_request_hooks (REST v1/v2 & MCP).
+    mr_removed_upstreams: tuple[tuple[int, str, JsonObject], ...] = (
+        (32, "site_blueprint.material_request_hooks._upstream_get_item_details", {"ctx": mr_item_details_ctx}),
+        (33, "site_blueprint.material_request_hooks._upstream_apply_price_list", {"ctx": apply_price_list_ctx}),
+        (34, "site_blueprint.material_request_hooks._upstream_get_batch_based_item_price", batch_price_body),
+        (35, "site_blueprint.material_request_hooks._upstream_get_blanket_order_details", blanket_order_body),
+        (36, "site_blueprint.material_request_hooks._upstream_apply_pricing_rule", pricing_rule_body),
+        (
+            37,
+            "site_blueprint.material_request_hooks._upstream_remove_pricing_rule_for_item",
+            {"pricing_rules": "[]", "item_details": {"doctype": "Material Request", "item_code": item_code}},
+        ),
+        (
+            38,
+            "site_blueprint.material_request_hooks._upstream_remove_pricing_rules",
+            {"item_list": [{"doctype": "Material Request Item", "parenttype": "Material Request"}]},
+        ),
+        (39, "site_blueprint.material_request_hooks._upstream_make_stock_entry", {"source_name": transfer_mr_name}),
+        (
+            40,
+            "site_blueprint.material_request_hooks._upstream_make_in_transit_stock_entry",
+            {"source_name": transfer_mr_name, "in_transit_warehouse": dst_wh_name},
+        ),
+    )
+    for req_id, removed_method, args in mr_removed_upstreams:
+        _assert_method_missing_all_surfaces(worker_a, removed_method, args, req_id=req_id)
 
     worker_colleague_leave = worker_a.get_doc("Leave Application", colleague_leave_name)
     assert _as_str(worker_colleague_leave.get("description"))
@@ -1933,12 +2037,14 @@ def test_worker_refused_unauthorized_edits_financial_access_and_rename(
     assert worker_a.cancel_doc_response("Material Request", ca_submitted_mr_name).status_code == 403
     assert _as_int(admin_client.get_doc("Material Request", ca_submitted_mr_name).get("docstatus")) == 1
 
-    # Worker cannot stop or re-open own submitted Material Request; Company Admin can
+    # Worker cannot stop or re-open own submitted Material Request (canonical or alias); Company Admin can
     mr_update_status = "erpnext.stock.doctype.material_request.material_request.update_status"
+    mr_update_status_alias = "erpnext.stock.doctype.material_request.test_material_request.update_status"
     assert (
         worker_a.call_method(mr_update_status, json_body={"name": a_submitted_mr_name, "status": "Stopped"}).status_code
         == 403
     )
+    _assert_v1_denied(worker_a, mr_update_status_alias, {"name": a_submitted_mr_name, "status": "Stopped"})
     assert _as_str(admin_client.get_doc("Material Request", a_submitted_mr_name).get("status")) == "Pending"
 
     assert (
@@ -2310,6 +2416,52 @@ def _assert_method_denied_all_surfaces(
     assert "structuredContent" not in mcp_result, f"MCP {method} returned structuredContent on error: {mcp_result!r}"
 
 
+def _assert_method_missing_all_surfaces(
+    client: FrappeSandboxClient,
+    method: str,
+    args: JsonObject,
+    *,
+    req_id: int,
+) -> None:
+    """Assert a removed module-level attribute cannot be resolved over REST v1, REST v2, or MCP."""
+    for surface, resp, data_key in (
+        ("REST v1", client.call_method(method, json_body=args), "message"),
+        ("REST v2", _call_method_v2(client, method, json_body=args), "data"),
+    ):
+        assert resp.status_code == 417, f"{surface} {method} ({args!r}) returned {resp.status_code}: {resp.text[:300]}"
+        payload = resp.json()
+        assert isinstance(payload, dict) and data_key not in payload, (
+            f"{surface} {method} unexpectedly included {data_key!r}: {payload!r}"
+        )
+
+    mcp_result = _call_mcp_method(client, method, args, req_id=req_id)
+    assert mcp_result.get("isError") is True, f"MCP {method} ({args!r}) unexpectedly succeeded: {mcp_result!r}"
+    assert "structuredContent" not in mcp_result, f"MCP {method} returned structuredContent on error: {mcp_result!r}"
+
+
+def _assert_mr_item_details_prices_stripped(value: object, *, item_code: str, context: str) -> None:
+    assert isinstance(value, dict), f"{context}: expected dict, got {value!r}"
+    assert _as_str(value.get("item_code")) == item_code, f"{context}: {value!r}"
+    assert _as_str(value.get("stock_uom")), f"{context}: missing stock_uom in {value!r}"
+    assert _as_float(value.get("price_list_rate")) == 0.0, f"{context}: {value!r}"
+    assert _as_float(value.get("rate")) == 0.0, f"{context}: {value!r}"
+    assert _as_float(value.get("amount")) == 0.0, f"{context}: {value!r}"
+    assert _as_float(value.get("last_purchase_rate")) == 0.0, f"{context}: {value!r}"
+    assert _as_float(value.get("valuation_rate")) == 0.0, f"{context}: {value!r}"
+
+
+def _assert_mr_mapped_stock_entry_stripped(value: object, *, context: str) -> None:
+    assert isinstance(value, dict), f"{context}: expected dict, got {value!r}"
+    assert _as_float(value.get("total_outgoing_value")) == 0.0, f"{context}: {value!r}"
+    assert _as_float(value.get("total_incoming_value")) == 0.0, f"{context}: {value!r}"
+    items = _as_dict_list(value.get("items"))
+    assert len(items) == 1, f"{context}: {value!r}"
+    assert _as_float(items[0].get("basic_rate")) == 0.0, f"{context}: {items[0]!r}"
+    assert _as_float(items[0].get("valuation_rate")) == 0.0, f"{context}: {items[0]!r}"
+    assert _as_float(items[0].get("basic_amount")) == 0.0, f"{context}: {items[0]!r}"
+    assert _as_float(items[0].get("amount")) == 0.0, f"{context}: {items[0]!r}"
+
+
 def _call_method_all_surfaces(
     client: FrappeSandboxClient,
     method: str,
@@ -2550,6 +2702,32 @@ def test_stock_valuation_helpers_hide_cost_rates_from_worker(
         assert set(value.keys()) == {"actual_qty", "basic_rate"}
         assert _as_float(value["actual_qty"]) == seeded_qty
         assert _as_float(value["basic_rate"]) == 0.0
+
+    # 4b. Worker: removed site_blueprint._upstream_* attributes and ERPNext test-module aliases stay closed (REST v1/v2 & MCP).
+    vr_args: JsonObject = {"item_code": item_code, "company": company, "warehouse": warehouse}
+    sb_val_args: JsonObject = {"item_code": item_code, "warehouse": warehouse, "with_valuation_rate": "0"}
+    val_removed_upstreams: tuple[tuple[int, str, JsonObject], ...] = (
+        (61, "site_blueprint.stock_valuation_hooks._upstream_get_valuation_rate", vr_args),
+        (62, "site_blueprint.stock_valuation_hooks._upstream_get_stock_balance", sb_val_args),
+        (63, "site_blueprint.stock_valuation_hooks._upstream_get_incoming_rate", {"args": incoming_dict}),
+        (64, "site_blueprint.stock_valuation_hooks._upstream_get_warehouse_details", {"args": warehouse_dict}),
+    )
+    for req_id, removed_method, args in val_removed_upstreams:
+        _assert_method_missing_all_surfaces(worker_client, removed_method, args, req_id=req_id)
+
+    for req_id, alias_method, args in (
+        (65, "erpnext.stock.tests.test_get_item_details.get_valuation_rate", vr_args),
+        (66, "erpnext.accounts.doctype.sales_invoice.test_sales_invoice.get_stock_balance", sb_val_args),
+        (67, "erpnext.stock.doctype.stock_ledger_entry.test_stock_ledger_entry.get_stock_balance", sb_val_args),
+        (68, "erpnext.stock.doctype.stock_reconciliation.test_stock_reconciliation.get_stock_balance", sb_val_args),
+        (
+            69,
+            "erpnext.stock.doctype.stock_reservation_entry.test_stock_reservation_entry.get_stock_balance",
+            sb_val_args,
+        ),
+        (70, "erpnext.stock.tests.test_utils.get_stock_balance", sb_val_args),
+    ):
+        _assert_method_denied_all_surfaces(worker_client, alias_method, args, req_id=req_id)
 
     # 5. Privileged logins keep exact upstream rates across REST and MCP.
     privileged_roles: tuple[tuple[str, str, list[str], bool], ...] = (

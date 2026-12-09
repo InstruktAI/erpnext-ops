@@ -26,15 +26,40 @@ override_whitelisted_methods: dict[str, str] = {
     "erpnext.stock.doctype.material_request.material_request.update_status": (
         "site_blueprint.material_request_hooks.update_status"
     ),
+    "erpnext.stock.doctype.material_request.test_material_request.update_status": (
+        "site_blueprint.material_request_hooks.update_status"
+    ),
     "erpnext.stock.get_item_details.get_item_details": ("site_blueprint.material_request_hooks.get_item_details"),
+    "erpnext.stock.doctype.packed_item.packed_item.get_item_details": (
+        "site_blueprint.material_request_hooks.get_item_details"
+    ),
+    "erpnext.accounts.doctype.pricing_rule.test_pricing_rule.get_item_details": (
+        "site_blueprint.material_request_hooks.get_item_details"
+    ),
+    "erpnext.stock.doctype.batch.test_batch.get_item_details": (
+        "site_blueprint.material_request_hooks.get_item_details"
+    ),
+    "erpnext.stock.doctype.item.test_item.get_item_details": ("site_blueprint.material_request_hooks.get_item_details"),
+    "erpnext.stock.tests.test_get_item_details.get_item_details": (
+        "site_blueprint.material_request_hooks.get_item_details"
+    ),
     "erpnext.stock.get_item_details.apply_price_list": ("site_blueprint.material_request_hooks.apply_price_list"),
+    "erpnext.accounts.doctype.pricing_rule.test_pricing_rule.apply_price_list": (
+        "site_blueprint.material_request_hooks.apply_price_list"
+    ),
     "erpnext.stock.get_item_details.get_batch_based_item_price": (
         "site_blueprint.material_request_hooks.get_batch_based_item_price"
     ),
     "erpnext.stock.get_item_details.get_blanket_order_details": (
         "site_blueprint.material_request_hooks.get_blanket_order_details"
     ),
+    "erpnext.manufacturing.doctype.blanket_order.test_blanket_order.get_blanket_order_details": (
+        "site_blueprint.material_request_hooks.get_blanket_order_details"
+    ),
     "erpnext.accounts.doctype.pricing_rule.pricing_rule.apply_pricing_rule": (
+        "site_blueprint.material_request_hooks.apply_pricing_rule"
+    ),
+    "erpnext.accounts.doctype.coupon_code.test_coupon_code.apply_pricing_rule": (
         "site_blueprint.material_request_hooks.apply_pricing_rule"
     ),
     "erpnext.accounts.doctype.pricing_rule.pricing_rule.remove_pricing_rule_for_item": (
@@ -46,15 +71,40 @@ override_whitelisted_methods: dict[str, str] = {
     "erpnext.stock.doctype.material_request.material_request.make_stock_entry": (
         "site_blueprint.material_request_hooks.make_stock_entry"
     ),
+    "erpnext.stock.doctype.material_request.test_material_request.make_stock_entry": (
+        "site_blueprint.material_request_hooks.make_stock_entry"
+    ),
     "erpnext.stock.doctype.material_request.material_request.make_in_transit_stock_entry": (
         "site_blueprint.material_request_hooks.make_in_transit_stock_entry"
     ),
+    "erpnext.stock.doctype.material_request.test_material_request.make_in_transit_stock_entry": (
+        "site_blueprint.material_request_hooks.make_in_transit_stock_entry"
+    ),
+    "erpnext.stock.doctype.stock_entry.test_stock_entry.make_in_transit_stock_entry": (
+        "site_blueprint.material_request_hooks.make_in_transit_stock_entry"
+    ),
     "erpnext.stock.get_item_details.get_valuation_rate": ("site_blueprint.stock_valuation_hooks.get_valuation_rate"),
+    "erpnext.stock.tests.test_get_item_details.get_valuation_rate": (
+        "site_blueprint.stock_valuation_hooks.get_valuation_rate"
+    ),
     "erpnext.stock.utils.get_incoming_rate": ("site_blueprint.stock_valuation_hooks.get_incoming_rate"),
     "erpnext.stock.doctype.stock_entry.stock_entry.get_warehouse_details": (
         "site_blueprint.stock_valuation_hooks.get_warehouse_details"
     ),
     "erpnext.stock.utils.get_stock_balance": ("site_blueprint.stock_valuation_hooks.get_stock_balance"),
+    "erpnext.accounts.doctype.sales_invoice.test_sales_invoice.get_stock_balance": (
+        "site_blueprint.stock_valuation_hooks.get_stock_balance"
+    ),
+    "erpnext.stock.doctype.stock_ledger_entry.test_stock_ledger_entry.get_stock_balance": (
+        "site_blueprint.stock_valuation_hooks.get_stock_balance"
+    ),
+    "erpnext.stock.doctype.stock_reconciliation.test_stock_reconciliation.get_stock_balance": (
+        "site_blueprint.stock_valuation_hooks.get_stock_balance"
+    ),
+    "erpnext.stock.doctype.stock_reservation_entry.test_stock_reservation_entry.get_stock_balance": (
+        "site_blueprint.stock_valuation_hooks.get_stock_balance"
+    ),
+    "erpnext.stock.tests.test_utils.get_stock_balance": ("site_blueprint.stock_valuation_hooks.get_stock_balance"),
     "erpnext.stock.doctype.quick_stock_balance.quick_stock_balance.get_stock_item_details": (
         "site_blueprint.stock_valuation_hooks.get_stock_item_details"
     ),
