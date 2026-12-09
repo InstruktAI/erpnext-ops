@@ -174,6 +174,27 @@ def _first_doc_name(admin: FrappeSandboxClient, doctype: str, *, filters: object
     return _as_str(rows[0]["name"])
 
 
+def _active_fiscal_year_date(admin: FrappeSandboxClient, company: str) -> str:
+    """Return a valid date inside an enabled Fiscal Year covering `company`."""
+    fiscal_years = admin.list_docs(
+        "Fiscal Year",
+        fields=["name", "year_start_date"],
+        filters={"disabled": 0},
+    )
+    for row in fiscal_years:
+        fy_name = _as_str(row.get("name"))
+        if not fy_name:
+            continue
+        fy_doc = admin.get_doc("Fiscal Year", fy_name)
+        fy_companies = {_as_str(entry.get("company")) for entry in _as_dict_list(fy_doc.get("companies"))}
+        fy_companies.discard("")
+        if not fy_companies or company in fy_companies:
+            start_date = _as_str(fy_doc.get("year_start_date"))
+            if start_date:
+                return start_date
+    raise RuntimeError(f"sandbox site has no enabled Fiscal Year covering company '{company}'")
+
+
 @pytest.mark.integration
 @pytest.mark.spec(SPEC_ID, "UC-APP1")
 def test_provision_uniform_access_profiles(admin_client: FrappeSandboxClient) -> None:
@@ -702,19 +723,21 @@ def test_worker_site_work_visibility_and_own_entry_writes(
     project_name = _as_str(project["name"])
     cleanup.track_doc("Project", project_name)
 
+    mr_date = _active_fiscal_year_date(admin_client, company)
     colleague_mr = colleague.create_doc(
         "Material Request",
         {
             "material_request_type": "Purchase",
             "company": company,
-            "schedule_date": "2026-12-20",
+            "transaction_date": mr_date,
+            "schedule_date": mr_date,
             "items": [
                 {
                     "item_code": item_code,
                     "qty": 3,
                     "warehouse": src_wh_name,
                     "project": project_name,
-                    "schedule_date": "2026-12-20",
+                    "schedule_date": mr_date,
                 }
             ],
         },
@@ -855,14 +878,15 @@ def test_worker_site_work_visibility_and_own_entry_writes(
         {
             "material_request_type": "Purchase",
             "company": company,
-            "schedule_date": "2026-12-20",
+            "transaction_date": mr_date,
+            "schedule_date": mr_date,
             "items": [
                 {
                     "item_code": item_code,
                     "qty": 4,
                     "warehouse": src_wh_name,
                     "project": project_name,
-                    "schedule_date": "2026-12-20",
+                    "schedule_date": mr_date,
                 }
             ],
         },
@@ -1052,19 +1076,21 @@ def test_worker_refused_unauthorized_edits_financial_access_and_rename(
     b_se_name = _as_str(b_se["name"])
     cleanup.track_doc("Stock Entry", b_se_name)
 
+    mr_date = _active_fiscal_year_date(admin_client, company)
     b_mr = worker_b.create_doc(
         "Material Request",
         {
             "material_request_type": "Purchase",
             "company": company,
-            "schedule_date": "2026-12-20",
+            "transaction_date": mr_date,
+            "schedule_date": mr_date,
             "items": [
                 {
                     "item_code": item_code,
                     "qty": 2,
                     "warehouse": wh_a_name,
                     "project": project_name,
-                    "schedule_date": "2026-12-20",
+                    "schedule_date": mr_date,
                 }
             ],
         },
@@ -1131,14 +1157,15 @@ def test_worker_refused_unauthorized_edits_financial_access_and_rename(
         {
             "material_request_type": "Purchase",
             "company": company,
-            "schedule_date": "2026-12-20",
+            "transaction_date": mr_date,
+            "schedule_date": mr_date,
             "items": [
                 {
                     "item_code": item_code,
                     "qty": 2,
                     "warehouse": wh_a_name,
                     "project": project_name,
-                    "schedule_date": "2026-12-20",
+                    "schedule_date": mr_date,
                 }
             ],
         },
@@ -1151,14 +1178,15 @@ def test_worker_refused_unauthorized_edits_financial_access_and_rename(
         {
             "material_request_type": "Purchase",
             "company": company,
-            "schedule_date": "2026-12-20",
+            "transaction_date": mr_date,
+            "schedule_date": mr_date,
             "items": [
                 {
                     "item_code": item_code,
                     "qty": 5,
                     "warehouse": wh_a_name,
                     "project": project_name,
-                    "schedule_date": "2026-12-20",
+                    "schedule_date": mr_date,
                 }
             ],
         },
