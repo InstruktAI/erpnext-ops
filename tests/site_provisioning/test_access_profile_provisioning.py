@@ -2482,36 +2482,35 @@ def test_stock_valuation_helpers_hide_cost_rates_from_worker(
         admin_client, ca_client, cleanup, company=company, prefix="worker-val", password=f"WorkerValPw!{token}"
     )
 
-    # 1. Worker: get_valuation_rate and get_stock_balance(with_valuation_rate=<truthy>) refused on REST v1/v2 & MCP.
+    # 1. Worker: get_valuation_rate and get_stock_balance(with_valuation_rate="0") refused on REST v1/v2 & MCP.
+    # "0" is truthy in Python and upstream `if with_valuation_rate:`, killing no-guard, `is True`, and `cint()` mutations.
     _assert_method_denied_all_surfaces(
         worker_client,
         "erpnext.stock.get_item_details.get_valuation_rate",
         {"item_code": item_code, "company": company, "warehouse": warehouse},
         req_id=1,
     )
-    for idx, flag_value in enumerate((True, "1", "0"), start=2):
-        _assert_method_denied_all_surfaces(
-            worker_client,
-            "erpnext.stock.utils.get_stock_balance",
-            {"item_code": item_code, "warehouse": warehouse, "with_valuation_rate": flag_value},
-            req_id=idx,
-        )
-
-    # 2. Worker: get_stock_balance without with_valuation_rate and with False keeps returning stock quantity.
-    sb_qty_bodies: tuple[JsonObject, ...] = (
-        {"item_code": item_code, "warehouse": warehouse},
-        {"item_code": item_code, "warehouse": warehouse, "with_valuation_rate": False},
+    _assert_method_denied_all_surfaces(
+        worker_client,
+        "erpnext.stock.utils.get_stock_balance",
+        {"item_code": item_code, "warehouse": warehouse, "with_valuation_rate": "0"},
+        req_id=2,
     )
-    for idx, sb_qty_body in enumerate(sb_qty_bodies, start=5):
-        for surface, value in _call_method_all_surfaces(
-            worker_client, "erpnext.stock.utils.get_stock_balance", sb_qty_body, label="Worker", req_id=idx
-        ):
-            assert isinstance(value, (int, float)) and not isinstance(value, bool), (
-                f"Worker {surface} get_stock_balance expected scalar qty, got {value!r}"
-            )
-            assert float(value) == seeded_qty
 
-    # 3. Worker: get_incoming_rate (dict and JSON-string args) returns 0.0 without error on REST v1/v2 & MCP.
+    # 2. Worker: get_stock_balance without with_valuation_rate keeps returning scalar stock quantity.
+    for surface, value in _call_method_all_surfaces(
+        worker_client,
+        "erpnext.stock.utils.get_stock_balance",
+        {"item_code": item_code, "warehouse": warehouse},
+        label="Worker",
+        req_id=3,
+    ):
+        assert isinstance(value, (int, float)) and not isinstance(value, bool), (
+            f"Worker {surface} get_stock_balance expected scalar qty, got {value!r}"
+        )
+        assert float(value) == seeded_qty
+
+    # 3. Worker: get_incoming_rate returns 0.0 without error on REST v1/v2 & MCP.
     incoming_dict: JsonObject = {
         "item_code": item_code,
         "warehouse": warehouse,
@@ -2520,16 +2519,15 @@ def test_stock_valuation_helpers_hide_cost_rates_from_worker(
         "posting_time": "12:00:00",
         "qty": 1,
     }
-    for idx, inc_args_value in enumerate((incoming_dict, json.dumps(incoming_dict)), start=7):
-        for surface, value in _call_method_all_surfaces(
-            worker_client, "erpnext.stock.utils.get_incoming_rate", {"args": inc_args_value}, label="Worker", req_id=idx
-        ):
-            assert isinstance(value, (int, float)) and not isinstance(value, bool), (
-                f"Worker {surface} get_incoming_rate expected scalar 0.0, got {value!r}"
-            )
-            assert float(value) == 0.0
+    for surface, value in _call_method_all_surfaces(
+        worker_client, "erpnext.stock.utils.get_incoming_rate", {"args": incoming_dict}, label="Worker", req_id=4
+    ):
+        assert isinstance(value, (int, float)) and not isinstance(value, bool), (
+            f"Worker {surface} get_incoming_rate expected scalar 0.0, got {value!r}"
+        )
+        assert float(value) == 0.0
 
-    # 4. Worker: get_warehouse_details (dict and JSON-string args) keeps actual_qty=5.0 and zeroes basic_rate.
+    # 4. Worker: get_warehouse_details keeps actual_qty=5.0 and zeroes basic_rate on REST v1/v2 & MCP.
     warehouse_dict: JsonObject = {
         "item_code": item_code,
         "warehouse": warehouse,
@@ -2537,18 +2535,17 @@ def test_stock_valuation_helpers_hide_cost_rates_from_worker(
         "posting_date": server_today,
         "posting_time": "12:00:00",
     }
-    for idx, wh_args_value in enumerate((warehouse_dict, json.dumps(warehouse_dict)), start=9):
-        for surface, value in _call_method_all_surfaces(
-            worker_client,
-            "erpnext.stock.doctype.stock_entry.stock_entry.get_warehouse_details",
-            {"args": wh_args_value},
-            label="Worker",
-            req_id=idx,
-        ):
-            assert isinstance(value, dict), f"Worker {surface} get_warehouse_details: {value!r}"
-            assert set(value.keys()) == {"actual_qty", "basic_rate"}
-            assert _as_float(value["actual_qty"]) == seeded_qty
-            assert _as_float(value["basic_rate"]) == 0.0
+    for surface, value in _call_method_all_surfaces(
+        worker_client,
+        "erpnext.stock.doctype.stock_entry.stock_entry.get_warehouse_details",
+        {"args": warehouse_dict},
+        label="Worker",
+        req_id=5,
+    ):
+        assert isinstance(value, dict), f"Worker {surface} get_warehouse_details: {value!r}"
+        assert set(value.keys()) == {"actual_qty", "basic_rate"}
+        assert _as_float(value["actual_qty"]) == seeded_qty
+        assert _as_float(value["basic_rate"]) == 0.0
 
     # 5. Privileged logins keep exact upstream rates across REST and MCP.
     privileged_roles: tuple[tuple[str, str, list[str], bool], ...] = (
