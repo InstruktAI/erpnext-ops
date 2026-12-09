@@ -138,6 +138,19 @@ Scenario: System administrator retains full expected reach and controlled profil
   And the authorized company login holds the Company Admin profile without automatic Worker assignment overriding it
 ```
 
+<!-- planned:fix-worker-stock-valuation-rate-leak -->
+### UC-APP8:
+
+```gherkin
+Scenario: Stock valuation and cost helpers withhold cost rates from a Worker while keeping them for privileged roles
+  Given a company site provisioned with the site access blueprint
+  And an item with a known stock valuation rate in a warehouse
+  When a Worker login requests stock valuation, incoming cost, warehouse stock details, or stock balance with valuation rate over REST and over MCP
+  Then ERPNext returns no stock valuation or cost rate to the Worker login while keeping stock quantity lookups and draft stock-entry warehouse and quantity updates usable without exposing cost rates
+  And Company Admin, stock and purchase roles, and System Manager logins receive the item's current valuation and cost rates from those same helpers
+```
+<!-- /planned:fix-worker-stock-valuation-rate-leak -->
+
 ## Known caveats
 
 - Company-specific setup (optional custom fields from company intake, company statements, and
