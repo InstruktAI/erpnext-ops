@@ -131,11 +131,8 @@ def get_incoming_rate(
 
 @_whitelist()
 def get_warehouse_details(args: object) -> object:
-    """Preserve warehouse actual_qty while zeroing rate fields for callers without valuation-rate read."""
+    """Preserve warehouse actual_qty while zeroing basic_rate for callers without valuation-rate read."""
     result = _upstream_get_warehouse_details(args)
-    if not _can_read_stock_valuation_rates() and isinstance(result, MutableMapping):
-        if "basic_rate" in result:
-            result["basic_rate"] = 0.0
-        if "valuation_rate" in result:
-            result["valuation_rate"] = 0.0
+    if not _can_read_stock_valuation_rates() and isinstance(result, MutableMapping) and "basic_rate" in result:
+        result["basic_rate"] = 0.0
     return result
