@@ -153,7 +153,7 @@ Scenario: Stock valuation and cost helpers withhold cost rates from a Worker whi
 ### UC-APP9:
 
 ```gherkin
-Scenario: Unallowed stock-value, item-detail, and customer-detail helpers refuse a Worker while keeping privileged values and supplier lookups usable
+Scenario: Stock-value, item-detail, and customer-detail helpers refuse a Worker while keeping privileged values and supplier lookups usable
   Given a company site provisioned with the site access blueprint
   And a stocked item with known stock value, valuation, selling, and purchase rates, a customer with a default commission rate and sales team, and a supplier
   When a Worker login calls quick stock balance details, the item-group stock-value chart, item master details, or customer party details over REST and over MCP
