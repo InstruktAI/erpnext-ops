@@ -153,11 +153,11 @@ Scenario: Stock valuation and cost helpers withhold cost rates from a Worker whi
 ### UC-APP9:
 
 ```gherkin
-Scenario: Stock-value, item-detail, and customer-detail helpers withhold hidden rates and commission details from a Worker while keeping them for privileged roles
+Scenario: Unallowed stock-value, item-detail, and customer-detail helpers refuse a Worker while keeping privileged values and supplier lookups usable
   Given a company site provisioned with the site access blueprint
-  And a stocked item with known stock value, valuation, selling, and purchase rates, and a customer with a default commission rate and sales team
-  When a Worker login requests quick stock balance details, the item-group stock-value chart, item master details, or customer party details over REST and over MCP
-  Then ERPNext returns no stock value, hidden item prices or rates, or customer commission and sales-team details to the Worker login while keeping permitted stock quantities, item attributes, and customer contact details readable
+  And a stocked item with known stock value, valuation, selling, and purchase rates, a customer with a default commission rate and sales team, and a supplier
+  When a Worker login calls quick stock balance details, the item-group stock-value chart, item master details, or customer party details over REST and over MCP
+  Then ERPNext refuses those calls for the Worker login without returning stock values, hidden item prices or rates, or customer commission and sales-team details, while keeping Worker supplier party lookups usable
   And Company Admin, the permitted stock, purchase, and sales roles, and System Manager logins receive the current stock values, item rates, and customer commission and sales-team details from those same helpers
 ```
 <!-- /planned:fix-worker-permlevel-helper-leaks -->
