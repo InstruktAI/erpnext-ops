@@ -125,6 +125,30 @@ override_whitelisted_methods: dict[str, str] = {
     "erpnext.stock.doctype.company_restriction.test_company_restriction.get_party_details": (
         "site_blueprint.stock_valuation_hooks.get_party_details"
     ),
+    "erpnext.projects.doctype.timesheet.timesheet.get_activity_cost": (
+        "site_blueprint.timesheet_contact_hooks.get_activity_cost"
+    ),
+    "erpnext.projects.doctype.timesheet.test_timesheet.get_activity_cost": (
+        "site_blueprint.timesheet_contact_hooks.get_activity_cost"
+    ),
+    "erpnext.projects.doctype.timesheet.timesheet.get_timesheet_detail_rate": (
+        "site_blueprint.timesheet_contact_hooks.get_timesheet_detail_rate"
+    ),
+    "erpnext.projects.doctype.timesheet.timesheet.get_projectwise_timesheet_data": (
+        "site_blueprint.timesheet_contact_hooks.get_projectwise_timesheet_data"
+    ),
+    "erpnext.projects.doctype.timesheet.test_timesheet.get_projectwise_timesheet_data": (
+        "site_blueprint.timesheet_contact_hooks.get_projectwise_timesheet_data"
+    ),
+    "erpnext.accounts.doctype.sales_invoice.sales_invoice.get_projectwise_timesheet_data": (
+        "site_blueprint.timesheet_contact_hooks.get_projectwise_timesheet_data"
+    ),
+    "erpnext.projects.doctype.timesheet.timesheet.get_timesheet_data": (
+        "site_blueprint.timesheet_contact_hooks.get_timesheet_data"
+    ),
+    "erpnext.setup.doctype.employee.employee.get_contact_details": (
+        "site_blueprint.timesheet_contact_hooks.get_contact_details"
+    ),
 }
 
 doc_events: dict[str, dict[str, str]] = {
