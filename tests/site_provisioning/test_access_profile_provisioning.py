@@ -1,4 +1,4 @@
-"""Scenario-bound sandbox acceptance tests for site_blueprint (UC-APP1 through UC-APP9)."""
+"""Scenario-bound sandbox acceptance tests for site_blueprint (UC-APP1 through UC-APP10)."""
 
 import json
 import subprocess
@@ -3143,3 +3143,336 @@ def test_permlevel_helpers_refuse_worker_and_keep_privileged_values(
         _assert_privileged_permlevel_helpers(
             role_client, label=role_label, seed=seed, check_stock_item=chk_stock, check_customer=chk_cust
         )
+
+
+def _assert_privileged_timesheet_contact_helpers(
+    client: FrappeSandboxClient,
+    *,
+    label: str,
+    seed: dict[str, object],
+    timesheet_name: str,
+    timelog_name: str,
+    billing_hours: float,
+    billing_amount: float,
+    check_rates: bool,
+    check_project_queries: bool,
+    check_contact: bool,
+) -> None:
+    """Assert privileged logins retain upstream values over REST v1 and MCP for UC-APP10 helpers."""
+    company_currency = _as_str(seed["company_currency"])
+    if check_rates:
+        args: JsonObject = {
+            "employee": seed["colleague_emp"],
+            "activity_type": seed["activity_type"],
+            "currency": company_currency,
+        }
+        for surface, val in _call_method_all_surfaces(
+            client,
+            "erpnext.projects.doctype.timesheet.timesheet.get_activity_cost",
+            args,
+            label=label,
+            req_id=31,
+            include_v2=False,
+        ):
+            assert isinstance(val, dict), f"{label} {surface} get_activity_cost: {val!r}"
+            assert _as_float(val.get("billing_rate")) == _as_float(seed["billing_rate"])
+            assert _as_float(val.get("costing_rate")) == _as_float(seed["costing_rate"])
+
+        for surface, val in _call_method_all_surfaces(
+            client,
+            "erpnext.projects.doctype.timesheet.timesheet.get_timesheet_detail_rate",
+            {"timelog": timelog_name, "currency": company_currency},
+            label=label,
+            req_id=32,
+            include_v2=False,
+        ):
+            assert _as_float(val) == billing_amount, f"{label} {surface} get_timesheet_detail_rate: {val!r}"
+
+        for surface, val in _call_method_all_surfaces(
+            client,
+            "erpnext.projects.doctype.timesheet.timesheet.get_timesheet_data",
+            {"name": timesheet_name},
+            label=label,
+            req_id=36,
+            include_v2=False,
+        ):
+            assert isinstance(val, dict), f"{label} {surface} get_timesheet_data: {val!r}"
+            assert _as_float(val.get("billing_hours")) == billing_hours
+            assert _as_float(val.get("billing_amount")) == billing_amount
+
+    if check_project_queries:
+        pw_args: JsonObject = {"project": seed["project"], "parent": timesheet_name}
+        for req_id, method in (
+            (33, "erpnext.projects.doctype.timesheet.timesheet.get_projectwise_timesheet_data"),
+            (34, "erpnext.accounts.doctype.sales_invoice.sales_invoice.get_projectwise_timesheet_data"),
+        ):
+            for surface, val in _call_method_all_surfaces(
+                client, method, pw_args, label=label, req_id=req_id, include_v2=False
+            ):
+                rows = _as_dict_list(val)
+                assert len(rows) == 1, f"{label} {surface} {method}: {val!r}"
+                assert _as_str(rows[0].get("name")) == timelog_name
+                assert _as_float(rows[0].get("billing_hours")) == billing_hours
+                assert _as_float(rows[0].get("billing_amount")) == billing_amount
+
+        for surface, val in _call_method_all_surfaces(
+            client,
+            "erpnext.projects.doctype.timesheet.timesheet.get_timesheet_data",
+            {"name": timesheet_name, "project": seed["project"]},
+            label=label,
+            req_id=35,
+            include_v2=False,
+        ):
+            assert isinstance(val, dict), f"{label} {surface} get_timesheet_data(project): {val!r}"
+            assert _as_float(val.get("billing_hours")) == billing_hours
+            assert _as_str(val.get("timesheet_detail")) == timelog_name
+
+    if check_contact:
+        for surface, val in _call_method_all_surfaces(
+            client,
+            "erpnext.setup.doctype.employee.employee.get_contact_details",
+            {"employee": seed["colleague_emp"]},
+            label=label,
+            req_id=37,
+            include_v2=False,
+        ):
+            assert isinstance(val, dict), f"{label} {surface} get_contact_details: {val!r}"
+            assert _as_str(val.get("contact_email")) == _as_str(seed["colleague_email"])
+
+
+@pytest.mark.integration
+@pytest.mark.spec(SPEC_ID, "UC-APP10")
+def test_timesheet_and_employee_contact_helpers_withhold_hidden_values_from_worker(
+    admin_client: FrappeSandboxClient,
+    cleanup: CleanupTracker,
+) -> None:
+    """UC-APP10: Timesheet rate, billing, and employee contact helpers hide permlevel-3 values from Workers while keeping hour logging and privileged access usable."""
+    company, _ = _ensure_sandbox_company(admin_client)
+    company_currency = _as_str(admin_client.get_doc("Company", company).get("default_currency")) or "EUR"
+    token = _uid()
+    billing_rate, costing_rate, worker_hours = 120.0, 55.0, 3.0
+    worker_billing_amount = billing_rate * worker_hours
+
+    activity_type = _as_str(
+        admin_client.create_doc(
+            "Activity Type",
+            {"activity_type": f"Guard Activity {token}", "billing_rate": billing_rate, "costing_rate": costing_rate},
+        )["name"]
+    )
+    cleanup.track_doc("Activity Type", activity_type)
+    project = _as_str(
+        admin_client.create_doc("Project", {"project_name": f"Guard Project {token}", "company": company})["name"]
+    )
+    cleanup.track_doc("Project", project)
+
+    colleague_email = f"colleague-private-{token}@sandbox.invalid"
+    colleague_emp = _as_str(
+        admin_client.create_doc(
+            "Employee",
+            {
+                "first_name": f"Colleague{token}",
+                "gender": _first_doc_name(admin_client, "Gender"),
+                "date_of_birth": "1991-04-12",
+                "date_of_joining": "2026-01-10",
+                "company": company,
+                "status": "Active",
+                "personal_email": colleague_email,
+                "prefered_contact_email": "Personal Email",
+            },
+        )["name"]
+    )
+    cleanup.track_doc("Employee", colleague_emp)
+    assert _as_str(admin_client.get_doc("Employee", colleague_emp).get("prefered_email")) == colleague_email
+
+    prior_enable_mcp = _as_int(admin_client.get_doc("System Settings", "System Settings").get("enable_mcp"))
+    cleanup.track_restore(
+        lambda: admin_client.update_doc("System Settings", "System Settings", {"enable_mcp": prior_enable_mcp})
+    )
+    if prior_enable_mcp != 1:
+        admin_client.update_doc("System Settings", "System Settings", {"enable_mcp": 1})
+
+    _, ca_client = _create_sandbox_user(
+        admin_client, cleanup, prefix="ca-ts", role_profile="Company Admin", password=f"CaTsPw!{token}"
+    )
+    worker_emp, _, worker_client = _create_worker_via_company_admin(
+        admin_client, ca_client, cleanup, company=company, prefix="worker-ts", password=f"WorkerTsPw!{token}"
+    )
+
+    def _submit_billable_timesheet(
+        owner: FrappeSandboxClient, employee: str, from_time: str, hours: float, *, amended_from: str | None = None
+    ) -> str:
+        payload: JsonObject = {
+            "company": company,
+            "employee": employee,
+            "currency": company_currency,
+            "time_logs": [
+                {
+                    "activity_type": activity_type,
+                    "from_time": from_time,
+                    "hours": hours,
+                    "project": project,
+                    "is_billable": 1,
+                }
+            ],
+        }
+        if amended_from is not None:
+            payload["amended_from"] = amended_from
+        ts_name = _as_str(owner.create_doc("Timesheet", payload)["name"])
+        cleanup.track_doc("Timesheet", ts_name)
+        assert owner.submit_doc_response("Timesheet", ts_name).status_code == 200
+        return ts_name
+
+    # Seed Worker's own submitted billable Timesheet and verify server-computed rates stay hidden from Worker.
+    worker_ts_name = _submit_billable_timesheet(worker_client, worker_emp, "2026-12-06 08:00:00", worker_hours)
+    ca_ts_logs = _as_dict_list(ca_client.get_doc("Timesheet", worker_ts_name).get("time_logs"))
+    assert len(ca_ts_logs) == 1
+    worker_timelog_name = _as_str(ca_ts_logs[0].get("name"))
+    assert worker_timelog_name
+    assert _as_float(ca_ts_logs[0].get("billing_rate")) == billing_rate
+    assert _as_float(ca_ts_logs[0].get("costing_rate")) == costing_rate
+    assert _as_float(ca_ts_logs[0].get("billing_hours")) == worker_hours
+    assert _as_float(ca_ts_logs[0].get("billing_amount")) == worker_billing_amount
+
+    worker_ts_view = worker_client.get_doc("Timesheet", worker_ts_name)
+    worker_ts_logs = _as_dict_list(worker_ts_view.get("time_logs"))
+    assert len(worker_ts_logs) == 1 and _as_float(worker_ts_view.get("total_billable_amount")) == 0.0
+    for hidden_key in ("billing_rate", "costing_rate", "billing_amount", "billing_hours"):
+        assert _as_float(worker_ts_logs[0].get(hidden_key)) == 0.0
+
+    # 1. Worker: get_activity_cost (canonical + test_timesheet alias, with invalid non-company currency) zeroes rates.
+    cost_args_worker: JsonObject = {
+        "employee": colleague_emp,
+        "activity_type": activity_type,
+        "currency": "INVALID-CCY",
+    }
+    for req_id, method in (
+        (1, "erpnext.projects.doctype.timesheet.timesheet.get_activity_cost"),
+        (2, "erpnext.projects.doctype.timesheet.test_timesheet.get_activity_cost"),
+    ):
+        for surface, value in _call_method_all_surfaces(
+            worker_client, method, cost_args_worker, label="Worker", req_id=req_id
+        ):
+            assert isinstance(value, dict) and set(value.keys()) == {"billing_rate", "costing_rate"}, (
+                f"Worker {surface} {method}: {value!r}"
+            )
+            assert _as_float(value["billing_rate"]) == 0.0 and _as_float(value["costing_rate"]) == 0.0
+
+    # 2-5. Worker refusals across REST v1/v2 & MCP on canonical paths and module-level import aliases.
+    pw_args: JsonObject = {"project": project, "parent": worker_ts_name}
+    denied_calls: tuple[tuple[int, str, JsonObject], ...] = (
+        (
+            3,
+            "erpnext.projects.doctype.timesheet.timesheet.get_timesheet_detail_rate",
+            {"timelog": worker_timelog_name, "currency": company_currency},
+        ),
+        (4, "erpnext.projects.doctype.timesheet.timesheet.get_projectwise_timesheet_data", pw_args),
+        (5, "erpnext.accounts.doctype.sales_invoice.sales_invoice.get_projectwise_timesheet_data", pw_args),
+        (6, "erpnext.projects.doctype.timesheet.test_timesheet.get_projectwise_timesheet_data", pw_args),
+        (
+            7,
+            "erpnext.projects.doctype.timesheet.timesheet.get_timesheet_data",
+            {"name": worker_ts_name, "project": project},
+        ),
+        (8, "erpnext.projects.doctype.timesheet.timesheet.get_timesheet_data", {"name": worker_ts_name}),
+        (9, "erpnext.setup.doctype.employee.employee.get_contact_details", {"employee": colleague_emp}),
+    )
+    for req_id, method, args in denied_calls:
+        _assert_method_denied_all_surfaces(worker_client, method, args, req_id=req_id)
+
+    v2_si_pw = _call_method_v2(worker_client, "Sales%20Invoice/get_projectwise_timesheet_data", json_body=pw_args)
+    assert v2_si_pw.status_code == 403 and isinstance(v2_si_pw.json(), dict) and "data" not in v2_si_pw.json()
+
+    # 6. Privileged logins keep exact upstream values across REST v1 and MCP.
+    seed: dict[str, object] = {
+        "company_currency": company_currency,
+        "activity_type": activity_type,
+        "billing_rate": billing_rate,
+        "costing_rate": costing_rate,
+        "project": project,
+        "colleague_emp": colleague_emp,
+        "colleague_email": colleague_email,
+    }
+    privileged_matrix: list[tuple[str, FrappeSandboxClient, bool, bool, bool]] = [
+        ("Company Admin", ca_client, True, True, True),
+        ("Administrator", admin_client, True, True, True),
+    ]
+    for role_label, prefix, roles, chk_rates, chk_proj, chk_contact in (
+        ("Projects User", "proj-user-ts", ["Projects User"], True, True, False),
+        ("Accounts User", "acct-user-ts", ["Accounts User"], True, False, False),
+        ("HR Manager", "hr-mgr-ts", ["HR Manager"], False, False, True),
+    ):
+        _, role_client = _create_sandbox_user(
+            admin_client, cleanup, prefix=prefix, roles=roles, password=f"PrivTsPw!{token}"
+        )
+        privileged_matrix.append((role_label, role_client, chk_rates, chk_proj, chk_contact))
+
+    for role_label, role_client, chk_rates, chk_proj, chk_contact in privileged_matrix:
+        _assert_privileged_timesheet_contact_helpers(
+            role_client,
+            label=role_label,
+            seed=seed,
+            timesheet_name=worker_ts_name,
+            timelog_name=worker_timelog_name,
+            billing_hours=worker_hours,
+            billing_amount=worker_billing_amount,
+            check_rates=chk_rates,
+            check_project_queries=chk_proj,
+            check_contact=chk_contact,
+        )
+
+    # System Manager + Employee holds Timesheet level-0 read only as if_owner, so verify against its own timesheet.
+    sm_email, sm_client = _create_sandbox_user(
+        admin_client, cleanup, prefix="sysmgr-emp-ts", roles=["System Manager"], password=f"PrivTsPw!{token}"
+    )
+    sm_emp = _as_str(
+        admin_client.create_doc(
+            "Employee",
+            {
+                "first_name": f"SysMgrTs{token}",
+                "gender": _first_doc_name(admin_client, "Gender"),
+                "date_of_birth": "1990-01-01",
+                "date_of_joining": "2026-01-01",
+                "company": company,
+                "status": "Active",
+                "user_id": sm_email,
+                "create_user_permission": 0,
+            },
+        )["name"]
+    )
+    cleanup.track_doc("Employee", sm_emp)
+    assert {"System Manager", "Employee"}.issubset(_extract_roles(admin_client.get_doc("User", sm_email)))
+
+    sm_hours = 2.0
+    sm_ts_name = _submit_billable_timesheet(sm_client, sm_emp, "2026-12-07 08:00:00", sm_hours)
+    sm_ts_logs = _as_dict_list(admin_client.get_doc("Timesheet", sm_ts_name).get("time_logs"))
+    assert len(sm_ts_logs) == 1
+    _assert_privileged_timesheet_contact_helpers(
+        sm_client,
+        label="System Manager + Employee",
+        seed=seed,
+        timesheet_name=sm_ts_name,
+        timelog_name=_as_str(sm_ts_logs[0].get("name")),
+        billing_hours=sm_hours,
+        billing_amount=billing_rate * sm_hours,
+        check_rates=True,
+        check_project_queries=True,
+        check_contact=True,
+    )
+
+    # 7. Worker retains own-hours cancel + amend + resubmit lifecycle with server-computed rates hidden on read-back.
+    assert worker_client.cancel_doc_response("Timesheet", worker_ts_name).status_code == 200
+    assert _as_int(worker_client.get_doc("Timesheet", worker_ts_name).get("docstatus")) == 2
+    amended_hours = 4.0
+    amended_ts_name = _submit_billable_timesheet(
+        worker_client, worker_emp, "2026-12-06 08:00:00", amended_hours, amended_from=worker_ts_name
+    )
+    assert _as_int(worker_client.get_doc("Timesheet", amended_ts_name).get("docstatus")) == 1
+    ca_amended_logs = _as_dict_list(ca_client.get_doc("Timesheet", amended_ts_name).get("time_logs"))
+    assert len(ca_amended_logs) == 1 and _as_float(ca_amended_logs[0].get("billing_amount")) == (
+        billing_rate * amended_hours
+    )
+    worker_amended_view = worker_client.get_doc("Timesheet", amended_ts_name)
+    worker_amended_logs = _as_dict_list(worker_amended_view.get("time_logs"))
+    assert len(worker_amended_logs) == 1 and _as_float(worker_amended_view.get("total_billable_amount")) == 0.0
+    assert _as_float(worker_amended_logs[0].get("billing_rate")) == 0.0
+    assert _as_float(worker_amended_logs[0].get("billing_amount")) == 0.0
