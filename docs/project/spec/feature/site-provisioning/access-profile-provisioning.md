@@ -160,7 +160,6 @@ Scenario: Stock-value, item-detail, and customer-detail helpers refuse a Worker 
   And Company Admin, the permitted stock, purchase, and sales roles, and System Manager logins receive the current stock values, item rates, and customer commission and sales-team details from those same helpers
 ```
 
-<!-- planned:fix-worker-timesheet-rate-and-contact-leaks -->
 ### UC-APP10:
 
 ```gherkin
@@ -171,7 +170,6 @@ Scenario: Timesheet rate, billing, and employee contact helpers withhold hidden 
   Then ERPNext returns no billing rate, costing rate, billing amount, hidden billing hours, or private email address to the Worker login while keeping the Worker's own hour logging, submission, cancellation, and amendment usable
   And Company Admin, the permitted project, accounts, and HR roles, and System Manager logins receive the current billing and costing rates, timesheet billing data, and colleague contact email from those same helpers
 ```
-<!-- /planned:fix-worker-timesheet-rate-and-contact-leaks -->
 
 ## Known caveats
 
