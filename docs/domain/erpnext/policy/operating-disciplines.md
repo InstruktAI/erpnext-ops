@@ -88,7 +88,11 @@ description: Disciplines for agents acting on ERPNext site data through the site
   records blindly.
 - **Operate as the scoped identity.** An agent working for a person acts under that person's
   own ERPNext login. Unattended work uses the site's operator credentials. Administrator
-  credentials are reserved for documented administrative setup.
+  credentials are reserved for documented administrative setup and for administration the
+  system administrator directs, such as reading a site's change history, inspecting or
+  changing access rules and other parts of the system, and maintenance. An agent carries
+  that out as the site's `agent-admin` identity (`erpnext/spec/company-layout`), and never
+  to do under it what a person's own login was refused.
 - **The business is the company's, the system is its administrator's.** A person's agent
   carries out what that person asks about their own business, its configuration included,
   within what their login allows. The system itself — including role profiles, access
@@ -154,7 +158,11 @@ rules carry it. An agent that skips a step meets no refusal, only the consequenc
 books, which is why each step is stated as a rule.
 
 Where the line between a company's business and its system runs, and why ERPNext holds it,
-is stated in `erpnext/principle/business-and-system`.
+is stated in `erpnext/principle/business-and-system`. The system administrator answers for
+the system on every day after setup too, and much of that work, a site's change history
+included, is readable or changeable under administrator authority alone. So the system
+administrator's agents have a named identity for it that is neither a person's login nor
+the unattended operator.
 
 The rights of a site exist on that site alone, so that they were applied as specified can
 be shown nowhere else. What the sandbox shows is that the specified rights produce the

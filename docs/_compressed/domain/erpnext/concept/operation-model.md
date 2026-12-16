@@ -1,6 +1,6 @@
 ---
-source_sha256: 60d33d928c416830c22e1d9c8723b254dcaf2d15802f49381fc9439df9985fec
-model: antigravity
+source_sha256: 5a31ab30ea8401feddddcf53455296b6c2431c37306ff0977e6c4badf518471f
+model: claude-fable-5-2
 ---
 - MUST publish ERP knowledge from owning repository for discovery in any context, small global entry -> domain baseline -> procedure bodies on demand -- publication grants neither project identity nor data access.
 - MUST name company on every ERP command -- remote site follows company on every host.
@@ -37,7 +37,7 @@ model: antigravity
 - MUST operate provisioned site through its MCP server in cloud or on computer for metadata, resolution, documents, native methods, activity and reports (`erpnext/spec/agent-surface`).
 - MUST read live fields, mandatory flags, links, child tables and custom fields before each write.
 - MUST draft posting document -> read back -> preview -> submit (`erpnext/policy/operating-disciplines`) -- native draft state carries sequence without tool enforcement.
-- MUST use site administrator for administrative setup, person's permission-scoped ERPNext login for their work, site operator for unattended work.
+- MUST use site administrator for administrative setup and administration system administrator directs, person's permission-scoped ERPNext login for their work, site operator for unattended work.
 - MUST use native Tasks, their relationships and available views for delegated outcomes and work overview.
 - MUST use native activity and follow-up records for the business trail.
 - NEVER make a second board authoritative.

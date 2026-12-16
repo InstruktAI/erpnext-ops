@@ -21,8 +21,10 @@ consolidated accounting and shared masters. Company is never the tenancy mechani
 Identities are site-scoped:
 
 - **Site administrator** — bootstrap and administrative setup on one site: creating
-  companies, users, and scoped credentials. Administrator credentials never leave the
-  site's administrative context.
+  companies, users, and scoped credentials. The bootstrap credentials stay with the
+  deployment that hosts the site. Administration after setup is done as the site's
+  dedicated administrative identity, whose credentials stay on the system administrator's
+  computer (`erpnext/spec/company-layout`).
 - **Site operator agent** — an ERPNext user plus API credentials on the site, used for
   routine business operations with the roles it needs and never administrator authority.
 - **Human users** — ERPNext users on the site, permission-scoped to the roles and data they

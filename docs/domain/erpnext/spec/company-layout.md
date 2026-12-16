@@ -31,12 +31,22 @@ operates under their own ERPNext login matching their canonical email address
   names or display names. Interactive calls authenticate per person via
   `speaker_login: sign-in`, and the site's MCP server enforces that user's ERPNext roles on
   every tool call.
-- **Administrative & unattended identities** — dedicated non-human ERPNext users on the site
-  when explicit administrative operations (`agent-admin`, carrying `System Manager`) or
-  unattended machine workflows require stored credentials. Each is distinct from human users
-  and from the bootstrap `Administrator` identity; any stored API token lives only in the
-  company home's machine-local `instrukt` secrets store, never in the company's repository
-  and never used as a shared-agent workaround for a person's requests.
+- **Administrative identity (`agent-admin`)** — a dedicated non-human ERPNext user on the
+  site carrying `System Manager`: the system administrator's own agent identity on that
+  site, for administration the system administrator directs
+  (`erpnext/principle/business-and-system`). Its API token is held on the system
+  administrator's computer, in that computer's own `instrukt` secrets, behind a declaration
+  of the site's MCP endpoint made for that computer as a whole. A conversation in which a
+  company member speaks is never offered that declaration
+  (`project/instrukt/spec/feature/runner/mcp-access`). The token is never stored in the
+  company's home or repository.
+- **Unattended identity (site operator)** — a dedicated non-human ERPNext user on the site
+  with the roles routine work needs and never `System Manager`, for work no person asked
+  for. Its API token is the company's own login on the company's declaration of the site,
+  held in the company home's machine-local `instrukt` secrets and never in the company's
+  repository.
+- Both are distinct from human users and from the bootstrap `Administrator` identity, and
+  neither is a shared-agent workaround for a person's requests.
 - **Business knowledge** — company-specific operating context (purpose, people and area
   ownership by canonical email, services used, products, price lists, proposal templates,
   pipeline meaning, and tone) stored in the company's repository documents without endpoint
@@ -52,8 +62,9 @@ operates under their own ERPNext login matching their canonical email address
   `instrukt`.
 - `Person login`: canonical email address matching the person's messaging workspace account.
 - Administrative or unattended credentials (when provisioned): scoped API key and secret in
-  machine-local `instrukt` secrets; selecting a privilege whose credentials are absent fails
-  closed and credentials never fall back across identities.
+  machine-local `instrukt` secrets, the system administrator's computer's for `agent-admin`
+  and the company home's for the site operator; selecting a privilege whose credentials are
+  absent fails closed and credentials never fall back across identities.
 
 ## Known caveats
 
@@ -64,8 +75,16 @@ operates under their own ERPNext login matching their canonical email address
   ERPNext `User` accounts — never first names or display names.
 - Every person uses their own email login (`speaker_login: sign-in`) for ERPNext; shared
   operator or administrative credentials are never used as workarounds for human callers.
-- Bootstrap `Administrator` credentials never belong in `instrukt` company configuration or
-  company secrets; they remain secrets of the deployment that hosts the site.
+- Bootstrap `Administrator` credentials never belong in `instrukt` configuration or secrets,
+  a company's or a computer's; they remain secrets of the deployment that hosts the site.
+- On the system administrator's computer, every session in which no company member speaks
+  can act as `agent-admin` on each site declared there. What protects a site is that
+  computer and the absence of the declaration from company conversations; nothing checks
+  the single request.
+- A computer that administers several sites holds each site's administrative token. Its
+  compromise reaches all of them, where a leaked site operator token reaches one site.
+- For work done as `agent-admin` the site's change history names `agent-admin`, not the
+  person who asked for it.
 - Each Frappe site acts as its own OAuth authorization server (`https://<site-fqdn>`), so
   OAuth discovery and any pre-registered OAuth client are scoped to that single site.
 - Companies sharing one site belong to the same business group and share that site's MCP

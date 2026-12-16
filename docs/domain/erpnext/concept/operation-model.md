@@ -120,9 +120,10 @@ deployment that hosts ERPNext provisions sites; agents operate an already-provis
 - **Draft before posting.** A document that posts is drafted, read back and previewed before
   it is submitted (`erpnext/policy/operating-disciplines`). ERPNext's own draft state carries
   this sequence; no tool enforces it.
-- **Identity.** Site administrative setup uses the site's administrator identity. An agent
-  working for a person acts under that person's own ERPNext login; unattended work uses the
-  site's operator identity. Person access uses ERPNext users permission-scoped on the site.
+- **Identity.** Site administrative setup and administration the system administrator
+  directs use the site's administrator identity. An agent working for a person acts under
+  that person's own ERPNext login; unattended work uses the site's operator identity. Person
+  access uses ERPNext users permission-scoped on the site.
 - **Work state.** Native Tasks carry delegated outcomes; their relationships and
   available views provide the work overview. Native activity and follow-up records
   carry the business trail. A second board is not the operating authority.

@@ -21,8 +21,10 @@ exposing the bootstrap `Administrator` identity.
 - The company key (`<company>`) and required company details are known, and the company's
   home exists in `instrukt` (`company/procedure/onboarding/overview`). Deployment
   state and bootstrap `Administrator` credentials live in itsUP; the company's MCP server
-  declaration and any machine-local secrets live in the company's `instrukt` home, never in
-  the company's repository (`erpnext/spec/company-layout`).
+  declaration and the company's own machine-local secrets live in the company's `instrukt`
+  home, never in the company's repository; the `agent-admin` token and its declaration live
+  on the system administrator's computer (`erpnext/spec/company-layout`).
+- Steps 9 and 10 are carried out on the system administrator's computer.
 
 ## Steps
 
@@ -111,21 +113,33 @@ callers always authenticate through their own ERPNext logins (`speaker_login: si
 ### 9. Mint and store the `agent-admin` API credentials
 
 Generate the dedicated `agent-admin` user's API key and one-time API secret. Store them only
-in the company home's machine-local `instrukt` secrets (`instrukt secrets set --company
-<company> ...`), never in the company's repository and never copying the bootstrap
-`Administrator` credential out of itsUP. Re-generation is rotation and replaces only the
-`agent-admin` secret entry. This uses Frappe's native per-user token and role model; the
-setup introduces no parallel authentication or credential-brokering mechanism.
+on the system administrator's computer, as one entry in that computer's own `instrukt`
+secrets (`instrukt secrets set` without `--company`), passed from the generating step to
+the store without being printed. The entry is the complete `Authorization` header the site
+accepts for an API token, `token <api_key>:<api_secret>`, because a stored login is sent as
+that header unchanged (`project/instrukt/spec/feature/runner/mcp-access`).
+
+Declare the site's MCP endpoint for that computer as a whole (`instrukt config patch
+--global`), under a name of its own for this site that says it is the administrative
+access, with `login` referring to that entry. One site has one such declaration; the
+company's own declaration of the same endpoint stays as step 7 made it.
+
+Never store the token in the company's home or repository, and never copy the bootstrap
+`Administrator` credential out of itsUP. Re-generation is rotation and replaces only that
+secret entry. This uses Frappe's native per-user token and role model; the setup introduces
+no parallel authentication or credential-brokering mechanism.
 
 ### 10. Verify the `agent-admin` identity and MCP declaration
 
-Authenticate once with the `agent-admin` credentials and read the live authenticated user,
-its roles, and the company it reaches. Require the authenticated identity to be the
-dedicated `agent-admin` user and never bootstrap `Administrator`; on mismatch, missing
-credentials, or bootstrap `Administrator` authentication, fail closed before administrative
-work begins. Confirm `instrukt config validate --company <company>` is clean and
-`instrukt mcp list --company <company>` lists the site's MCP server declared with
-`speaker_login: sign-in`.
+Through the administrative declaration, in a session in which no company member speaks,
+read the live authenticated user, its roles, and the company it reaches. Require the
+authenticated identity to be the dedicated `agent-admin` user and never bootstrap
+`Administrator`; on mismatch, missing credentials, or bootstrap `Administrator`
+authentication, fail closed before administrative work begins. Confirm `instrukt config
+validate --global` is clean and `instrukt mcp list` names the administrative declaration as
+declared for this computer. Confirm `instrukt config validate --company <company>` is clean
+and `instrukt mcp list --company <company>` lists the site's MCP server declared with
+`speaker_login: sign-in` and does not list the administrative declaration.
 
 ## Outputs
 
@@ -140,13 +154,14 @@ work begins. Confirm `instrukt config validate --company <company>` is clean and
 - Site MCP server (`https://<company>.erpnext.instrukt.ai/api/v2/mcp`, or
   `https://<site-fqdn>/api/v2/mcp`) declared in `instrukt` with `speaker_login: sign-in`,
   validated, and listed by `instrukt mcp list --company <company>`.
-- Dedicated `agent-admin` user with API credentials stored in machine-local `instrukt`
-  secrets and verified distinct from bootstrap `Administrator`.
+- Dedicated `agent-admin` user with API credentials stored in the `instrukt` secrets of the
+  system administrator's computer, declared for that computer, absent from what the
+  company's sessions are offered, and verified distinct from bootstrap `Administrator`.
 
 ## Recovery
 
 - If key generation is repeated, treat it as rotation and replace the `agent-admin` secret
-  in `instrukt secrets` in the same pass.
+  on the system administrator's computer in the same pass.
 - If the setup endpoint reports success but the Company or seeded masters are absent, inspect
   the site's setup error before continuing. Correct the grounded payload, clear only the
   inconsistent setup-completion markers, and replay the native wizard; do not hand-build the
@@ -180,9 +195,10 @@ This procedure crosses the strongest privilege boundary in ERP operations. Boots
 administrative work uses the dedicated `agent-admin` identity; and people's business work
 uses each person's own canonical-email login over MCP (`speaker_login: sign-in`, never a
 shared-agent workaround). State lives where it belongs: site deployment and bootstrap
-recovery in itsUP, MCP server declarations and machine-local secrets in the company's
-`instrukt` home, and company facts in the company repository. Never echo secrets into chat,
-logs, or shell history.
+recovery in itsUP, the company's MCP server declaration and the company's own machine-local
+secrets in the company's `instrukt` home, the `agent-admin` token and its declaration on
+the system administrator's computer, and company facts in the company repository. Never
+echo secrets into chat, logs, or shell history.
 
 ## See Also
 
