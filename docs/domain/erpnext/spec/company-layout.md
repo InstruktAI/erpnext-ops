@@ -34,12 +34,13 @@ operates under their own ERPNext login matching their canonical email address
 - **Administrative identity (`agent-admin`)** — a dedicated non-human ERPNext user on the
   site carrying `System Manager`: the system administrator's own agent identity on that
   site, for administration the system administrator directs
-  (`erpnext/principle/business-and-system`). Its API token is held on the system
-  administrator's computer, in that computer's own `instrukt` secrets, behind a declaration
-  of the site's MCP endpoint made for that computer as a whole. A conversation in which a
-  company member speaks is never offered that declaration
-  (`project/instrukt/spec/feature/runner/mcp-access`). The token is never stored in the
-  company's home or repository.
+  (`erpnext/principle/business-and-system`): reading a site's change history, inspecting or
+  changing access rules and other parts of the system, maintenance. Its API token is held
+  on the system administrator's computer, in that computer's own `instrukt` secrets, behind
+  a declaration of the site's MCP endpoint made for that computer as a whole under a name of
+  its own. A session assigned to a company, and a session in which a company member speaks,
+  are not offered that declaration. The token is never stored in the company's home or
+  repository.
 - **Unattended identity (site operator)** — a dedicated non-human ERPNext user on the site
   with the roles routine work needs and never `System Manager`, for work no person asked
   for. Its API token is the company's own login on the company's declaration of the site,
@@ -77,10 +78,10 @@ operates under their own ERPNext login matching their canonical email address
   operator or administrative credentials are never used as workarounds for human callers.
 - Bootstrap `Administrator` credentials never belong in `instrukt` configuration or secrets,
   a company's or a computer's; they remain secrets of the deployment that hosts the site.
-- On the system administrator's computer, every session in which no company member speaks
-  can act as `agent-admin` on each site declared there. What protects a site is that
-  computer and the absence of the declaration from company conversations; nothing checks
-  the single request.
+- On the system administrator's computer, every session that is assigned to no company and
+  in which no company member speaks can act as `agent-admin` on each site declared there.
+  What protects a site is that computer and the absence of the declaration from company
+  sessions; nothing checks the single request.
 - A computer that administers several sites holds each site's administrative token. Its
   compromise reaches all of them, where a leaked site operator token reaches one site.
 - For work done as `agent-admin` the site's change history names `agent-admin`, not the

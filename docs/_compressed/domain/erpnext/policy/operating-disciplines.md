@@ -1,5 +1,5 @@
 ---
-source_sha256: ce90efb9198a6e0b8f265c8ad9b7d58d8e21c7183ce82e7e64525b225470cffe
+source_sha256: 37754ec4826976da7592d8078ea77c7898f9989097e13e15b922c9de2e53262c
 model: claude-fable-5-2
 ---
 - scope = all agent operations against ERPNext sites.
@@ -43,9 +43,8 @@ model: claude-fable-5-2
 - MUST read immediately before cancellation and cancel only reviewed state -- cancellation cannot carry version.
 - MUST search native records by natural key and resolve likely duplicates or ambiguous references before master or business-document create -- repeated creates duplicate.
 - MUST act under person's own ERPNext login for their work and site operator credentials for unattended work.
-- MUST reserve administrator credentials for documented administrative setup and administration system administrator directs (reading site change history, inspecting | changing access rules and other system parts, maintenance) unless active procedure explicitly requires administrator authority -- system administrator answers for system after setup and much of it incl. change history needs administrator authority.
-- MUST carry out system-administrator-directed administration as site's `agent-admin` identity (`erpnext/spec/company-layout`).
-- NEVER do under `agent-admin` what a person's own login was refused.
+- MUST reserve administrator credentials for documented administrative setup and administration system administrator directs unless active procedure explicitly requires administrator authority -- system is its administrator's (`erpnext/principle/business-and-system`).
+- NEVER do under administrator credentials what a person's own login was refused.
 - MUST carry out person's business requests including business configuration within their login rights.
 - MUST require system administrator for system changes including role profiles, access grants, company statement and form shape (`erpnext/principle/business-and-system`, `erpnext/principle/role-based-access`).
 - MUST when person explicitly asks for system or access/profile change under another login assign that wish as to-do to system administrator and tell person.

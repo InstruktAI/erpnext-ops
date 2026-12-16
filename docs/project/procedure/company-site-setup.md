@@ -116,8 +116,8 @@ Generate the dedicated `agent-admin` user's API key and one-time API secret. Sto
 on the system administrator's computer, as one entry in that computer's own `instrukt`
 secrets (`instrukt secrets set` without `--company`), passed from the generating step to
 the store without being printed. The entry is the complete `Authorization` header the site
-accepts for an API token, `token <api_key>:<api_secret>`, because a stored login is sent as
-that header unchanged (`project/instrukt/spec/feature/runner/mcp-access`).
+accepts for an API token, `token <api_key>:<api_secret>`, because `instrukt` sends a stored
+login as that header unchanged.
 
 Declare the site's MCP endpoint for that computer as a whole (`instrukt config patch
 --global`), under a name of its own for this site that says it is the administrative
@@ -131,15 +131,16 @@ no parallel authentication or credential-brokering mechanism.
 
 ### 10. Verify the `agent-admin` identity and MCP declaration
 
-Through the administrative declaration, in a session in which no company member speaks,
-read the live authenticated user, its roles, and the company it reaches. Require the
-authenticated identity to be the dedicated `agent-admin` user and never bootstrap
-`Administrator`; on mismatch, missing credentials, or bootstrap `Administrator`
-authentication, fail closed before administrative work begins. Confirm `instrukt config
-validate --global` is clean and `instrukt mcp list` names the administrative declaration as
-declared for this computer. Confirm `instrukt config validate --company <company>` is clean
-and `instrukt mcp list --company <company>` lists the site's MCP server declared with
-`speaker_login: sign-in` and does not list the administrative declaration.
+Through the administrative declaration, in a session that is assigned to no company and in
+which no company member speaks, read the live authenticated user, its roles, and the
+company it reaches. Require the authenticated identity to be the dedicated `agent-admin`
+user and never bootstrap `Administrator`; on mismatch, missing credentials, or bootstrap
+`Administrator` authentication, fail closed before administrative work begins. Confirm
+`instrukt config validate --global` is clean and `instrukt mcp list` names the
+administrative declaration as declared for this computer. Confirm `instrukt config validate
+--company <company>` is clean and `instrukt mcp list --company <company>` lists the site's
+MCP server declared with `speaker_login: sign-in` and does not list the administrative
+declaration.
 
 ## Outputs
 
