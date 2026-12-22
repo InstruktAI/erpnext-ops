@@ -38,7 +38,8 @@ round and covers today up to the time it was due.
 ### 2. Find everyone whose hours belong in
 
 List the active staff records with a login. Leave out people the company's knowledge says do
-not record hours.
+not record hours, and people who are not in the company's messaging workspace, because no
+message reaches them there.
 
 List the phones at the location server. A phone's `name` is the ID of its staff record. A
 phone that was never heard from (`lastUpdate` is empty) belongs to someone who does not use
@@ -67,22 +68,27 @@ every time in the answer. `deviceId` is a list holding the phone's number at the
 
 Leave out what step 3 found answered for, and what is not work by its nature: the night at
 one address, the person's own home, and halts of a few minutes along a trip. A visit still
-going on in the evening waits for the morning. A gap inside a working day is named in the
+going on in the evening waits for the morning as a whole: that person's message covers the
+day up to the moment the visit began. When that leaves nothing to propose, they get no
+message this evening. A gap inside a working day is named in the
 proposal as time the phone did not record.
 
 ### 5. Match each visit to a job
 
 Compare the address with the addresses of customers and projects, and with the tasks
 planned for that person around that day. A looked-up address names the nearest known house,
-street or building, which can be the neighbours, so the same street and town, together with
-a job that is open there, is a match. Several possible jobs, or none, is a question for the
-person who was there: name the address and the times and ask what it was.
+street or building, which can be the neighbours, followed by its village and municipality.
+In a town, the same street with a job open there is a match. In the countryside, the same
+village with one job open there is a match, also when only the job's name carries the
+village. Several possible jobs, or none, is a question for the person who was there: name
+the full address and the times and ask what it was.
 
 ### 6. Send each person their own message
 
 Send it to that person's own direct message, addressed by the email of their login. The
 agent that reads the answer knows only what this message says, so it carries the date and
-the time up to which it covers the day. In the morning it says that these hours are from
+the time up to which it covers the day: the time this run was due, or the start of a visit
+still going on. In the morning it says that these hours are from
 yesterday and still open.
 
 **With visits or trips to propose**, it also carries:
@@ -111,8 +117,8 @@ where someone was stays between that person and the round. When there are none, 
 
 ## Outputs
 
-- One message to each person whose hours for the day are not in: a proposal to approve, or a
-  question.
+- One message to each person in the messaging workspace whose hours for the day are not in:
+  a proposal to approve, or a question.
 - In the morning, one message to the administrators naming the people whose hours are open.
 - Silence for everyone whose hours are in, or who was away.
 

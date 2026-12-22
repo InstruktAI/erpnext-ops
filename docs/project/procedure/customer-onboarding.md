@@ -102,8 +102,8 @@ them, and keep ERPNext's system-assigned and staff-only roles untouched). Refres
 roles whenever an application is installed or a role is added or enabled on the site, and
 repeat the system administrator's row of the closing test in step 9.
 
-Each person receives ERPNext's own link to set a password. Set the lifetime of that link on
-the site long enough for a person who reads mail once a day.
+Each person receives a mail with a link to choose their password. The link works for one
+day, which the site blueprint sets (`project/erpnext-ops/design/architecture/site-blueprint-packaging`).
 
 ### 6. Give the organization the plugin
 
@@ -230,8 +230,8 @@ their own login and read it back as another.
   rule is of an expected kind of step 5, or the act's own check refuses it whatever roles
   the login holds, no role changes the outcome; report the act with the check that refused
   it.
-- **A password link expired before it was used.** Send a new one after lengthening the
-  link's lifetime on the site.
+- **A password link expired before it was used.** The person gets a new one with "Forgot
+  Password?" on the site's login page, or ask ERPNext to send them one.
 - **A person's address was wrong, or changes.** The agent carries this out and keeps the
   sides in line; it is not left to a person. Read every place that knows the person by
   the address: the login and the staff record in ERPNext, and the person's account in the

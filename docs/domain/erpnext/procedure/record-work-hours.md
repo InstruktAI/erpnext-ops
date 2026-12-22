@@ -62,17 +62,26 @@ Read the record back and confirm in one sentence: the job, the day, the hours.
 ### Answering proposed hours
 
 A proposal is an earlier message in the person's own conversation that lists hours found for
-them on a day, or asks what they worked on. "Yes" reports every line that carries a job, as if the person had said it;
-anything else they say changes, adds or removes lines first. Record each line with the start,
-the hours, the project and the activity it names, and travel lines under the travel activity
-they name. Take a break the person mentions off the line it fell in.
+them on a day, or asks what they worked on. "Yes" reports every line that carries a job, as
+if the person had said it; anything else they say changes, adds or removes lines first.
+Record each line with the start, the hours, the project and the activity it names, and
+travel lines under the travel activity they name. Take a break the person mentions off the
+line it fell in.
 
 Record what is clear and ask again only for the lines that still miss a job. When nothing is
-left to ask and something was not booked, because a visit was no work, a line was left out or
-the person did not work that day, add a comment to their own staff record that keeps it from
-being asked again: "Hours of 3 June checked until 19:00", with the day and the time up to
-which the message covered it. Every colleague can read that comment, so it says nothing else:
-not what was left out, when, or why.
+left to ask, always add a comment to their own staff record that closes the time the message
+covered: "Hours of 3 June checked until 19:00", with the day and the time up to which the
+message covered it. Without it, a break, a shortened line, a visit that was no work or a day
+off would be asked about again. Every colleague can read that comment, so it says nothing
+else: not what was left out, when, or why.
+
+When the person says which job an address belonged to, and neither that job nor its customer
+has an address there yet, offer in one sentence to remember it, so that the next visit is
+recognised: "Shall I remember this as the address of Kim's roof job?" The looked-up address
+can be the neighbours', so take any correction they give. After their "yes", create an
+`Address` of type `Shipping` with its link to the project alone, and the village in its
+second line. ERPNext can put an address linked to the customer on that customer's invoices,
+so where someone works is kept on the job.
 
 ### Correcting and asking
 
@@ -86,6 +95,7 @@ or who worked on a job on a day) — using submitted records and naming any draf
 
 - One submitted hours record per stretch of work, on the right job, under the right person.
 - A follow-up where the job could not be resolved to a project.
+- The address of a job the person confirmed, on that job's project.
 
 ## Recovery
 

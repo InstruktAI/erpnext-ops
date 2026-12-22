@@ -6,6 +6,7 @@ import re
 import uuid
 
 import pytest
+from syrupy.assertion import SnapshotAssertion
 
 from tests.conftest import CleanupTracker, FrappeSandboxClient
 
@@ -13,7 +14,7 @@ pytestmark = pytest.mark.integration
 
 
 def test_a_new_person_is_welcomed_by_their_company_with_a_link_to_choose_a_password(
-    admin_client: FrappeSandboxClient, cleanup: CleanupTracker
+    admin_client: FrappeSandboxClient, cleanup: CleanupTracker, snapshot: SnapshotAssertion
 ) -> None:
     """The company's welcome replaces ERPNext's own mail, and its button carries the password link."""
     # ERPNext's own switch for suspending outgoing mail keeps the message queued and readable.
@@ -48,12 +49,12 @@ def test_a_new_person_is_welcomed_by_their_company_with_a_link_to_choose_a_passw
     html = str(body.get_content())
     text = re.sub(r"\s+", " ", re.sub(r"<style.*?</style>|<[^>]+>", " ", html, flags=re.DOTALL))
 
-    company = admin_client.get_doc("Global Defaults", "Global Defaults")["default_company"]
-    assert message["Subject"] == f"Welcome to {company}"
-    assert f"{company} Hi Kim, We've made an account for you." in text
-    assert f"Your login is {address}" in text
-    assert "The button works for one day. If it no longer works, go to " in text
-    assert re.search(r'href="[^"]+/update-password\?key=\w+"[^>]*>Choose my password</a>', html)
-    assert "Frappe" not in text
+    company = str(admin_client.get_doc("Global Defaults", "Global Defaults")["default_company"])
+    host = re.search(r'href="https?://([^/"]+)/update-password\?key=\w+"[^>]*>Choose my password</a>', html)
+    assert host is not None
+    mail = f"{message['Subject']}\n\n{text.strip()}"
+    for actual, stable in ((address, "<login>"), (company, "<company>"), (host[1], "<site>")):
+        mail = mail.replace(actual, stable)
+    assert mail == snapshot
     settings = admin_client.get_doc("System Settings", "System Settings")
     assert int(str(settings["reset_password_link_expiry_duration"])) == 24 * 60 * 60

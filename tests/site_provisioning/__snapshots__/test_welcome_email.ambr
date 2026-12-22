@@ -1,0 +1,8 @@
+# serializer version: 1
+# name: test_a_new_person_is_welcomed_by_their_company_with_a_link_to_choose_a_password
+  '''
+  Welcome to <company>
+  
+  Welcome to <company> <company> Hi Kim, We've made an account for you. It's where you find your jobs and your hours. Choose a password to get in. Choose my password Your login is <login> The button works for one day. If it no longer works, go to <site> and tap "Forgot Password?". If you didn't expect this email, you can ignore it. Sent via ERPNext
+  '''
+# ---
