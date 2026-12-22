@@ -18,6 +18,10 @@ fixtures: list[dict[str, object]] = [
     }
 ]
 
+welcome_email = "site_blueprint.welcome_email.subject"
+after_install = "site_blueprint.welcome_email.set_password_link_lifetime"
+after_migrate = "site_blueprint.welcome_email.set_password_link_lifetime"
+
 override_doctype_class: dict[str, str] = {
     "Role Profile": "site_blueprint.role_profile.BlueprintRoleProfile",
 }

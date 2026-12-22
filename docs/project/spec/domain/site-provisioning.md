@@ -6,7 +6,7 @@ description: Domain model, ownership boundary, and invariants for the site-provi
 
 ## What it is
 
-Owns repeatable, company-agnostic provisioning of uniform role-based access configuration on company ERPNext sites through the `site_blueprint` Frappe application and its inclusion in the bench container image. It manages blueprint Role Profiles, per-DocType custom permission sets, Property Setters (field permission levels and login-rename protection), scoped automatic `Worker` profile assignment on staff-linked login creation, and whitelisted-method access guards (`Material Request` status, pricing helpers, and stock-entry mapping, plus permlevel-protected stock valuation, stock-value, item-detail, customer party-detail, timesheet rate and billing, and employee contact helpers).
+Owns repeatable, company-agnostic provisioning of uniform role-based access configuration on company ERPNext sites through the `site_blueprint` Frappe application and its inclusion in the bench container image. It manages blueprint Role Profiles, per-DocType custom permission sets, Property Setters (field permission levels and login-rename protection), scoped automatic `Worker` profile assignment on staff-linked login creation, the look of the mails about a person's login and the text that welcomes a new person, and whitelisted-method access guards (`Material Request` status, pricing helpers, and stock-entry mapping, plus permlevel-protected stock valuation, stock-value, item-detail, customer party-detail, timesheet rate and billing, and employee contact helpers).
 
 It also owns the bench image's version-bound Frappe patch set applied at image build time: the sign-in provider every site on the bench image serves (`project/erpnext-ops/spec/feature/site-provisioning/mcp-client-sign-in`), and query, filter-lookup, and form-navigation permission enforcement across Frappe `QueryEngine`, `frappe.client.get`, and `frappe.desk.form.utils.get_next` so permlevel-hidden child fields and `if_owner`-restricted records remain protected across all query and lookup routes on every site the image serves.
 
@@ -21,6 +21,7 @@ It does not own business-domain access semantics (`erpnext/spec/access-profiles`
   - Predefined `Role Profile` definitions (`Company Admin`, `Worker`).
   - Per-DocType access customization sets (`Custom DocPerm` full permission tables and `Property Setter` overrides for field permission levels and `User.allow_rename = 0`).
   - Scoped automatic `Worker` profile assignment policy for newly created staff-linked logins.
+  - The mail templates for a person's login: the frame around every such mail, which carries the company's name, and the welcome with the link to choose a password. Password links work for one day.
 - **Identifier:** Frappe application name `site_blueprint`.
 - **Invariants:**
   - **Company-agnostic payload:** Zero company-specific data, tenant references, user accounts, or per-person `User Permission` records exist in the package or are created by installing or migrating it.

@@ -1,5 +1,5 @@
 ---
-description: Invite people to automatic hours with one personal message that installs, connects and starts the phone app, help them when it does not work, and take them out again.
+description: Ask people in a short conversation whether they want automatic hours, give them the steps that install, connect and start the phone app, help them when it does not work, and take them out again.
 activation_trigger: Use when a new person is welcomed at a company that has automatic hours, when an administrator wants people to join them, when a person asks to join, asks what their phone records, has trouble with the app or wants to stop, or when anyone asks where someone is or was.
 visibility: local
 ---
@@ -14,6 +14,8 @@ visibility: local
 
 A person who wants it has their phone record the places they work, so that their hours are
 proposed to them every evening. Each person decides for themselves and can stop at any time.
+The messages below show the size and tone; the words may follow the conversation, while the
+links stay exact.
 
 ## Preconditions
 
@@ -39,24 +41,46 @@ invitation through an administrator: ask one on their behalf.
 
 ### 3. Send the invitation
 
-Send each person this message in their own direct message, addressed by the email of their
-login, in the language the company uses with them. It is one message about one thing, also
-when it is part of welcoming someone new. `<code>` is this person's code. `<address>` is the
-address phones send to, percent-encoded: `https://<company>.traccar.instrukt.ai/`, where
+Write to each person in their own direct message, addressed by the email of their login, in
+the language the company uses with them. When this is part of welcoming someone, it is the
+next thing in that conversation.
+
+First say what it is and ask whether they want it:
+
+```
+There's an app for your phone that keeps track of where you worked. With it, I can fill in your hours, and you only have to check them in the evening. I only use it for your hours, and nobody at <company name> gets to see where you are. If you don't want the app, just tell me your hours. Do you want to use it? If so, is your phone an iPhone or an Android?
+```
+
+When they do, send the steps for their phone. `<code>` is this person's code. `<address>` is
+the address phones send to, percent-encoded: `https://<company>.traccar.instrukt.ai/`, where
 `<company>` is the same name as in the company's ERPNext address.
 
+For an iPhone:
+
 ```
-**Your hours, filled in for you**
+Open this on your phone:
 
-Your phone can remember where you worked. In the evening you get your hours to check, and nothing is booked until you say yes. Open this message on your phone:
+1. [Install the app](https://apps.apple.com/app/id843156974)
+2. [Connect it](org.traccar.client://config?url=<address>&id=<code>&accuracy=medium&distance=75&interval=300&stop_detection=true&buffer=true) and tap OK
+3. [Start it](org.traccar.client://action/start). Tap "Allow While Using App" when it asks for your location, and allow Motion & Fitness too.
 
-1. Install the app: [iPhone](https://apps.apple.com/app/id843156974) or [Android](https://play.google.com/store/apps/details?id=org.traccar.client)
-2. [Connect my phone](org.traccar.client://config?url=<address>&id=<code>&accuracy=medium&distance=75&interval=300&stop_detection=true&buffer=true), then confirm the new settings
-3. [Start recording](org.traccar.client://action/start), and allow location **always**, so it also works with the app closed
-
-It is your choice, and you can [stop](org.traccar.client://action/stop) at any moment. I tell no one where you were, not even the owners: the places only serve to prepare your hours, and are deleted within three months.
-Does a step not work? Tell me, and I'll help.
+Later your iPhone may ask about your location again. Tap "Change to Always Allow" then.
+Say "done" when it's on, and let me know if something doesn't work.
 ```
+
+For Android:
+
+```
+Open this on your phone:
+
+1. [Install the app](https://play.google.com/store/apps/details?id=org.traccar.client)
+2. [Connect it](org.traccar.client://config?url=<address>&id=<code>&accuracy=medium&distance=75&interval=300&stop_detection=true&buffer=true) and tap OK
+3. [Start it](org.traccar.client://action/start). Allow what it asks, and choose "Allow all the time" for your location. Your battery settings open next: find Traccar Client there and turn battery saving off for it.
+
+Say "done" when it's on, and let me know if something doesn't work.
+```
+
+After "done", tell them it is on, and that you will send their hours in the evening.
 
 ### 4. Report to the person who asked
 
@@ -66,7 +90,7 @@ code that is still missing a quarter of an hour later is a fault for the platfor
 
 ### Helping someone
 
-- **"Connect my phone" does nothing:** the app is installed first, and the message is open on
+- **"Connect it" does nothing:** the app is installed first, and the message is open on
   the phone itself. When it still does nothing, send the whole link of step 2 as plain text
   in a message of its own, to copy into the phone's browser.
 - **Nothing was proposed after a working day:** on an iPhone, the location permission of the
@@ -78,15 +102,16 @@ code that is still missing a quarter of an hour later is a fault for the platfor
   record. The lost phone is refused from then on, the person gets a new code within minutes,
   and a new invitation connects the new phone.
 - **What is recorded:** places and times while recording is on. The person sees every
-  proposal built from them first.
+  proposal built from them first. The places only serve to prepare their hours and are
+  deleted within three months.
 - **Where someone is or was:** a conversation cannot read places, for administrators
   either. Say so, and point to the hours that person approved.
 
 ### Taking someone out
 
-The person stops at once with the stop link or by removing the app. No new places arrive, so
-the proposals end, and the places already recorded are deleted within three months, backups
-included. Someone who wants them gone sooner has an administrator's agent clear
+The person stops at once with the [stop](org.traccar.client://action/stop) link, which you
+send when they ask, or by removing the app. No new places arrive, so the proposals end, and
+the places already recorded are deleted within three months, backups included. Someone who wants them gone sooner has an administrator's agent clear
 `attendance_device_id` on their staff record: the places under the old code are then deleted
 within three weeks. From then on the person is asked for their hours like everyone without
 the app. When someone leaves the company and their staff record is marked as left, their
@@ -94,7 +119,7 @@ places are deleted the same way, by itself.
 
 ## Outputs
 
-- One personal invitation per person, and one report to whoever asked.
+- One personal conversation per person, and one report to whoever asked.
 
 ## Recovery
 

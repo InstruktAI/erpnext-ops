@@ -1,0 +1,18 @@
+{%- set address = site_url | replace("https://", "") | replace("http://", "") -%}
+<div style="margin-bottom: 24px; font-size: 22px; line-height: 30px; font-weight: 600; color: #1f2422;">{{ _("Hi {0},").format(first_name | e) }}</div>
+<div style="margin-bottom: 20px; color: #1f2422;">{{ _("We've made an account for you. It's where you find your jobs and your hours.") }}</div>
+<div style="margin-bottom: 32px; color: #1f2422;">{{ _("Choose a password to get in.") }}</div>
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin-bottom: 40px;">
+	<tr>
+		<td class="bp-button" align="center" bgcolor="#1F6F5C" style="border-radius: 8px; background-color: #1f6f5c;">
+			<a href="{{ link }}" style="display: inline-block; padding: 15px 32px; font-size: 18px; line-height: 20px; font-weight: 600; color: #ffffff; text-decoration: none;">{{ _("Choose my password") }}</a>
+		</td>
+	</tr>
+</table>
+<div style="margin-bottom: 20px; color: #1f2422;">{{ _("Your login is {0}").format(user | e) }}</div>
+{%- set site_link = '<a href="' ~ site_url ~ '" style="color: #1f6f5c; text-decoration: underline;">' ~ address ~ "</a>" %}
+<div style="margin-bottom: 72px; color: #1f2422;">
+	{{ _("The button works for one day.") }}
+	{{ _('If it no longer works, go to {0} and tap "Forgot Password?".').format(site_link) }}
+</div>
+<div style="font-size: 15px; line-height: 22px; color: #5c6661;">{{ _("If you didn't expect this email, you can ignore it.") }}</div>

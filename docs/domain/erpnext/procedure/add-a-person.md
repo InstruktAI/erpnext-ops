@@ -57,11 +57,11 @@ the login, that no `User Permission` record was created for it, and that the log
 ### 5. Confirm
 
 Tell the company admin that the person is added and what the person can do once signed in:
-log their hours, the material they take and when they are away. Say that ERPNext mails the
-person a link to set a password when it creates a login, that this login cannot see whether
-that mail went out, and that the person confirms receiving it. If the company admin
-explicitly asks to grant `Company Admin` instead of `Worker`, record that wish as a to-do
-for the system administrator (`erpnext/policy/operating-disciplines`).
+log their hours, the material they take and when they are away. Say that ERPNext has mailed
+the person a link to choose their password, and that you hear from the person whether the
+mail arrived. If the company admin explicitly asks to grant `Company Admin` instead of
+`Worker`, record that wish as a to-do for the system administrator
+(`erpnext/policy/operating-disciplines`).
 
 Then welcome the person: where the company has a procedure for welcoming someone, continue
 with it. It tells them what the company expects of them and what they can set up themselves.
@@ -70,7 +70,7 @@ with it. It tells them what the company expects of them and what they can set up
 
 - A staff record for the person, linked to their own `Worker` login, with no per-person
   `User Permission` records.
-- The company admin knows the person still has to confirm the mail with the link.
+- The company admin knows that the person chooses their own password through the mail.
 
 ## Recovery
 

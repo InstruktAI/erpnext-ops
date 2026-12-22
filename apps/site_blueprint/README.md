@@ -3,7 +3,8 @@
 Generic Frappe application that provisions uniform `Company Admin` and `Worker` access profiles,
 per-DocType custom permission sets, field permission-level Property Setters, automatic `Worker`
 Role Profile assignment on staff-linked login creation, and `User.allow_rename = 0` on company
-ERPNext sites.
+ERPNext sites. It also carries the mail that welcomes a new person in their company's name, and
+lets the password link in it work for one day.
 
 ## Prerequisites
 
