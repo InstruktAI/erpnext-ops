@@ -1,5 +1,5 @@
 ---
-description: Add a person to the company — a staff record, a Worker login created from it without per-person access records, and their usual working days, and what their colleagues need to know about them — when a company admin asks for it.
+description: Add a person to the company — a staff record, a Worker login created from it without per-person access records, their usual working days, and what their colleagues need to know about them — when a company admin asks for it.
 activation_trigger: Use when a company admin says a person joins the company, asks how to add an employee or a worker, or asks why a colleague cannot log in or log their work.
 ---
 
@@ -51,18 +51,27 @@ read it back (`erpnext/principle/role-based-access`, `erpnext/spec/access-profil
 Record the days and hours of step 1 in ERPNext's own weekly schedule. Use the `Shift Type`
 with exactly these hours, or create it with only a name and the two times. Then call
 `hrms.api.roster.create_shift_schedule_assignment` with the staff record, the company, that
-shift type, status `Active`, the day they start as `start_date`, no `end_date`, the weekdays
-in `repeat_on_days` and the frequency `Every Week`. Someone with other hours on some days
-gets one schedule for each set of hours. Read back that the person's
-`Shift Schedule Assignment` is enabled and names the right days.
+shift type, status `Active`, the day they start as `start_date`, an empty `end_date`, the
+weekdays in `repeat_on_days` and the frequency `Every Week`. For someone who already works
+at the company, `start_date` is today. Someone with other hours on some days gets one
+schedule for each set of hours. ERPNext plans a `Shift Assignment` for each run of working
+days, 90 days ahead, and keeps adding to them. Read back that the person's
+`Shift Schedule Assignment` is enabled and that their shift assignments fall on the right
+days.
 
 Where the company has automatic hours, this is what keeps a person's free time private:
 their phone's locations are stored within these days and hours only
 (`erpnext/procedure/invite-to-automatic-hours`).
 
-**When someone's days or hours change later,** remove their old schedule with
-`hrms.api.roster.delete_shift_schedule_assignment` and record the new one from the day it
-starts.
+**When someone's days or hours change later,** end the old schedule and keep its past, so
+that every day stays recorded with the hours that applied on it. This can be done as soon as
+the change is known:
+
+1. Set `enabled` of the old `Shift Schedule Assignment` to 0, so that it plans nothing more.
+2. Of its `Shift Assignment` records, set those that start on or after the first day of the
+   new hours to status `Inactive`. One that started earlier and runs into the new hours gets
+   the day before them as its `end_date`.
+3. Record the new schedule as above, with the first day of the new hours as `start_date`.
 
 ### 5. Create the login from the staff record
 

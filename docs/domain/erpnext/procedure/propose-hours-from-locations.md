@@ -106,10 +106,12 @@ yesterday and still open.
 
 **With nothing to propose, no hours recorded and nothing answered for**, it asks one short
 question: what they worked on and for how long, or whether they did not work. Ask this only
-for a day the person was expected to work: a working day of the company, which is Monday to
-Friday unless the company's knowledge or its holiday list says otherwise, on which they have
-no leave request and no calendar entry saying they are away. To someone who uses the app, add
-that their phone recorded nothing, so that they can check it.
+for a day the person was expected to work, on which they have no leave request, no holiday
+and no calendar entry saying they are away. An active `Shift Assignment` covering the day
+says that they were. Before the first one a person ever had, and for someone who has none,
+it is a working day of the company: Monday to Friday, unless the company's knowledge says
+otherwise. To someone who uses the app, add that their phone recorded nothing, so that they
+can check it.
 
 Everyone else is done and receives nothing.
 

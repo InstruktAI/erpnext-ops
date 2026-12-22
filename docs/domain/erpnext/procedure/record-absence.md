@@ -31,7 +31,8 @@ absence for someone else.
 
 Where the site tracks leave and the person has a staff record, the absence is a leave
 request with the company's leave type that fits what the person says: holiday, illness,
-unpaid time. Otherwise it is a public calendar entry naming the person and the period.
+unpaid time. Otherwise it is a public calendar entry naming the person and the period, with
+the person's staff record among its participants.
 
 ### 3. Establish that it is not recorded yet
 
@@ -40,8 +41,14 @@ Search the person's leave requests and calendar entries for an overlapping perio
 
 ### 4. Record
 
-Record the leave request and leave it open: a person who approves leave decides it. Record
-a calendar entry as public, covering the whole period.
+Record the leave request and leave it open: a person who approves leave decides it. For
+some whole days and one half day, the leave request names the half day in `half_day_date`.
+
+Record a calendar entry as an `Event` with `event_type` `Public`, `event_category` `Other`
+and the staff record in `event_participants` (`reference_doctype` `Employee`). For whole days
+set `all_day` and take the first and the last day as `starts_on` and `ends_on`. Part of a day
+is an entry of its own, with its times and without `all_day`. Automatic hours recognise the
+days someone is away by these fields (`erpnext/procedure/invite-to-automatic-hours`).
 
 Colleagues read the record (`erpnext/spec/access-profiles`). The period and the leave type
 say what they need. Write a reason only when the person wants it there, and never ask for
