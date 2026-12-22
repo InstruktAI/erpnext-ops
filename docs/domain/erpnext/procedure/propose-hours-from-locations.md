@@ -38,8 +38,9 @@ round and covers today up to the time it was due.
 ### 2. Find everyone whose hours belong in
 
 List the active staff records with a login. Leave out people the company's knowledge says do
-not record hours, and people who are not in the company's messaging workspace, because no
-message reaches them there.
+not record hours or keep track of their own: this round helps those who do not get to it.
+Leave out people who are not in the company's messaging workspace as well, because no message
+reaches them there.
 
 List the phones at the location server. A phone's `name` is the ID of its staff record. A
 phone that was never heard from (`lastUpdate` is empty) belongs to someone who does not use
@@ -108,7 +109,11 @@ yesterday and still open.
 **With nothing to propose, no hours recorded and nothing answered for**, it asks one short
 question: what they worked on and for how long, or whether they did not work. Ask this only
 for a day the person was expected to work, on which no leave request, holiday or calendar
-entry says they were away the whole day. Someone who has a submitted `Shift Assignment`
+entry says they were away the whole day. A holiday is a day that
+`hrms.api.get_holidays_for_employee` returns for that person (`call_method`, with their staff
+record as `employee`). Dates on any other holiday list are normal working days: a company
+that works on public holidays can keep them on a list without giving anyone the day off.
+Someone who has a submitted `Shift Assignment`
 (`docstatus` 1) is expected on the days these cover and on no others. For someone who has
 none, it is a working day of the company from the day they joined (`date_of_joining`): Monday
 to Friday, unless the company's knowledge says otherwise. To someone who uses the app, add
@@ -125,8 +130,8 @@ where someone was stays between that person and the round. When there are none, 
 
 ## Outputs
 
-- One message to each person in the messaging workspace whose hours for the day are not in:
-  a proposal to approve, or a question.
+- One message to each person from step 2 whose hours for the day are not in: a proposal to
+  approve, or a question.
 - In the morning, one message to the administrators naming the people whose hours are open.
 - Silence for everyone whose hours are in, or who was away.
 
