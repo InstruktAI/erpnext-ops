@@ -53,9 +53,10 @@ with exactly these hours, or create it with only a name and the two times. Then 
 `hrms.api.roster.create_shift_schedule_assignment` with the staff record, the company, that
 shift type, status `Active`, the day they start as `start_date`, an empty `end_date`, the
 weekdays in `repeat_on_days` and the frequency `Every Week`. For someone who already works
-at the company, `start_date` is today. Someone with other hours on some days gets one
-schedule for each set of hours. ERPNext plans a `Shift Assignment` for each run of working
-days, 90 days ahead, and keeps adding to them. Read back that the person's
+at the company, `start_date` is the first day of last month, or the day they started when
+that is later. Someone with other hours on some days gets one schedule for each set of
+hours. ERPNext plans a `Shift Assignment` for each run of working days, 90 days from
+`start_date`, and adds to them by itself. Read back that the person's
 `Shift Schedule Assignment` is enabled and that their shift assignments fall on the right
 days.
 
@@ -69,13 +70,18 @@ that applied on it:
 
 1. Set `enabled` to 0 on each of the person's `Shift Schedule Assignment` records, so that
    they plan nothing more.
-2. Set each of the person's active `Shift Assignment` records that start after today to
-   status `Inactive`. One that started earlier and runs past today gets today as its
-   `end_date`.
-3. When the new hours start later than tomorrow, record the old ones again as above, from
-   tomorrow and with the day before the new hours as `end_date`. ERPNext may not have
-   planned that far yet.
-4. Record the new ones as above, from their first day.
+2. Cancel each of the person's `Shift Assignment` records that starts after today. One that
+   started earlier and runs past today gets today as its `end_date`.
+3. When the new hours start later than tomorrow, record again what applies until then. Call
+   the same method with the hours that apply, tomorrow as `start_date` and the last day they
+   apply as `end_date`. For someone who has not started yet, `start_date` is their first
+   day. ERPNext leaves a schedule with an end date switched off, and it stays that way.
+4. Record the new hours as in the first paragraph of this step, from their first day.
+
+Read back that the person's shift assignments follow each set of hours in its own period.
+ERPNext plans a period of more than 90 days in the background, so those appear a little
+later. When someone's first day itself moves, correct it on the staff record and record
+their hours again from there in the same way.
 
 ### 5. Create the login from the staff record
 

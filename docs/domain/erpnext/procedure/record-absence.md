@@ -47,7 +47,8 @@ day is `half_day` set, with that day in `half_day_date`, also within a longer le
 Record a calendar entry as an `Event` with `event_type` `Public`, `event_category` `Other`
 and the staff record in `event_participants` (`reference_doctype` `Employee`). For whole days
 set `all_day` and take the first and the last day as `starts_on` and `ends_on`. Part of a day
-is an entry of its own, with its times and without `all_day`. Automatic hours recognise the
+is an entry of its own, with its times and without `all_day`. An absence that comes back is
+an entry for each time, not a repeating one. Automatic hours recognise the
 days someone is away by these fields (`erpnext/procedure/invite-to-automatic-hours`).
 
 Colleagues read the record (`erpnext/spec/access-profiles`). The period and the leave type
