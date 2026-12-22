@@ -43,12 +43,17 @@ Search the person's leave requests and calendar entries for an overlapping perio
 Record the leave request and leave it open: a person who approves leave decides it. Record
 a calendar entry as public, covering the whole period.
 
-Record the reason as the person gives it; colleagues read it (`erpnext/spec/access-profiles`).
+Colleagues read the record (`erpnext/spec/access-profiles`). The period and the leave type
+say what they need. Write a reason only when the person wants it there, and never ask for
+one, above all where someone is ill.
 
 ### 5. Confirm
 
 Read the record back and confirm in one sentence: who, from when to when, and whether it
 still waits for approval.
+
+When the absence touches today or tomorrow and the person told you privately, offer to say in
+the company's work channel that they are away, and post it only after their yes.
 
 ### Asking who is away
 

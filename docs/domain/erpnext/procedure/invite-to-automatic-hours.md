@@ -54,7 +54,7 @@ Your phone can remember where you worked. In the evening you get your hours to c
 2. [Connect my phone](org.traccar.client://config?url=<address>&id=<code>&accuracy=medium&distance=75&interval=300&stop_detection=true&buffer=true), then confirm the new settings
 3. [Start recording](org.traccar.client://action/start), and allow location **always**, so it also works with the app closed
 
-It is your choice, and you can [stop](org.traccar.client://action/stop) at any moment. I tell no one where you were, not even the owners: the places only serve to prepare your hours, and are deleted after two months.
+It is your choice, and you can [stop](org.traccar.client://action/stop) at any moment. I tell no one where you were, not even the owners: the places only serve to prepare your hours, and are deleted within three months.
 Does a step not work? Tell me, and I'll help.
 ```
 
@@ -85,10 +85,12 @@ code that is still missing a quarter of an hour later is a fault for the platfor
 ### Taking someone out
 
 The person stops at once with the stop link or by removing the app. No new places arrive, so
-the proposals end, and the places already recorded are deleted after two months. Someone who
-wants them gone sooner has an administrator's agent clear `attendance_device_id` on their
-staff record: the places under the old code are deleted a week later. When someone leaves the
-company and their staff record is marked as left, the same happens by itself.
+the proposals end, and the places already recorded are deleted within three months, backups
+included. Someone who wants them gone sooner has an administrator's agent clear
+`attendance_device_id` on their staff record: the places under the old code are then deleted
+within three weeks. From then on the person is asked for their hours like everyone without
+the app. When someone leaves the company and their staff record is marked as left, their
+places are deleted the same way, by itself.
 
 ## Outputs
 

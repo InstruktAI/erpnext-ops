@@ -1,6 +1,6 @@
 ---
 description: Record the hours a person worked on a job under their own staff record at the moment they report them, and keep them correctable by that person.
-activation_trigger: Use when a person says how long they worked somewhere, asks which hours are logged for them or for a job, wants to correct hours they logged, or answers hours that were proposed to them.
+activation_trigger: Use when a person says how long they worked somewhere, asks which hours are logged for them or for a job, wants to correct hours they logged, or answers a message that proposes hours or asks for them.
 ---
 
 # Record Work Hours — Procedure
@@ -62,14 +62,17 @@ Read the record back and confirm in one sentence: the job, the day, the hours.
 ### Answering proposed hours
 
 A proposal is an earlier message in the person's own conversation that lists hours found for
-them on a day. "Yes" reports every line that carries a job, as if the person had said it;
+them on a day, or asks what they worked on. "Yes" reports every line that carries a job, as if the person had said it;
 anything else they say changes, adds or removes lines first. Record each line with the start,
 the hours, the project and the activity it names, and travel lines under the travel activity
 they name. Take a break the person mentions off the line it fell in.
 
-Record what is clear and ask again only for the lines that still miss a job. When the person
-says a visit was no work, or wants a line left out, add a comment to their own staff record
-naming the day and the times and that they are answered for, so they are not proposed again.
+Record what is clear and ask again only for the lines that still miss a job. When nothing is
+left to ask and something was not booked, because a visit was no work, a line was left out or
+the person did not work that day, add a comment to their own staff record that keeps it from
+being asked again: "Hours of 3 June checked until 19:00", with the day and the time up to
+which the message covered it. Every colleague can read that comment, so it says nothing else:
+not what was left out, when, or why.
 
 ### Correcting and asking
 
