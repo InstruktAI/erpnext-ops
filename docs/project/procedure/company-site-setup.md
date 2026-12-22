@@ -19,7 +19,7 @@ exposing the bootstrap `Administrator` identity.
   `<company>.erpnext.instrukt.ai`), and its bootstrap `Administrator` credentials are
   reachable through the approved secret channel (`project/erpnext-ops/procedure/create-site`).
 - The company key (`<company>`) and required company details are known, and the company's
-  home exists in `instrukt` (`company/procedure/onboarding/overview`). Deployment
+  home exists in `instrukt` (`ops/procedure/onboarding`). Deployment
   state and bootstrap `Administrator` credentials live in itsUP; the company's MCP server
   declaration and the company's own machine-local secrets live in the company's `instrukt`
   home, never in the company's repository; the `agent-admin` token and its declaration live
@@ -209,7 +209,7 @@ echo secrets into chat, logs, or shell history.
 - [project/erpnext-ops/procedure/customer-onboarding](customer-onboarding.md)
 - [project/erpnext-ops/procedure/create-site](create-site.md)
 - [project/erpnext-ops/procedure/email-account](email-account.md)
-- company/procedure/onboarding/overview
+- ops/procedure/onboarding
 - company/procedure/onboarding/service-connection
 - company/procedure/onboarding/services/erpnext
 - [erpnext/concept/multi-tenancy](../../domain/erpnext/concept/multi-tenancy.md)

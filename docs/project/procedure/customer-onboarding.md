@@ -13,14 +13,14 @@ organization holds the `erpnext` plugin and receives its updates without anyone 
 and the provider holds no seat in the company's Claude organization. What the company is
 and uses in ERPNext is on record as its facts, and its access has been proven by test.
 
-The company itself is onboarded by `company/procedure/onboarding/overview`: its intake, its
+The company itself is onboarded by `ops/procedure/onboarding`: its intake, its
 home on the computer, its knowledge, its messaging connector, its services and the proof
 that a person is answered. That procedure runs this one where the company works with
 ERPNext, before ERPNext is connected as one of the company's services.
 
 ## Preconditions
 
-- The company is being onboarded through `company/procedure/onboarding/overview`, whose
+- The company is being onboarded through `ops/procedure/onboarding`, whose
   intake gave the company's name, key, business owner, organizer, and area owners with their
   canonical email addresses.
 - The system administrator is present to answer the intake.
@@ -258,7 +258,7 @@ their own login and read it back as another.
 - [project/erpnext-ops/adr/0003-site-blueprint-app](../adr/0003-site-blueprint-app.md)
 - [project/erpnext-ops/procedure/create-site](create-site.md)
 - [project/erpnext-ops/procedure/company-site-setup](company-site-setup.md)
-- company/procedure/onboarding/overview
+- ops/procedure/onboarding
 - company/procedure/onboarding/service-connection
 - company/procedure/onboarding/services/erpnext
 - [erpnext/principle/business-and-system](../../domain/erpnext/principle/business-and-system.md)
