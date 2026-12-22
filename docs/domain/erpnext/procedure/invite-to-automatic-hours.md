@@ -105,15 +105,15 @@ code that is still missing a quarter of an hour later is a fault for the platfor
   record. The lost phone is refused from then on, the person gets a new code within minutes,
   and a new invitation connects the new phone.
 - **What is kept:** places and times within the person's own working days and hours in
-  ERPNext, and nothing of a whole day they are away or on holiday there. The app itself does
-  not know when someone works, so it sends all the time; the server throws away the rest
-  before storing it. A day off that is only recorded afterwards is deleted within minutes of
-  recording it. The person sees every proposal built from their places first. The places only
-  serve to prepare their hours and are deleted within three months.
-- **They are away for part of a day:** their usual hours count for that day. When they want
-  nothing kept of the free part, they stop the app for it, with the links below.
-- **They worked late or on a day off:** those hours are not in the proposal. They tell you,
-  and you add them.
+  ERPNext, from the day they start at the company. Nothing is kept of a day they are on
+  holiday or on leave there, also when the leave is for half that day, or of the hours a
+  calendar entry says they are away. The app itself does not know when someone works, so it
+  sends all the time; the server throws away the rest before storing it. Time off that is
+  only recorded afterwards is deleted within minutes of recording it. The person sees every
+  proposal built from their places first. The places only serve to prepare their hours and
+  are deleted within three months.
+- **They worked late, on a day off or half a day:** those hours are not in the proposal. They
+  tell you, and you add them.
 - **They want nothing sent in their free time either:** they stop the app after work with the
   [stop](org.traccar.client://action/stop) link and [start](org.traccar.client://action/start)
   it again when they work.

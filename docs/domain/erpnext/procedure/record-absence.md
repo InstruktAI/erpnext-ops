@@ -41,8 +41,8 @@ Search the person's leave requests and calendar entries for an overlapping perio
 
 ### 4. Record
 
-Record the leave request and leave it open: a person who approves leave decides it. For
-some whole days and one half day, the leave request names the half day in `half_day_date`.
+Record the leave request and leave it open: a person who approves leave decides it. Half a
+day is `half_day` set, with that day in `half_day_date`, also within a longer leave.
 
 Record a calendar entry as an `Event` with `event_type` `Public`, `event_category` `Other`
 and the staff record in `event_participants` (`reference_doctype` `Employee`). For whole days

@@ -68,7 +68,8 @@ every time in the answer. `deviceId` is a list holding the phone's number at the
 
 Places are kept within the person's working hours in ERPNext only. A visit that ends with
 them may have lasted longer: propose it until then, and the person adds what is missing.
-A phone without places on a day off or outside those hours is working as it should.
+A phone without places outside those hours, or on a day with leave, also half a day of it,
+is working as it should.
 
 Leave out what step 3 found answered for, and what is not work by its nature: the night at
 one address, the person's own home, and halts of a few minutes along a trip. A visit still
@@ -106,12 +107,13 @@ yesterday and still open.
 
 **With nothing to propose, no hours recorded and nothing answered for**, it asks one short
 question: what they worked on and for how long, or whether they did not work. Ask this only
-for a day the person was expected to work, on which they have no leave request, no holiday
-and no calendar entry saying they are away. An active `Shift Assignment` covering the day
-says that they were. Before the first one a person ever had, and for someone who has none,
-it is a working day of the company: Monday to Friday, unless the company's knowledge says
-otherwise. To someone who uses the app, add that their phone recorded nothing, so that they
-can check it.
+for a day the person was expected to work, on which no leave request, holiday or calendar
+entry says they were away the whole day. An active `Shift Assignment` covering the day says
+that they were expected. Before the first one a person ever had, and for someone who has
+none, it is a working day of the company from the day they joined (`date_of_joining`): Monday
+to Friday, unless the company's knowledge says otherwise. To someone who uses the app, add
+that their phone recorded nothing, so that they can check it, except on a day with half a
+day of leave: nothing is kept of such a day.
 
 Everyone else is done and receives nothing.
 

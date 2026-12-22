@@ -63,15 +63,19 @@ Where the company has automatic hours, this is what keeps a person's free time p
 their phone's locations are stored within these days and hours only
 (`erpnext/procedure/invite-to-automatic-hours`).
 
-**When someone's days or hours change later,** end the old schedule and keep its past, so
-that every day stays recorded with the hours that applied on it. This can be done as soon as
-the change is known:
+**When someone's days or hours change later,** record it as soon as it is known, with the
+first day of the new hours tomorrow at the earliest. Every day stays recorded with the hours
+that applied on it:
 
-1. Set `enabled` of the old `Shift Schedule Assignment` to 0, so that it plans nothing more.
-2. Of its `Shift Assignment` records, set those that start on or after the first day of the
-   new hours to status `Inactive`. One that started earlier and runs into the new hours gets
-   the day before them as its `end_date`.
-3. Record the new schedule as above, with the first day of the new hours as `start_date`.
+1. Set `enabled` to 0 on each of the person's `Shift Schedule Assignment` records, so that
+   they plan nothing more.
+2. Set each of the person's active `Shift Assignment` records that start after today to
+   status `Inactive`. One that started earlier and runs past today gets today as its
+   `end_date`.
+3. When the new hours start later than tomorrow, record the old ones again as above, from
+   tomorrow and with the day before the new hours as `end_date`. ERPNext may not have
+   planned that far yet.
+4. Record the new ones as above, from their first day.
 
 ### 5. Create the login from the staff record
 
