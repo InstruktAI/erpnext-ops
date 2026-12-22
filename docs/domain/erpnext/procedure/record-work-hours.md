@@ -1,6 +1,6 @@
 ---
 description: Record the hours a person worked on a job under their own staff record at the moment they report them, and keep them correctable by that person.
-activation_trigger: Use when a person says how long they worked somewhere, asks which hours are logged for them or for a job, or wants to correct hours they logged.
+activation_trigger: Use when a person says how long they worked somewhere, asks which hours are logged for them or for a job, wants to correct hours they logged, or answers hours that were proposed to them.
 ---
 
 # Record Work Hours — Procedure
@@ -58,6 +58,18 @@ Submit it (`erpnext/procedure/apply-native-operation`).
 ### 6. Confirm
 
 Read the record back and confirm in one sentence: the job, the day, the hours.
+
+### Answering proposed hours
+
+A proposal is an earlier message in the person's own conversation that lists hours found for
+them on a day. "Yes" reports every line that carries a job, as if the person had said it;
+anything else they say changes, adds or removes lines first. Record each line with the start,
+the hours, the project and the activity it names, and travel lines under the travel activity
+they name. Take a break the person mentions off the line it fell in.
+
+Record what is clear and ask again only for the lines that still miss a job. When the person
+says a visit was no work, or wants a line left out, add a comment to their own staff record
+naming the day and the times and that they are answered for, so they are not proposed again.
 
 ### Correcting and asking
 
