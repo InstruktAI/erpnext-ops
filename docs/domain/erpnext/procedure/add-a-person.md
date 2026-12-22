@@ -1,5 +1,5 @@
 ---
-description: Add a person to the company — a staff record, a Worker login created from it without per-person access records, and what their colleagues need to know about them — when a company admin asks for it.
+description: Add a person to the company — a staff record, a Worker login created from it without per-person access records, and their usual working days, and what their colleagues need to know about them — when a company admin asks for it.
 activation_trigger: Use when a company admin says a person joins the company, asks how to add an employee or a worker, or asks why a colleague cannot log in or log their work.
 ---
 
@@ -12,7 +12,7 @@ activation_trigger: Use when a company admin says a person joins the company, as
 ## Goal
 
 A person who joins the company has a staff record and their own login with the site's
-`Worker` access (`erpnext/spec/access-profiles`), no per-person `User Permission` records,
+`Worker` access (`erpnext/spec/access-profiles`), no per-person `User Permission` records, their usual working days and hours,
 and the details their colleagues need to work with them.
 
 ## Preconditions
@@ -25,8 +25,8 @@ and the details their colleagues need to work with them.
 
 ### 1. Establish who joins and that they are not there yet
 
-Take the person's name, the e-mail address their mail goes to, their job and the day they
-start. Search the staff records and the logins for that name and address
+Take the person's name, the e-mail address their mail goes to, their job, the day they
+start, and which days they usually work, from when until when. Search the staff records and the logins for that name and address
 (`erpnext/procedure/resume-from-native-state`). A staff record that exists is continued from
 where it stands.
 
@@ -46,7 +46,25 @@ Create the staff record for the company with what steps 1 and 2 gave, ensuring
 `Create User Permission` (`create_user_permission`) is **never set** (left off / `0`), and
 read it back (`erpnext/principle/role-based-access`, `erpnext/spec/access-profiles`).
 
-### 4. Create the login from the staff record
+### 4. Record their working days
+
+Record the days and hours of step 1 in ERPNext's own weekly schedule. Use the `Shift Type`
+with exactly these hours, or create it with only a name and the two times. Then call
+`hrms.api.roster.create_shift_schedule_assignment` with the staff record, the company, that
+shift type, status `Active`, the day they start as `start_date`, no `end_date`, the weekdays
+in `repeat_on_days` and the frequency `Every Week`. Someone with other hours on some days
+gets one schedule for each set of hours. Read back that the person's
+`Shift Schedule Assignment` is enabled and names the right days.
+
+Where the company has automatic hours, this is what keeps a person's free time private:
+their phone's locations are stored within these days and hours only
+(`erpnext/procedure/invite-to-automatic-hours`).
+
+**When someone's days or hours change later,** remove their old schedule with
+`hrms.api.roster.delete_shift_schedule_assignment` and record the new one from the day it
+starts.
+
+### 5. Create the login from the staff record
 
 Create the person's login from the staff record with ERPNext's own method for it — without
 setting `Create User Permission` — so the login receives the `Worker` Role Profile
@@ -54,7 +72,7 @@ automatically (`erpnext/spec/access-profiles`), and read back that the staff rec
 the login, that no `User Permission` record was created for it, and that the login holds
 `Worker`.
 
-### 5. Confirm
+### 6. Confirm
 
 Tell the company admin that the person is added and what the person can do once signed in:
 log their hours, the material they take and when they are away. Say that ERPNext has mailed
@@ -70,6 +88,7 @@ with it. It tells them what the company expects of them and what they can set up
 
 - A staff record for the person, linked to their own `Worker` login, with no per-person
   `User Permission` records.
+- The person's usual working days and hours in ERPNext.
 - The company admin knows that the person chooses their own password through the mail.
 
 ## Recovery

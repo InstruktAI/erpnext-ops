@@ -20,6 +20,9 @@ links stay exact.
 ## Preconditions
 
 - The company's services include `traccar`, the location server.
+- Each person to invite has their usual working days and hours in ERPNext
+  (`erpnext/procedure/add-a-person`). Someone without them is asked, or an administrator is,
+  and an administrator's agent records them before the invitation goes out.
 - Each person to invite has an active staff record with their login. Within minutes such a
   record receives a phone code by itself, in the field `attendance_device_id`.
 
@@ -48,7 +51,7 @@ next thing in that conversation.
 First say what it is and ask whether they want it:
 
 ```
-There's an app for your phone that keeps track of where you worked. With it, I can fill in your hours, and you only have to check them in the evening. I only use it for your hours, and nobody at <company name> gets to see where you are. If you don't want the app, just tell me your hours. Do you want to use it? If so, is your phone an iPhone or an Android?
+There's an app for your phone that keeps track of where you worked. With it, I can fill in your hours, and you only have to check them in the evening. I only use it for your hours, and nobody at <company name> gets to see where you are. Outside your working hours and on your days off, nothing is kept. If you don't want the app, just tell me your hours. Do you want to use it? If so, is your phone an iPhone or an Android?
 ```
 
 When they do, send the steps for their phone. `<code>` is this person's code. `<address>` is
@@ -101,9 +104,17 @@ code that is still missing a quarter of an hour later is a fault for the platfor
 - **A lost phone:** an administrator's agent clears `attendance_device_id` on the staff
   record. The lost phone is refused from then on, the person gets a new code within minutes,
   and a new invitation connects the new phone.
-- **What is recorded:** places and times while recording is on. The person sees every
-  proposal built from them first. The places only serve to prepare their hours and are
-  deleted within three months.
+- **What is kept:** places and times within the person's own working days and hours in
+  ERPNext, and nothing of a day they are away or on holiday there. The app itself does not
+  know when someone works, so it sends all the time; the server throws away the rest before
+  storing it. A day off that is only recorded afterwards is deleted within minutes of
+  recording it. The person sees every proposal built from their places first. The places only
+  serve to prepare their hours and are deleted within three months.
+- **They worked late or on a day off:** those hours are not in the proposal. They tell you,
+  and you add them.
+- **They want nothing sent in their free time either:** they stop the app after work with the
+  [stop](org.traccar.client://action/stop) link and [start](org.traccar.client://action/start)
+  it again when they work.
 - **Where someone is or was:** a conversation cannot read places, for administrators
   either. Say so, and point to the hours that person approved.
 

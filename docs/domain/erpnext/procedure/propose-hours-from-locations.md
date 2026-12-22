@@ -66,6 +66,10 @@ The example reads 3 June in a zone one hour ahead of UTC: `from` and `to` are UT
 every time in the answer. `deviceId` is a list holding the phone's number at the server.
 `duration` is in milliseconds. `getReportsTrips` takes the same arguments.
 
+Places are kept within the person's working hours in ERPNext only. A visit that ends with
+them may have lasted longer: propose it until then, and the person adds what is missing.
+A phone without places on a day off or outside those hours is working as it should.
+
 Leave out what step 3 found answered for, and what is not work by its nature: the night at
 one address, the person's own home, and halts of a few minutes along a trip. A visit still
 going on in the evening waits for the morning as a whole: that person's message covers the
