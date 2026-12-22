@@ -63,6 +63,9 @@ that mail went out, and that the person confirms receiving it. If the company ad
 explicitly asks to grant `Company Admin` instead of `Worker`, record that wish as a to-do
 for the system administrator (`erpnext/policy/operating-disciplines`).
 
+Then welcome the person: where the company has a procedure for welcoming someone, continue
+with it. It tells them what the company expects of them and what they can set up themselves.
+
 ## Outputs
 
 - A staff record for the person, linked to their own `Worker` login, with no per-person

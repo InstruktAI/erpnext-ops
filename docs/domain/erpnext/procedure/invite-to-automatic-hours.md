@@ -1,6 +1,6 @@
 ---
 description: Invite people to automatic hours with one personal message that installs, connects and starts the phone app, help them when it does not work, and take them out again.
-activation_trigger: Use when an administrator wants people to join automatic hours, when a person asks to join, asks what their phone records, has trouble with the app or wants to stop, or when anyone asks where someone is or was.
+activation_trigger: Use when a new person is welcomed at a company that has automatic hours, when an administrator wants people to join them, when a person asks to join, asks what their phone records, has trouble with the app or wants to stop, or when anyone asks where someone is or was.
 visibility: local
 ---
 
@@ -17,10 +17,9 @@ proposed to them every evening. Each person decides for themselves and can stop 
 
 ## Preconditions
 
-- The company's services include a location server, and its description names the address
-  phones send to.
-- Each person to invite has an active staff record with their login and the code of their
-  phone in the field `attendance_device_id`.
+- The company's services include `traccar`, the location server.
+- Each person to invite has an active staff record with their login. Within minutes such a
+  record receives a phone code by itself, in the field `attendance_device_id`.
 
 ## Steps
 
@@ -41,37 +40,43 @@ invitation through an administrator: ask one on their behalf.
 ### 3. Send the invitation
 
 Send each person this message in their own direct message, addressed by the email of their
-login, in the language the company uses with them. `<address>` is the address phones send
-to, percent-encoded; `<code>` is this person's code.
+login, in the language the company uses with them. It is one message about one thing, also
+when it is part of welcoming someone new. `<code>` is this person's code. `<address>` is the
+address phones send to, percent-encoded: `https://<company>.traccar.instrukt.ai/`, where
+`<company>` is the same name as in the company's ERPNext address.
 
 ```
 **Your hours, filled in for you**
 
-Your phone can remember where you worked. Every evening you get your hours to check. Nothing is booked until you say yes.
+Your phone can remember where you worked. In the evening you get your hours to check, and nothing is booked until you say yes. Open this message on your phone:
 
 1. Install the app: [iPhone](https://apps.apple.com/app/id843156974) or [Android](https://play.google.com/store/apps/details?id=org.traccar.client)
 2. [Connect my phone](org.traccar.client://config?url=<address>&id=<code>&accuracy=medium&distance=75&interval=300&stop_detection=true&buffer=true), then confirm the new settings
 3. [Start recording](org.traccar.client://action/start), and allow location **always**, so it also works with the app closed
 
-Joining is your choice. Only the evening and morning round reads the places, to prepare your hours, and older places are deleted automatically. [Stop recording](org.traccar.client://action/stop) works at any moment.
-
-Open this message on your phone. If "Connect my phone" does nothing, copy this line into your phone's browser:
-org.traccar.client://config?url=<address>&id=<code>&accuracy=medium&distance=75&interval=300&stop_detection=true&buffer=true
+It is your choice, and you can [stop](org.traccar.client://action/stop) at any moment. I tell no one where you were, not even the owners: the places only serve to prepare your hours, and are deleted after two months.
+Does a step not work? Tell me, and I'll help.
 ```
 
 ### 4. Report to the person who asked
 
-Name who received an invitation, and who did not with what is missing: a staff record, a
-login on it, or a phone code. A company administrator adds the first two
-(`erpnext/procedure/add-a-person`); the platform operator adds the code.
+Name who received an invitation, and who did not with what is missing. A company
+administrator adds a staff record or the login on it (`erpnext/procedure/add-a-person`). A
+code that is still missing a quarter of an hour later is a fault for the platform operator.
 
 ### Helping someone
 
+- **"Connect my phone" does nothing:** the app is installed first, and the message is open on
+  the phone itself. When it still does nothing, send the whole link of step 2 as plain text
+  in a message of its own, to copy into the phone's browser.
 - **Nothing was proposed after a working day:** on an iPhone, the location permission of the
   app is set to "Always" in the phone's settings; on Android, the app is also exempt from
   battery saving. In the app, "Continuous tracking" is on.
 - **A new phone:** the same invitation works again. The old phone stops recording first,
   because two phones with one code read as one person jumping between places.
+- **A lost phone:** an administrator's agent clears `attendance_device_id` on the staff
+  record. The lost phone is refused from then on, the person gets a new code within minutes,
+  and a new invitation connects the new phone.
 - **What is recorded:** places and times while recording is on. The person sees every
   proposal built from them first.
 - **Where someone is or was:** a conversation cannot read places, for administrators
@@ -79,22 +84,22 @@ login on it, or a phone code. A company administrator adds the first two
 
 ### Taking someone out
 
-The person stops at once with the stop link or by removing the app. An administrator's agent
-then clears `attendance_device_id` on the staff record, which ends the proposals, and asks
-the platform operator to remove the phone from the location server, which deletes the places
-it recorded. The same applies when someone leaves the company.
+The person stops at once with the stop link or by removing the app. No new places arrive, so
+the proposals end, and the places already recorded are deleted after two months. Someone who
+wants them gone sooner has an administrator's agent clear `attendance_device_id` on their
+staff record: the places under the old code are deleted a week later. When someone leaves the
+company and their staff record is marked as left, the same happens by itself.
 
 ## Outputs
 
 - One personal invitation per person, and one report to whoever asked.
-- For someone who stops: an empty code, and the removal requested from the platform operator.
 
 ## Recovery
 
 - **A message cannot be delivered to someone:** name them in the report with the reason
   given, and leave their code out of it.
-- **A code ended up where others can read it:** ask the platform operator for a new code for
-  that person, then invite them again.
+- **A code ended up where others can read it:** an administrator's agent clears it on the
+  staff record. The person gets a new one within minutes; invite them again.
 
 ## See Also
 

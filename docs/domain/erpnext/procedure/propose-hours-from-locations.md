@@ -22,8 +22,8 @@ person answers, by the agent in that person's own conversation
 
 - The round runs unattended, with the company's own login to ERPNext and to the server that
   receives the phone locations.
-- A person takes part when their active staff record carries both their login and the code
-  of their phone in the field `attendance_device_id`
+- Every active staff record with a login carries a phone code in `attendance_device_id`. A
+  person takes part once they connected their phone with it
   (`erpnext/procedure/invite-to-automatic-hours`).
 
 ## Steps
@@ -37,6 +37,8 @@ covers the previous day; a later run is the evening round and covers today.
 
 List the active staff records with a login and a phone code. List the phones at the
 location server and join each to its staff record: the phone's `uniqueId` equals the code.
+A phone that was never heard from (`lastUpdate` is empty) belongs to someone who has not
+joined; leave them out.
 
 ### 3. Read the day from the phone
 
@@ -66,8 +68,9 @@ is left, this person is done.
 ### 5. Match each visit to a job
 
 Compare the address with the addresses of customers and projects, and with the tasks
-planned for that person around that day. The looked-up address can be a few houses off, so
-the same street and town, together with a job that is open there, is a match. Several
+planned for that person around that day. A looked-up address names the nearest known house,
+street or building, which can be the neighbours, so the same street and town, together with
+a job that is open there, is a match. Several
 possible jobs, or none, is a question for the person who was there: name the address and
 the times and ask what it was.
 
@@ -80,7 +83,7 @@ agent that reads the answer knows only what this message says, so it carries:
 - one line per visit: start and end time, hours, the job in the person's own terms with
   its project's ID, and the activity;
 - travel between work places as lines of their own, under the company's travel activity;
-- each question from step 5 on its own line, with address and times;
+- each question from step 5 on its own line, with the times and the address as "near" it;
 - that breaks are still included, and that the person can name them;
 - the total, and how to answer: "yes" to approve, or what to change.
 
@@ -105,10 +108,11 @@ When there are none, send nothing.
   the administrators in one sentence that today's hours could not be prepared, and stop. A
   proposal built on half the information looks complete to the person approving it.
 - **A staff record's code matches no phone at the server:** continue with the others and
-  name that person to the administrators in the morning message, as someone whose phone is
-  not registered.
+  name that person to the administrators in the morning message, as someone whose phone the
+  platform operator has to look at.
 - **A phone that takes part has recorded nothing for several working days:** ask its owner
-  in their direct message whether the app is still switched on, once per interruption.
+  in their direct message whether they stopped or the app was switched off, once per
+  interruption.
 - **Stops come back without an address:** propose the times and ask the person where they
   were.
 
