@@ -79,6 +79,16 @@ day up to the moment the visit began. When that leaves nothing to propose, they 
 message this evening. A gap inside a working day is named in the
 proposal as time the phone did not record.
 
+Someone's home is the `current_address` of their staff record: an address or, for a home
+without one, its coordinates as `latitude, longitude`. Compare coordinates with the
+`latitude` and `longitude` of a stop and with where a trip starts and ends. A stop within
+about 150 metres is at home. A phone notices only after a while that it is on the move, so
+the first trip of the day can start up to a kilometre from home and still be the drive from
+home. Being at home is not a visit still going on: the message then covers the day up to
+the time this run was due. The drives from home to the first work place and from the last
+one back home are not travel between work places. Leave them out, unless the company's
+knowledge says that they count as hours.
+
 ### 5. Match each visit to a job
 
 Compare the address with the addresses of customers and projects, and with the tasks
@@ -102,6 +112,8 @@ yesterday and still open.
 - one line per visit: start and end time, hours, the job in the person's own terms with
   its project's ID, and the activity;
 - travel between work places as lines of their own, under the company's travel activity;
+- when drives from or to home were left out, one line that says so with their times, so that
+  the person can add them;
 - each question from step 5 on its own line, with the times and the address as "near" it;
 - that breaks are still included, and that the person can name them;
 - the total, and how to answer: "yes" to approve, or what to change.
