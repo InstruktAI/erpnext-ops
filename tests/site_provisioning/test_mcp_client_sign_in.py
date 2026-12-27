@@ -2,10 +2,8 @@
 
 import base64
 import hashlib
-import json
 import re
 import secrets
-import subprocess
 import uuid
 from functools import partial
 from html.parser import HTMLParser
@@ -111,94 +109,12 @@ def _parse_consent_page(html: str) -> tuple[str, str, str]:
     return parser.form_action, parser.csrf_token, parser.denial_href
 
 
-def _docker_python(admin: FrappeSandboxClient, script: str, *args: str) -> str:
-    # docker exec is the container boundary for sandbox site_config.json edits and gunicorn worker reload.
-    command = (
-        "docker",
-        "exec",
-        admin.config.bench_container,
-        "/home/frappe/frappe-bench/env/bin/python",
-        "-c",
-        script,
-        *args,
-    )
-    completed = subprocess.run(command, capture_output=True, text=True, check=True)
-    return completed.stdout
-
-
 def _read_site_config(admin: FrappeSandboxClient) -> JsonObject:
-    raw = _docker_python(
-        admin,
-        "import json, sys; from pathlib import Path; "
-        "print(Path('/home/frappe/frappe-bench/sites', sys.argv[1], 'site_config.json').read_text(encoding='utf-8'))",
-        admin.config.site,
-    )
-    return _as_dict(json.loads(raw), "site_config.json")
+    return admin.read_site_config()
 
 
 def _write_site_config_and_reload(admin: FrappeSandboxClient, config_data: JsonObject) -> None:
-    payload = json.dumps(config_data, indent=1) + "\n"
-    _docker_python(
-        admin,
-        """
-import os, signal, sys, time
-from pathlib import Path
-
-site, payload = sys.argv[1], sys.argv[2]
-cfg_path = Path("/home/frappe/frappe-bench/sites", site, "site_config.json")
-cfg_path.write_text(payload, encoding="utf-8")
-
-def find_gunicorn() -> tuple[int, set[int]]:
-    self_pid = os.getpid()
-    procs: dict[int, int] = {}
-    for entry in os.listdir("/proc"):
-        if not entry.isdigit():
-            continue
-        pid = int(entry)
-        if pid == self_pid:
-            continue
-        try:
-            args = [part.decode("utf-8", "ignore") for part in Path(f"/proc/{pid}/cmdline").read_bytes().split(bytes([0])) if part]
-            if "frappe.app:application" not in args or not any("gunicorn" in arg for arg in args):
-                continue
-            stat_text = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8")
-            ppid = int(stat_text.rsplit(")", 1)[1].split()[1])
-            procs[pid] = ppid
-        except OSError:
-            continue
-    masters = [pid for pid, ppid in procs.items() if ppid not in procs]
-    if len(masters) != 1:
-        raise RuntimeError(f"expected one gunicorn master process, found {masters} from {procs}")
-    master = masters[0]
-    workers = {pid for pid in procs if pid != master}
-    return master, workers
-
-master, old_workers = find_gunicorn()
-os.kill(master, signal.SIGHUP)
-deadline = time.monotonic() + 20.0
-while time.monotonic() < deadline:
-    _, current_workers = find_gunicorn()
-    if current_workers and current_workers.isdisjoint(old_workers):
-        break
-    time.sleep(0.05)
-else:
-    raise RuntimeError(f"timed out waiting for gunicorn worker reload (old={old_workers})")
-""",
-        admin.config.site,
-        payload,
-    )
-    anon = admin.new_anonymous_session()
-    try:
-        for _ in range(40):
-            try:
-                resp = anon.request("GET", OPENID_CONFIG_PATH)
-                if resp.status_code == 200:
-                    return
-            except requests.RequestException:
-                pass
-        raise RuntimeError("timed out waiting for reloaded gunicorn worker to answer HTTP")
-    finally:
-        anon.close()
+    admin.write_site_config_and_reload(config_data)
 
 
 def _track_site_config_restore(admin: FrappeSandboxClient, cleanup: CleanupTracker) -> JsonObject:

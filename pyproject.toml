@@ -13,6 +13,12 @@ dev = [
   "pytest==9.2.0",
   "requests==2.34.2",
   "tenacity==9.2.1",
+  "cryptography==51.0.1",
+  "flit-core==3.12.0",
+  "packaging==26.4",
+  "google-auth==2.63.7",
+  "google-auth-oauthlib==1.6.0",
+  "google-api-python-client==2.204.1",
   "types-requests==2.33.0.20261030",
   "syrupy==7.0.4",
 ]
@@ -31,13 +37,35 @@ extend-select = ["PLC0415"]
 strict = true
 python_version = "3.12"
 explicit_package_bases = true
+mypy_path = ["apps/calendar_publisher"]
 
 [[tool.mypy.overrides]]
 module = ["frappe", "frappe.*"]
 ignore_missing_imports = true
 
+[[tool.mypy.overrides]]
+module = [
+  "flit_core",
+  "flit_core.*",
+  "google",
+  "google.*",
+  "google_auth_httplib2",
+  "google_auth_httplib2.*",
+  "google_auth_oauthlib",
+  "google_auth_oauthlib.*",
+  "googleapiclient",
+  "googleapiclient.*",
+  "httplib2",
+  "oauthlib",
+  "oauthlib.*",
+  "requests_oauthlib",
+  "requests_oauthlib.*",
+]
+ignore_missing_imports = true
+follow_imports = "skip"
+
 [tool.pytest.ini_options]
-pythonpath = ["."]
+pythonpath = [".", "apps/calendar_publisher"]
 testpaths = ["tests"]
 addopts = "--strict-markers"
 markers = [

@@ -1,0 +1,161 @@
+# serializer version: 1
+# name: test_preview_reports_destination_audience_sanitized_entries_and_diff_without_mutations
+  '''
+  Company: acme
+  Mapping: people_absences (enabled=false)
+  Destination: people-acme@group.calendar.google.com (ownership=owned)
+  Audience: people (groups=all-staff@acme.invalid)
+  Planned: create=3 update=1 delete=1 unchanged=1 unrelated_preserved=1
+    + [2026-07-01..2026-07-02) Elena away
+    + [2026-07-02..2026-07-03) Elena away (half day)
+    + [2026-07-03..2026-07-04) Elena away
+    = [2026-07-08..2026-07-09) Bram away
+    ~ [2026-07-10..2026-07-12) Bram away
+    - [2026-07-12..2026-07-13) managed absence entry (id=<deleted-event-id>)
+  '''
+# ---
+# name: test_provider_outage_isolates_sibling_mapping_and_surfaces_observable_redacted_alerts
+  dict({
+    'alert_delivery_errors': 1,
+    'alerts': list([
+      dict({
+        'company_key': 'iso-co',
+        'episode_key': 'calendar-publisher:iso-co:ops_absences:transient',
+        'failure_class': 'transient',
+        'freshness': '<utc-timestamp>',
+        'mapping_id': 'ops_absences',
+        'recovery_action': 'retry-on-next-bounded-run',
+        'retryable': True,
+      }),
+    ]),
+    'api_calls': dict({
+      'admin': 0,
+      'calendar': 8,
+      'oauth': 1,
+      'source': 1,
+    }),
+    'auth_health': 'healthy',
+    'result': dict({
+      'failure_class': 'transient',
+      'metrics': dict({
+        'created': 1,
+        'deleted': 0,
+        'errors': 1,
+        'unchanged': 0,
+        'updated': 0,
+      }),
+      'retryable': True,
+      'schema_version': 1,
+      'state_dirty': False,
+      'state_schema_version': 1,
+      'status': 'partial',
+    }),
+  })
+# ---
+# name: test_synthetic_audience_lifecycle_enrollment_visibility_role_change_and_offboarding
+  dict({
+    'desktop_items': list([
+      dict({
+        'attendees': list([
+        ]),
+        'description': '',
+        'end': dict({
+          'date': '2026-12-03',
+        }),
+        'id': '<published-event-id>',
+        'location': '',
+        'reminders': dict({
+          'overrides': list([
+          ]),
+          'useDefault': False,
+        }),
+        'start': dict({
+          'date': '2026-12-01',
+        }),
+        'summary': 'Clara away',
+        'transparency': 'opaque',
+        'visibility': 'default',
+      }),
+      dict({
+        'attendees': list([
+        ]),
+        'description': '',
+        'end': dict({
+          'date': '2026-12-06',
+        }),
+        'id': 'zzz-private-control',
+        'location': '',
+        'reminders': dict({
+          'overrides': list([
+          ]),
+          'useDefault': False,
+        }),
+        'start': dict({
+          'date': '2026-12-05',
+        }),
+        'summary': 'Busy',
+        'transparency': None,
+        'visibility': 'private',
+      }),
+    ]),
+    'desktop_timeZone': 'UTC',
+    'mobile_items': list([
+      dict({
+        'attendees': list([
+        ]),
+        'description': '',
+        'end': dict({
+          'date': '2026-12-03',
+        }),
+        'reminders': dict({
+          'overrides': list([
+          ]),
+          'useDefault': False,
+        }),
+        'start': dict({
+          'date': '2026-12-01',
+        }),
+        'summary': 'Clara away',
+        'visibility': 'default',
+      }),
+      dict({
+        'attendees': list([
+        ]),
+        'description': '',
+        'end': dict({
+          'date': '2026-12-06',
+        }),
+        'reminders': dict({
+          'overrides': list([
+          ]),
+          'useDefault': False,
+        }),
+        'start': dict({
+          'date': '2026-12-05',
+        }),
+        'summary': 'Busy',
+        'visibility': 'private',
+      }),
+    ]),
+  })
+# ---
+# name: test_unchanged_verified_release_operates_across_two_isolated_synthetic_companies
+  dict({
+    'alpha': '''
+      Company: alpha
+      Mapping: people_absences (enabled=true)
+      Destination: alpha-people@group.calendar.google.com (ownership=owned)
+      Audience: crew (groups=crew@alpha.invalid)
+      Planned: create=1 update=0 delete=0 unchanged=0 unrelated_preserved=0
+        + [2026-06-15..2026-06-17) Ines out of office
+    ''',
+    'beta': '''
+      Company: beta
+      Mapping: people_absences (enabled=true)
+      Destination: beta-staff@group.calendar.google.com (ownership=owned)
+      Audience: staff (groups=all@beta.invalid)
+      Planned: create=1 update=0 delete=0 unchanged=0 unrelated_preserved=0
+        + [2026-06-18..2026-06-19) Devon partial day off
+    ''',
+  })
+# ---

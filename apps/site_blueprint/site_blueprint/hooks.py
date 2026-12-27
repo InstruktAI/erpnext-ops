@@ -13,9 +13,13 @@ required_apps: list[str] = ["erpnext", "hrms"]
 
 fixtures: list[dict[str, object]] = [
     {
+        "dt": "Role",
+        "filters": [["name", "=", "Calendar Publisher Read"]],
+    },
+    {
         "dt": "Role Profile",
         "filters": [["name", "in", ["Company Admin", "Worker"]]],
-    }
+    },
 ]
 
 welcome_email = "site_blueprint.welcome_email.subject"
@@ -160,3 +164,7 @@ doc_events: dict[str, dict[str, str]] = {
         "before_validate": "site_blueprint.user_hooks.assign_worker_profile_for_employee",
     }
 }
+
+auth_hooks: list[str] = [
+    "site_blueprint.calendar_source.restrict_calendar_publisher_request",
+]

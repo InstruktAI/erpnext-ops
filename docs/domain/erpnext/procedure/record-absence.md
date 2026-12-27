@@ -55,6 +55,11 @@ Colleagues read the record (`erpnext/spec/access-profiles`). The period and the 
 say what they need. Write a reason only when the person wants it there, and never ask for
 one, above all where someone is ill.
 
+When the company enables external absence calendar publication, only submitted approved
+leave requests project outward (with approved display name, a generic away label, and
+dates), leaving leave reasons, fallback calendar entries, native absence recording, and
+automatic-hours workflows unchanged.
+
 ### 5. Confirm
 
 Read the record back and confirm in one sentence: who, from when to when, and whether it

@@ -10,6 +10,8 @@ Owns repeatable, company-agnostic provisioning of uniform role-based access conf
 
 It also owns the bench image's version-bound Frappe patch set applied at image build time: the sign-in provider every site on the bench image serves (`project/erpnext-ops/spec/feature/site-provisioning/mcp-client-sign-in`), and query, filter-lookup, and form-navigation permission enforcement across Frappe `QueryEngine`, `frappe.client.get`, and `frappe.desk.form.utils.get_next` so permlevel-hidden child fields and `if_owner`-restricted records remain protected across all query and lookup routes on every site the image serves.
 
+In addition, `site_blueprint` owns the narrow GET-only approved-absence source projection endpoint and authentication-time confinement hook for a site's dedicated non-Desk calendar-publisher integration identity (`erpnext/spec/company-layout`), enforcing server-side site and accounting-company binding, approved-only record and field minimization, deterministic keyset pagination with snapshot generation validation, and denial of all other routes, methods, dispatch overrides, and writes.
+
 It does not own business-domain access semantics (`erpnext/spec/access-profiles`), per-company onboarding customizations (`project/erpnext-ops/procedure/customer-onboarding`), or fleet and site lifecycle operations (`project/erpnext-ops/procedure/create-site`).
 
 ## Canonical fields

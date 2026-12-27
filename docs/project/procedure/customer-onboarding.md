@@ -104,12 +104,15 @@ Onboard the confirmed `Company Admin` recipient(s) from step 1 and assign them t
 `System Manager` stays exclusively with the system administrator's login and the dedicated
 `agent-admin` login (`erpnext/principle/business-and-system`).
 
+
 Create the system administrator's own login on the site under the system administrator's
 canonical address, the same on every site, and grant it every enabled role of the site that
 can be assigned to a login (reading those roles from the site at that moment; never hand-pick
-them, and keep ERPNext's system-assigned and staff-only roles untouched). Refresh those
-roles whenever an application is installed or a role is added or enabled on the site, and
-repeat the system administrator's row of the closing test in step 9.
+them, and keep ERPNext's system-assigned, staff-only, and dedicated integration-only roles
+such as `Calendar Publisher Read` untouched). Refresh those roles whenever an application is
+installed or a role is added or enabled on the site, and repeat the system administrator's
+row of the closing test in step 9.
+
 
 Each person receives a mail with a link to choose their password. The link works for one
 day, which the site blueprint sets (`project/erpnext-ops/design/architecture/site-blueprint-packaging`).

@@ -25,6 +25,7 @@ VERSION = re.compile(r"^v\d+\.\d+\.\d+$")
 LINT_PATHS = (
     "tools",
     "apps/site_blueprint",
+    "apps/calendar_publisher",
     "image/install_local_app.py",
     "image/apply_frappe_patches.py",
     "tests",

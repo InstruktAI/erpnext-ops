@@ -1,4 +1,4 @@
-"""Scenario-bound sandbox acceptance tests for site_blueprint (UC-APP1 through UC-APP10)."""
+"""Scenario-bound sandbox acceptance tests for site_blueprint (UC-APP1 through UC-APP11)."""
 
 import json
 import subprocess
@@ -29,6 +29,7 @@ PERM_ACTIONS = (
 )
 SYSTEM_ASSIGNED_ROLES = frozenset({"Administrator", "All", "Desk User", "Guest"})
 STAFF_ONLY_ROLES = frozenset({"Employee", "Employee Self Service"})
+INTEGRATION_ONLY_ROLES = frozenset({"Calendar Publisher Read"})
 
 
 def _uid() -> str:
@@ -2126,10 +2127,11 @@ def test_system_administrator_reach_and_controlled_profile_assignment(
         for row in admin_client.list_docs("Role", fields=["name"], filters={"disabled": 0})
         if _as_str(row.get("name"))
     }
-    assignable_roles = enabled_roles - SYSTEM_ASSIGNED_ROLES - STAFF_ONLY_ROLES
+    assignable_roles = enabled_roles - SYSTEM_ASSIGNED_ROLES - STAFF_ONLY_ROLES - INTEGRATION_ONLY_ROLES
     sysadmin_effective_roles = assignable_roles | {"All", "Desk User"}
 
     sysadmin_email = f"sysadmin-{token}@sandbox.invalid"
+    sysadmin_password = f"SysAdminPw!{token}"
     admin_client.create_doc(
         "User",
         {
@@ -2138,13 +2140,37 @@ def test_system_administrator_reach_and_controlled_profile_assignment(
             "send_welcome_email": 0,
             "enabled": 1,
             "user_type": "System User",
-            "new_password": f"SysAdminPw!{token}",
+            "new_password": sysadmin_password,
             "roles": [{"role": role} for role in sorted(assignable_roles)],
         },
     )
     cleanup.track_doc("User", sysadmin_email)
     created_sysadmin = admin_client.get_doc("User", sysadmin_email)
     assert assignable_roles.issubset(_extract_roles(created_sysadmin))
+
+    # Prove actual authenticated login reach for the dedicated System Administrator (and confirm
+    # an unbound System Manager carrying Calendar Publisher Read is never locked out of ordinary
+    # administration while still being refused the dedicated publisher endpoint).
+    sysadmin_client = cleanup.track_client(admin_client.new_session_for(sysadmin_email, sysadmin_password))
+    assert sysadmin_client.list_docs("Company", fields=["name"], limit=1)
+    if "Calendar Publisher Read" in enabled_roles:
+        sysadmin_with_pub_email, sysadmin_with_pub_client = _create_sandbox_user(
+            admin_client,
+            cleanup,
+            prefix="sysadmin-pubrole",
+            password=f"SysAdminPubPw!{token}",
+            roles=["System Manager", "Calendar Publisher Read"],
+        )
+        assert sysadmin_with_pub_email
+        assert sysadmin_with_pub_client.list_docs("Company", fields=["name"], limit=1)
+        assert (
+            sysadmin_with_pub_client.request(
+                "GET",
+                "/api/method/site_blueprint.calendar_source.list_approved_absences",
+                params={"company": company},
+            ).status_code
+            == 403
+        )
 
     # Effective-reach diff across every DocType on the site (Custom DocPerm overrides standard DocPerm per DocType).
     all_doctypes = {
@@ -3476,3 +3502,541 @@ def test_timesheet_and_employee_contact_helpers_withhold_hidden_values_from_work
     assert len(worker_amended_logs) == 1 and _as_float(worker_amended_view.get("total_billable_amount")) == 0.0
     assert _as_float(worker_amended_logs[0].get("billing_rate")) == 0.0
     assert _as_float(worker_amended_logs[0].get("billing_amount")) == 0.0
+
+
+@pytest.mark.integration
+@pytest.mark.spec(SPEC_ID, "UC-APP11")
+def test_dedicated_calendar_publisher_identity_reads_only_minimized_approved_absences_and_refuses_excluded_access(
+    admin_client: FrappeSandboxClient,
+    cleanup: CleanupTracker,
+) -> None:
+    """UC-APP11: Dedicated non-Desk integration identity reads paginated minimized approved absences via real Frappe routing and is refused all excluded access."""
+    company, _ = _ensure_sandbox_company(admin_client)
+    token = _uid()
+    site_fqdn = admin_client.config.site.lower()
+
+    # Ensure site_blueprint Role fixture and auth_hooks are synced on the sandbox site.
+    installed_apps = admin_client.run_bench("list-apps")
+    if "site_blueprint" not in installed_apps:
+        admin_client.run_bench("install-app", "site_blueprint")
+    admin_client.run_bench("migrate")
+    assert admin_client.get_doc_response("Role", "Calendar Publisher Read").status_code == 200
+
+    prior_enable_mcp = _as_int(admin_client.get_doc("System Settings", "System Settings").get("enable_mcp"))
+    cleanup.track_restore(
+        lambda: admin_client.update_doc("System Settings", "System Settings", {"enable_mcp": prior_enable_mcp})
+    )
+    if prior_enable_mcp != 1:
+        admin_client.update_doc("System Settings", "System Settings", {"enable_mcp": 1})
+
+    pub_email = f"cal-publisher-{token}@sandbox.invalid"
+    over_email = f"cal-overpriv-{token}@sandbox.invalid"
+
+    # Ensure site_config.json has a persisted encryption_key and calendar_publisher_bindings,
+    # and reload all Gunicorn workers BEFORE issuing API keys so every serving worker encrypts
+    # and decrypts api_secret and enforces bindings from the identical site configuration.
+    admin_client.run_bench("execute", "frappe.utils.password.get_encryption_key")
+    site_cfg = admin_client.read_site_config()
+    assert _as_str(site_cfg.get("encryption_key")), "expected persisted encryption_key in site_config.json"
+    had_prior_bindings = "calendar_publisher_bindings" in site_cfg
+    raw_prior_bindings = site_cfg.get("calendar_publisher_bindings")
+    prior_bindings: dict[str, object] = (
+        {str(k): v for k, v in raw_prior_bindings.items()} if isinstance(raw_prior_bindings, dict) else {}
+    )
+
+    def _restore_bindings() -> None:
+        latest_cfg = admin_client.read_site_config()
+        if had_prior_bindings:
+            latest_cfg["calendar_publisher_bindings"] = prior_bindings
+        else:
+            latest_cfg.pop("calendar_publisher_bindings", None)
+        admin_client.write_site_config_and_reload(latest_cfg)
+
+    cleanup.track_restore(_restore_bindings)
+    updated_bindings: dict[str, object] = dict(prior_bindings)
+    updated_bindings[pub_email] = {
+        "company": company,
+        "site_fqdn": site_fqdn,
+        "display_name_field": "first_name",
+    }
+    updated_bindings[over_email] = {
+        "company": company,
+        "site_fqdn": site_fqdn,
+        "display_name_field": "first_name",
+    }
+    updated_site_cfg = dict(site_cfg)
+    updated_site_cfg["calendar_publisher_bindings"] = updated_bindings
+    admin_client.write_site_config_and_reload(updated_site_cfg)
+
+    # Create a dedicated Website User holding ONLY Calendar Publisher Read (no Desk User / Employee).
+    admin_client.create_doc(
+        "User",
+        {
+            "email": pub_email,
+            "first_name": f"CalPub{token}",
+            "user_type": "Website User",
+            "enabled": 1,
+            "send_welcome_email": 0,
+            "roles": [{"role": "Calendar Publisher Read"}],
+        },
+    )
+    cleanup.track_doc("User", pub_email)
+    pub_keys_resp = admin_client.call_method(
+        "frappe.core.doctype.user.user.generate_keys",
+        json_body={"user": pub_email},
+    )
+    assert pub_keys_resp.status_code == 200
+    pub_api_secret = _as_str(pub_keys_resp.json().get("message", {}).get("api_secret"))
+    pub_api_key = _as_str(admin_client.get_doc("User", pub_email).get("api_key"))
+    assert pub_api_key and pub_api_secret
+
+    # Also create an over-privileged user holding both Calendar Publisher Read and Desk User (must be refused).
+    admin_client.create_doc(
+        "User",
+        {
+            "email": over_email,
+            "first_name": f"CalOver{token}",
+            "user_type": "System User",
+            "enabled": 1,
+            "send_welcome_email": 0,
+            "roles": [{"role": "Calendar Publisher Read"}, {"role": "Desk User"}],
+        },
+    )
+    cleanup.track_doc("User", over_email)
+    over_keys_resp = admin_client.call_method(
+        "frappe.core.doctype.user.user.generate_keys",
+        json_body={"user": over_email},
+    )
+    assert over_keys_resp.status_code == 200
+    over_api_secret = _as_str(over_keys_resp.json().get("message", {}).get("api_secret"))
+    over_api_key = _as_str(admin_client.get_doc("User", over_email).get("api_key"))
+    assert over_api_key and over_api_secret
+
+    # Seed a second accounting Company on the same site to prove cross-company exclusion during ordinary reads.
+    primary_company_doc = admin_client.get_doc("Company", company)
+    company_currency = _as_str(primary_company_doc.get("default_currency")) or "EUR"
+    company_country = _as_str(primary_company_doc.get("country")) or "Netherlands"
+    other_company = f"Other Co {token}"
+    admin_client.create_doc(
+        "Company",
+        {
+            "company_name": other_company,
+            "abbr": f"O{token[:4].upper()}",
+            "default_currency": company_currency,
+            "country": company_country,
+        },
+    )
+    cleanup.track_doc("Company", other_company)
+
+    def _cleanup_other_company_claim_accounts() -> None:
+        # HRMS v16's Company on_update hook appends an Expense Claim Account child row for
+        # the new company to each Expense Claim Type; strip only rows referencing this
+        # fixture's second company before CleanupTracker deletes it.
+        claim_types = admin_client.list_docs("Expense Claim Type", fields=["name"])
+        for row in claim_types:
+            ect_name = _as_str(row.get("name"))
+            if not ect_name:
+                continue
+            ect_doc = admin_client.get_doc("Expense Claim Type", ect_name)
+            accounts = _as_dict_list(ect_doc.get("accounts"))
+            filtered = [acct for acct in accounts if _as_str(acct.get("company")) != other_company]
+            if len(filtered) != len(accounts):
+                admin_client.update_doc("Expense Claim Type", ect_name, {"accounts": filtered})
+
+    cleanup.track_restore(_cleanup_other_company_claim_accounts)
+
+    # Establish a Holiday List and submitted Holiday List Assignments for both the primary and
+    # second accounting companies when absent so HRMS v16 leave validation resolves holidays
+    # cleanly regardless of sandbox pre-seeding.
+    holiday_list = _as_str(
+        admin_client.create_doc(
+            "Holiday List",
+            {
+                "holiday_list_name": f"CalPub Holidays {token}",
+                "from_date": "2025-01-01",
+                "to_date": "2026-12-31",
+            },
+        )["name"]
+    )
+    cleanup.track_doc("Holiday List", holiday_list)
+    if not admin_client.list_docs(
+        "Holiday List Assignment",
+        fields=["name"],
+        filters={"applicable_for": "Company", "assigned_to": company, "docstatus": 1},
+        limit=1,
+    ):
+        primary_hla = _as_str(
+            admin_client.create_doc(
+                "Holiday List Assignment",
+                {
+                    "applicable_for": "Company",
+                    "assigned_to": company,
+                    "holiday_list": holiday_list,
+                    "from_date": "2025-01-01",
+                },
+            )["name"]
+        )
+        cleanup.track_doc("Holiday List Assignment", primary_hla)
+        assert admin_client.submit_doc_response("Holiday List Assignment", primary_hla).status_code == 200
+    other_hla = _as_str(
+        admin_client.create_doc(
+            "Holiday List Assignment",
+            {
+                "applicable_for": "Company",
+                "assigned_to": other_company,
+                "holiday_list": holiday_list,
+                "from_date": "2025-01-01",
+            },
+        )["name"]
+    )
+    cleanup.track_doc("Holiday List Assignment", other_hla)
+    assert admin_client.submit_doc_response("Holiday List Assignment", other_hla).status_code == 200
+
+    # Seed Employees (with private personal details), Leave Type, Leave Applications (bound + other company), Event, and Timesheet.
+    gender = _first_doc_name(admin_client, "Gender")
+    emp1 = _as_str(
+        admin_client.create_doc(
+            "Employee",
+            {
+                "first_name": f"Robin{token}",
+                "last_name": "SecretSurname",
+                "gender": gender,
+                "date_of_birth": "1990-05-10",
+                "date_of_joining": "2025-01-10",
+                "company": company,
+                "status": "Active",
+                "personal_email": f"robin-{token}@private.invalid",
+            },
+        )["name"]
+    )
+    cleanup.track_doc("Employee", emp1)
+    emp2 = _as_str(
+        admin_client.create_doc(
+            "Employee",
+            {
+                "first_name": f"Sora{token}",
+                "last_name": "PrivateSurname",
+                "gender": gender,
+                "date_of_birth": "1992-07-14",
+                "date_of_joining": "2025-01-10",
+                "company": company,
+                "status": "Active",
+                "personal_email": f"sora-{token}@private.invalid",
+            },
+        )["name"]
+    )
+    cleanup.track_doc("Employee", emp2)
+    emp_other = _as_str(
+        admin_client.create_doc(
+            "Employee",
+            {
+                "first_name": f"ForeignEmp{token}",
+                "last_name": "OtherCompanySurname",
+                "gender": gender,
+                "date_of_birth": "1993-08-20",
+                "date_of_joining": "2025-01-10",
+                "company": other_company,
+                "status": "Active",
+                "personal_email": f"foreign-{token}@private.invalid",
+            },
+        )["name"]
+    )
+    cleanup.track_doc("Employee", emp_other)
+
+    leave_type = _as_str(
+        admin_client.create_doc(
+            "Leave Type",
+            {
+                "leave_type_name": f"PrivateMedical-{token}",
+                "allow_negative": 1,
+                "is_lwp": 1,
+                "include_holiday": 1,
+            },
+        )["name"]
+    )
+    cleanup.track_doc("Leave Type", leave_type)
+
+    created_leaves: list[str] = []
+
+    def _cleanup_leave_dependents() -> None:
+        if not created_leaves:
+            return
+        for leave_name in reversed(created_leaves):
+            resp = admin_client.get_doc_response("Leave Application", leave_name)
+            if resp.status_code == 200:
+                data = resp.json().get("data")
+                if isinstance(data, dict) and _as_int(data.get("docstatus")) == 1:
+                    cancel_resp = admin_client.cancel_doc_response("Leave Application", leave_name)
+                    assert cancel_resp.status_code == 200, (
+                        f"failed to cancel Leave Application {leave_name}: {cancel_resp.text[:300]}"
+                    )
+        linked_attendance = admin_client.list_docs(
+            "Attendance",
+            fields=["name", "docstatus"],
+            filters={"leave_application": ["in", created_leaves]},
+        )
+        for att in linked_attendance:
+            att_name = _as_str(att.get("name"))
+            if not att_name:
+                continue
+            if _as_int(att.get("docstatus")) == 1:
+                admin_client.cancel_doc_response("Attendance", att_name)
+            admin_client.delete_doc("Attendance", att_name)
+        linked_ledger = admin_client.list_docs(
+            "Leave Ledger Entry",
+            fields=["name", "docstatus"],
+            filters={"transaction_type": "Leave Application", "transaction_name": ["in", created_leaves]},
+        )
+        for entry in linked_ledger:
+            entry_name = _as_str(entry.get("name"))
+            if not entry_name:
+                continue
+            if _as_int(entry.get("docstatus")) == 1:
+                admin_client.cancel_doc_response("Leave Ledger Entry", entry_name)
+            admin_client.delete_doc("Leave Ledger Entry", entry_name)
+
+    cleanup.track_restore(_cleanup_leave_dependents)
+
+    def _create_leave(
+        employee: str,
+        *,
+        leave_company: str = company,
+        from_date: str,
+        to_date: str,
+        status: str,
+        description: str,
+        half_day: int = 0,
+        half_day_date: str | None = None,
+        submit: bool = False,
+        cancel: bool = False,
+    ) -> str:
+        payload: JsonObject = {
+            "employee": employee,
+            "company": leave_company,
+            "leave_type": leave_type,
+            "from_date": from_date,
+            "to_date": to_date,
+            "half_day": half_day,
+            "status": status,
+            "description": description,
+        }
+        if half_day_date is not None:
+            payload["half_day_date"] = half_day_date
+        name = _as_str(admin_client.create_doc("Leave Application", payload)["name"])
+        created_leaves.append(name)
+        cleanup.track_doc("Leave Application", name)
+        if submit:
+            assert admin_client.submit_doc_response("Leave Application", name).status_code == 200
+        if cancel:
+            assert admin_client.cancel_doc_response("Leave Application", name).status_code == 200
+        return name
+
+    lap_app_1 = _create_leave(
+        emp1,
+        from_date="2026-06-01",
+        to_date="2026-06-02",
+        status="Approved",
+        description=f"Private surgery {token}",
+        submit=True,
+    )
+    lap_app_2 = _create_leave(
+        emp2,
+        from_date="2026-06-10",
+        to_date="2026-06-10",
+        status="Approved",
+        description=f"Private clinic {token}",
+        half_day=1,
+        half_day_date="2026-06-10",
+        submit=True,
+    )
+    lap_app_3 = _create_leave(
+        emp1,
+        from_date="2026-06-12",
+        to_date="2026-06-13",
+        status="Approved",
+        description=f"Private notes {token}",
+        submit=True,
+    )
+    lap_other_company = _create_leave(
+        emp_other,
+        leave_company=other_company,
+        from_date="2026-06-08",
+        to_date="2026-06-09",
+        status="Approved",
+        description=f"Foreign company leave {token}",
+        submit=True,
+    )
+    lap_open = _create_leave(
+        emp1, from_date="2026-06-15", to_date="2026-06-15", status="Open", description="Open leave"
+    )
+    lap_rejected = _create_leave(
+        emp1,
+        from_date="2026-06-16",
+        to_date="2026-06-16",
+        status="Rejected",
+        description="Rejected leave",
+        submit=True,
+    )
+    lap_cancelled = _create_leave(
+        emp1,
+        from_date="2026-06-17",
+        to_date="2026-06-17",
+        status="Approved",
+        description="Cancelled leave",
+        submit=True,
+        cancel=True,
+    )
+
+    fallback_event = _as_str(
+        admin_client.create_doc(
+            "Event",
+            {
+                "subject": f"Fallback Away {token}",
+                "starts_on": "2026-06-20 09:00:00",
+                "event_type": "Public",
+            },
+        )["name"]
+    )
+    cleanup.track_doc("Event", fallback_event)
+
+    activity_type = _as_str(
+        admin_client.create_doc("Activity Type", {"activity_type": f"CalPub Activity {token}"})["name"]
+    )
+    cleanup.track_doc("Activity Type", activity_type)
+    seeded_timesheet = _as_str(
+        admin_client.create_doc(
+            "Timesheet",
+            {
+                "company": company,
+                "employee": emp1,
+                "currency": company_currency,
+                "time_logs": [
+                    {
+                        "activity_type": activity_type,
+                        "from_time": "2026-06-03 08:00:00",
+                        "hours": 2.0,
+                        "is_billable": 0,
+                    }
+                ],
+            },
+        )["name"]
+    )
+    cleanup.track_doc("Timesheet", seeded_timesheet)
+
+    pub_client = cleanup.track_client(admin_client.new_anonymous_session())
+    pub_headers = {"Authorization": f"token {pub_api_key}:{pub_api_secret}"}
+    over_headers = {"Authorization": f"token {over_api_key}:{over_api_secret}"}
+    endpoint = "/api/method/site_blueprint.calendar_source.list_approved_absences"
+
+    # Positive paginated keyset read through real Frappe HTTP routing & auth_hooks.
+    all_items: list[JsonObject] = []
+    after_name: str | None = None
+    expected_gen: str | None = None
+    pages_seen = 0
+    for _ in range(50):
+        params: dict[str, str] = {"company": company, "page_size": "2"}
+        if after_name is not None:
+            params["after_name"] = after_name
+        if expected_gen is not None:
+            params["expected_generation"] = expected_gen
+        resp = pub_client.request("GET", endpoint, params=params, headers=pub_headers)
+        assert resp.status_code == 200, f"expected 200 from pinned Frappe projection endpoint: {resp.text[:300]}"
+        page = resp.json()["message"]
+        assert page["contract_version"] == "1"
+        assert page["site_fqdn"] == site_fqdn
+        assert page["company"] == company
+        assert page["authenticated_user"] == pub_email
+        assert page["display_name_field"] == "first_name"
+        if expected_gen is None:
+            expected_gen = _as_str(page["generation"])
+            assert len(expected_gen) == 64
+        else:
+            assert page["generation"] == expected_gen
+        pages_seen += 1
+        all_items.extend(_as_dict_list(page.get("items")))
+        if not page.get("has_more"):
+            break
+        after_name = _as_str(page.get("next_cursor"))
+        assert after_name
+    assert pages_seen >= 2
+
+    by_source = {_as_str(item.get("source_name")): item for item in all_items}
+    assert {lap_app_1, lap_app_2, lap_app_3}.issubset(by_source.keys())
+    for excluded_name in (lap_open, lap_rejected, lap_cancelled, lap_other_company):
+        assert excluded_name not in by_source
+    # Prove every single returned leave belongs strictly to the bound accounting company.
+    for returned_source in by_source:
+        leave_doc = admin_client.get_doc("Leave Application", returned_source)
+        assert _as_str(leave_doc.get("company")) == company
+    assert by_source[lap_app_1] == {
+        "source_name": lap_app_1,
+        "employee_id": emp1,
+        "display_name": f"Robin{token}",
+        "from_date": "2026-06-01",
+        "to_date": "2026-06-02",
+        "half_day": False,
+        "half_day_date": None,
+    }
+    assert by_source[lap_app_2] == {
+        "source_name": lap_app_2,
+        "employee_id": emp2,
+        "display_name": f"Sora{token}",
+        "from_date": "2026-06-10",
+        "to_date": "2026-06-10",
+        "half_day": True,
+        "half_day_date": "2026-06-10",
+    }
+    raw_payload = json.dumps(all_items)
+    for forbidden in (
+        f"Private surgery {token}",
+        f"Private clinic {token}",
+        f"PrivateMedical-{token}",
+        "SecretSurname",
+        f"robin-{token}@private.invalid",
+        f"Fallback Away {token}",
+        f"ForeignEmp{token}",
+        f"Foreign company leave {token}",
+    ):
+        assert forbidden not in raw_payload
+
+    # Negative probes against real Frappe routes, params, cmd overrides, other company, MCP, writes, and Desk User.
+    assert pub_client.request("GET", "/api/resource/Leave%20Application", headers=pub_headers).status_code == 403
+    assert pub_client.request("GET", "/api/resource/Employee", headers=pub_headers).status_code == 403
+    assert pub_client.request("GET", "/api/resource/Event", headers=pub_headers).status_code == 403
+    assert pub_client.request("GET", "/api/resource/Timesheet", headers=pub_headers).status_code == 403
+    assert (
+        pub_client.request(
+            "GET", endpoint, params={"company": company, "fields": '["description"]'}, headers=pub_headers
+        ).status_code
+        == 403
+    )
+    assert (
+        pub_client.request("GET", endpoint, params={"cmd": "frappe.client.get_list"}, headers=pub_headers).status_code
+        == 403
+    )
+    assert (
+        pub_client.request(
+            "GET",
+            endpoint,
+            params={"company": company},
+            json_body={"cmd": "frappe.client.get_list"},
+            headers=pub_headers,
+        ).status_code
+        == 403
+    )
+    assert (
+        pub_client.request("GET", endpoint, params={"company": other_company}, headers=pub_headers).status_code == 403
+    )
+    assert (
+        pub_client.request(
+            "POST", "/api/v2/mcp", json_body={"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, headers=pub_headers
+        ).status_code
+        == 403
+    )
+    assert (
+        pub_client.request(
+            "POST", "/api/resource/Event", json_body={"subject": "denied"}, headers=pub_headers
+        ).status_code
+        == 403
+    )
+    assert pub_client.request("GET", endpoint, params={"company": company}, headers=over_headers).status_code == 403
