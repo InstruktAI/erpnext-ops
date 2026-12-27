@@ -23,12 +23,8 @@ It does not own business-domain access semantics (`erpnext/spec/access-profiles`
   - Predefined `Role Profile` definitions (`Company Admin`, `Worker`).
   - Per-DocType access customization sets (`Custom DocPerm` full permission tables and `Property Setter` overrides for field permission levels and `User.allow_rename = 0`).
   - Scoped automatic `Worker` profile assignment policy for newly created staff-linked logins.
-<!-- planned-change:welcome-mail-next-steps -->
-  - The mail templates for a person's login: the frame around every such mail, which carries the company's name, and the welcome with the link to choose a password. Password links work for one day.
-<!-- change:welcome-mail-next-steps -->
   - The mail templates for a person's login: the frame around every such mail, which carries the company's name, and the welcome with the link to choose a password. Password links work for one day.
   - The welcome mail settings: the names of the company's team chat and of its assistant, which the welcome uses to say what happens next (`project/erpnext-ops/spec/feature/site-provisioning/new-person-welcome`). The package ships them empty.
-<!-- /planned-change:welcome-mail-next-steps -->
 - **Identifier:** Frappe application name `site_blueprint`.
 - **Invariants:**
   - **Company-agnostic payload:** Zero company-specific data, tenant references, user accounts, or per-person `User Permission` records exist in the package or are created by installing or migrating it.
@@ -92,9 +88,7 @@ This context emits no platform or domain events; it consumes only in-process Fra
 
 - `project/erpnext-ops/spec/feature/site-provisioning/access-profile-provisioning`: Repeatable provisioning, idempotent migration, scoped automatic `Worker` assignment, login-rename protection, and runtime enforcement of `Company Admin`, `Worker`, and `System Administrator` access boundaries (`UC-APP1` through `UC-APP10`).
 - `project/erpnext-ops/spec/feature/site-provisioning/mcp-client-sign-in`: Issuer-verified sign-in from a person's own MCP client discovered from the site's MCP endpoint, consent denial, and refusal when the site's public address cannot be trusted (`UC-MCS1`, `UC-MCS2`, `UC-MCS4`).
-<!-- planned:welcome-mail-next-steps -->
 - `project/erpnext-ops/spec/feature/site-provisioning/new-person-welcome`: The mail that gives a new person the link to choose their password and tells them what happens next. It has no use case of its own.
-<!-- /planned:welcome-mail-next-steps -->
 
 ## Governing designs and decisions
 
@@ -115,9 +109,7 @@ This context emits no platform or domain events; it consumes only in-process Fra
 
 - [project/erpnext-ops/spec/feature/site-provisioning/access-profile-provisioning](../feature/site-provisioning/access-profile-provisioning.md)
 - [project/erpnext-ops/spec/feature/site-provisioning/mcp-client-sign-in](../feature/site-provisioning/mcp-client-sign-in.md)
-<!-- planned:welcome-mail-next-steps -->
 - [project/erpnext-ops/spec/feature/site-provisioning/new-person-welcome](../feature/site-provisioning/new-person-welcome.md)
-<!-- /planned:welcome-mail-next-steps -->
 - [project/erpnext-ops/design/architecture/site-blueprint-packaging](../../design/architecture/site-blueprint-packaging.md)
 - [project/erpnext-ops/design/architecture/sign-in-provider](../../design/architecture/sign-in-provider.md)
 - [project/erpnext-ops/adr/0003-site-blueprint-app](../../adr/0003-site-blueprint-app.md)

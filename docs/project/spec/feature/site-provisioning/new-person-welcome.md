@@ -1,6 +1,5 @@
 ---
 description: The mail a new person gets from their company's ERPNext site — the link to choose a password, and what happens after it in the company's team chat.
-delivered_by: [welcome-mail-next-steps]
 ---
 
 # New Person Welcome — Spec
