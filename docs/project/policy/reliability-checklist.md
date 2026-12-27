@@ -1,6 +1,5 @@
 ---
 description: Live checks that a change to a named area must pass, each earned by a failure that really happened here.
-delivered_by: [bootstrap-live-verification]
 ---
 
 # Reliability Checklist — Policy

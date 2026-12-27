@@ -1,6 +1,5 @@
 ---
 description: Where and how a change to this repository is verified live — its surfaces, the disposable ERPNext slot, the mission handoff, the evidence a run leaves, and what no run can show.
-delivered_by: [bootstrap-live-verification]
 ---
 
 # Verification Substrate — Spec
