@@ -18,7 +18,6 @@ from calendar_publisher.crypto import (
     EnvelopeContext,
     atomic_write_private_file,
     decrypt_grant_envelope,
-    encrypt_grant_envelope,
     generate_key,
 )
 from calendar_publisher.google_auth import (
@@ -29,6 +28,8 @@ from calendar_publisher.google_auth import (
     GOOGLE_RUNTIME_ADOPTED_SCOPE,
     GOOGLE_RUNTIME_CALENDAR_READ_SCOPE,
     GOOGLE_RUNTIME_OWNED_SCOPE,
+    OAuthGrant,
+    persist_oauth_grant_file,
 )
 from calendar_publisher.locking import resolve_effective_lock_path
 from calendar_publisher.models import (
@@ -147,24 +148,22 @@ def _setup_company_fixture(
     atomic_write_private_file(creds_dir / CREDENTIAL_SLOT_ERP_API_TOKEN, erp_token.encode("utf-8"))
     atomic_write_private_file(key_file, envelope_key.hex().encode("ascii"))
 
-    grant_payload: dict[str, object] = {
-        "account_email": publisher_email,
-        "account_subject": f"sub-{publisher_email}",
-        "client_id": client_id,
-        "client_secret": client_secret,
-        "refresh_token": refresh_token,
-        "scopes": list(grant_scopes),
-        "token_uri": f"{google_url}/oauth2/token",
-    }
-    if encrypt_grant:
-        ctx = EnvelopeContext(
-            company_key=company_key,
-            app_id=PACKAGE_NAME,
-            account_id=publisher_email,
+    persist_oauth_grant_file(
+        OAuthGrant(
             client_id=client_id,
-        )
-        grant_payload = encrypt_grant_envelope(grant_payload, key=envelope_key, context=ctx)
-    _write_json(creds_dir / CREDENTIAL_SLOT_GOOGLE_OAUTH_GRANT, grant_payload)
+            client_secret=client_secret,
+            refresh_token=refresh_token,
+            account_email=publisher_email,
+            account_subject=f"sub-{publisher_email}",
+            scopes=tuple(grant_scopes),
+            token_uri=f"{google_url}/oauth2/token",
+        ),
+        target_path=creds_dir / CREDENTIAL_SLOT_GOOGLE_OAUTH_GRANT,
+        company_key=company_key,
+        encrypted=encrypt_grant,
+        envelope_key=envelope_key if encrypt_grant else None,
+        app_id=PACKAGE_NAME,
+    )
 
     mappings: list[dict[str, object]] = (
         mappings_override
@@ -385,29 +384,23 @@ def test_pre_activation_validation_enforces_bindings_negative_access_ownership_a
         # Insufficient scope (calendar.events.owned on admin-owned calendar) fails closed.
         creds_dir = Path(env["INSTRUKT_APP_CREDENTIALS_DIR"])
         grant_path = creds_dir / CREDENTIAL_SLOT_GOOGLE_OAUTH_GRANT
-        saved_encrypted_grant = grant_path.read_text(encoding="utf-8")
+        saved_encrypted_grant = grant_path.read_bytes()
         envelope_key = bytes.fromhex(key_file.read_text(encoding="utf-8").strip())
-        ctx = EnvelopeContext(
-            company_key="northwind",
-            app_id=PACKAGE_NAME,
-            account_id="cal-pub@northwind.invalid",
-            client_id="cid-nw",
-        )
-        _write_json(
-            grant_path,
-            encrypt_grant_envelope(
-                {
-                    "account_email": "cal-pub@northwind.invalid",
-                    "account_subject": "sub-pub",
-                    "client_id": "cid-nw",
-                    "client_secret": "csec-nw",
-                    "refresh_token": "rt-nw",
-                    "scopes": list(DEFAULT_OWNED_SCOPES),
-                    "token_uri": f"{google_url}/oauth2/token",
-                },
-                key=envelope_key,
-                context=ctx,
+        persist_oauth_grant_file(
+            OAuthGrant(
+                account_email="cal-pub@northwind.invalid",
+                account_subject="sub-pub",
+                client_id="cid-nw",
+                client_secret="csec-nw",
+                refresh_token="rt-nw",
+                scopes=tuple(DEFAULT_OWNED_SCOPES),
+                token_uri=f"{google_url}/oauth2/token",
             ),
+            target_path=grant_path,
+            company_key="northwind",
+            encrypted=True,
+            envelope_key=envelope_key,
+            app_id=PACKAGE_NAME,
         )
         assert cli.main([CommandName.CHECK.value], env=env) == int(ExitCode.CONFIG_ERROR)
         assert (
@@ -415,21 +408,21 @@ def test_pre_activation_validation_enforces_bindings_negative_access_ownership_a
         )
 
         # Administrative scope on runtime grant fails closed.
-        _write_json(
-            grant_path,
-            encrypt_grant_envelope(
-                {
-                    "account_email": "cal-pub@northwind.invalid",
-                    "account_subject": "sub-pub",
-                    "client_id": "cid-nw",
-                    "client_secret": "csec-nw",
-                    "refresh_token": "rt-nw",
-                    "scopes": [GOOGLE_ADMIN_CALENDAR_SCOPE, GOOGLE_OPENID_SCOPE, GOOGLE_EMAIL_SCOPE],
-                    "token_uri": f"{google_url}/oauth2/token",
-                },
-                key=envelope_key,
-                context=ctx,
+        persist_oauth_grant_file(
+            OAuthGrant(
+                account_email="cal-pub@northwind.invalid",
+                account_subject="sub-pub",
+                client_id="cid-nw",
+                client_secret="csec-nw",
+                refresh_token="rt-nw",
+                scopes=(GOOGLE_ADMIN_CALENDAR_SCOPE, GOOGLE_OPENID_SCOPE, GOOGLE_EMAIL_SCOPE),
+                token_uri=f"{google_url}/oauth2/token",
             ),
+            target_path=grant_path,
+            company_key="northwind",
+            encrypted=True,
+            envelope_key=envelope_key,
+            app_id=PACKAGE_NAME,
         )
         assert cli.main([CommandName.CHECK.value], env=env) == int(ExitCode.CONFIG_ERROR)
         assert (
@@ -437,21 +430,24 @@ def test_pre_activation_validation_enforces_bindings_negative_access_ownership_a
         )
 
         # Plaintext runtime grant outside protected guest tmpfs custody fails closed.
-        _write_json(
-            grant_path,
-            {
-                "account_email": "cal-pub@northwind.invalid",
-                "account_subject": "sub-pub",
-                "client_id": "cid-nw",
-                "client_secret": "csec-nw",
-                "refresh_token": "rt-nw",
-                "scopes": list(DEFAULT_ADOPTED_SCOPES),
-                "token_uri": f"{google_url}/oauth2/token",
-            },
+        persist_oauth_grant_file(
+            OAuthGrant(
+                account_email="cal-pub@northwind.invalid",
+                account_subject="sub-pub",
+                client_id="cid-nw",
+                client_secret="csec-nw",
+                refresh_token="rt-nw",
+                scopes=tuple(DEFAULT_ADOPTED_SCOPES),
+                token_uri=f"{google_url}/oauth2/token",
+            ),
+            target_path=grant_path,
+            company_key="northwind",
+            encrypted=False,
+            app_id=PACKAGE_NAME,
         )
         assert cli.main([CommandName.CHECK.value], env=env) == int(ExitCode.AUTH_ERROR)
         assert json.loads(result_file.read_text(encoding="utf-8"))["failure_class"] == FailureClass.AUTH_ERROR.value
-        grant_path.write_text(saved_encrypted_grant, encoding="utf-8")
+        atomic_write_private_file(grant_path, saved_encrypted_grant)
 
         # Overbroad public ACL on destination calendar fails closed.
         cal.acls["default"] = {"id": "default", "role": "reader", "scope": {"type": "default", "value": ""}}
@@ -1298,26 +1294,21 @@ def test_administrative_provisioning_separate_oauth_rotation_and_key_reencryptio
         admin_key_file = tmp_path / "admin.key"
         atomic_write_private_file(admin_key_file, admin_key.hex().encode("ascii"))
         admin_grant_file = tmp_path / "admin-grant.json"
-        _write_json(
-            admin_grant_file,
-            encrypt_grant_envelope(
-                {
-                    "account_email": "admin@adm.invalid",
-                    "account_subject": "sub-admin",
-                    "client_id": "cid-admin",
-                    "client_secret": "csec-admin",
-                    "refresh_token": "rt-admin",
-                    "scopes": [GOOGLE_ADMIN_CALENDAR_SCOPE],
-                    "token_uri": f"{google_url}/oauth2/token",
-                },
-                key=admin_key,
-                context=EnvelopeContext(
-                    company_key="adm",
-                    app_id=PACKAGE_NAME,
-                    account_id="admin@adm.invalid",
-                    client_id="cid-admin",
-                ),
+        persist_oauth_grant_file(
+            OAuthGrant(
+                account_email="admin@adm.invalid",
+                account_subject="sub-admin",
+                client_id="cid-admin",
+                client_secret="csec-admin",
+                refresh_token="rt-admin",
+                scopes=(GOOGLE_ADMIN_CALENDAR_SCOPE,),
+                token_uri=f"{google_url}/oauth2/token",
             ),
+            target_path=admin_grant_file,
+            company_key="adm",
+            encrypted=True,
+            envelope_key=admin_key,
+            app_id=PACKAGE_NAME,
         )
         common_admin_args = [
             "--admin-grant-file",
@@ -1806,7 +1797,7 @@ def test_administrative_provisioning_separate_oauth_rotation_and_key_reencryptio
                 encrypt_grant=True,
             )
             grant_path = Path(env["INSTRUKT_APP_CREDENTIALS_DIR"]) / CREDENTIAL_SLOT_GOOGLE_OAUTH_GRANT
-            grant_path.write_text(pub_grant_out.read_text(encoding="utf-8"), encoding="utf-8")
+            atomic_write_private_file(grant_path, pub_grant_out.read_bytes())
             env["ERPNEXT_CALENDAR_PUBLISHER_KEY_FILE"] = str(pub_key_v1_file)
 
             new_key = generate_key()
@@ -2330,26 +2321,21 @@ def test_synthetic_audience_lifecycle_enrollment_visibility_role_change_and_offb
         admin_key_file = tmp_path / "admin.key"
         atomic_write_private_file(admin_key_file, admin_key.hex().encode("ascii"))
         admin_grant_file = tmp_path / "admin-grant.json"
-        _write_json(
-            admin_grant_file,
-            encrypt_grant_envelope(
-                {
-                    "account_email": "admin@aud.invalid",
-                    "account_subject": "sub-admin",
-                    "client_id": "cid-aud-admin",
-                    "client_secret": "csec-aud-admin",
-                    "refresh_token": "rt-aud-admin",
-                    "scopes": [GOOGLE_ADMIN_CALENDAR_SCOPE],
-                    "token_uri": f"{google_url}/oauth2/token",
-                },
-                key=admin_key,
-                context=EnvelopeContext(
-                    company_key="aud-co",
-                    app_id=PACKAGE_NAME,
-                    account_id="admin@aud.invalid",
-                    client_id="cid-aud-admin",
-                ),
+        persist_oauth_grant_file(
+            OAuthGrant(
+                account_email="admin@aud.invalid",
+                account_subject="sub-admin",
+                client_id="cid-aud-admin",
+                client_secret="csec-aud-admin",
+                refresh_token="rt-aud-admin",
+                scopes=(GOOGLE_ADMIN_CALENDAR_SCOPE,),
+                token_uri=f"{google_url}/oauth2/token",
             ),
+            target_path=admin_grant_file,
+            company_key="aud-co",
+            encrypted=True,
+            envelope_key=admin_key,
+            app_id=PACKAGE_NAME,
         )
         admin_args = [
             "--admin-grant-file",

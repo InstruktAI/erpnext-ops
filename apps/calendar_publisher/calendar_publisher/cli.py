@@ -127,11 +127,7 @@ def main(
     )
     if outcome.preview_lines:
         print("\n".join(outcome.preview_lines))
-        print(
-            f"api_calls source={outcome.api_calls.source} oauth={outcome.api_calls.oauth} "
-            f"calendar={outcome.api_calls.calendar} admin={outcome.api_calls.admin}",
-            file=sys.stderr,
-        )
+        print(outcome.api_calls.to_logfmt(), file=sys.stderr)
     else:
         print(json.dumps(outcome.to_cli_summary(), sort_keys=True))
     return int(outcome.exit_code)

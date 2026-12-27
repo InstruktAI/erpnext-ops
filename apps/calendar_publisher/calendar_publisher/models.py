@@ -423,7 +423,7 @@ class ApiCallCounts:
     """Per-caller external API call counts for quota accounting."""
 
     source: int = 0
-    oauth: int = 0
+    idp: int = 0
     calendar: int = 0
     admin: int = 0
 
@@ -431,9 +431,12 @@ class ApiCallCounts:
         return {
             "admin": self.admin,
             "calendar": self.calendar,
-            "oauth": self.oauth,
+            "oauth": self.idp,
             "source": self.source,
         }
+
+    def to_logfmt(self) -> str:
+        return f"api_calls source={self.source} oauth={self.idp} calendar={self.calendar} admin={self.admin}"
 
 
 @dataclass(frozen=True)

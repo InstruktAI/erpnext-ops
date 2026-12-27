@@ -153,9 +153,9 @@ def _load_runtime_credentials(
 ) -> tuple[ErpNextSourceClient, OfflineTokenManager, bytes]:
     erp_creds = load_erp_api_credentials(paths.credentials_dir / CREDENTIAL_SLOT_ERP_API_TOKEN)
     ownership_key = read_key_file(paths.credentials_dir / CREDENTIAL_SLOT_OWNERSHIP_KEY)
-    token_manager = _build_token_manager(config, paths, now_fn=now_fn)
+    grant_client = _build_token_manager(config, paths, now_fn=now_fn)
     source_client = ErpNextSourceClient(config, erp_creds, sleep_fn=sleep_fn)
-    return source_client, token_manager, ownership_key
+    return source_client, grant_client, ownership_key
 
 
 def _emit_alert(
@@ -378,12 +378,12 @@ def _run_check(
     sleep_fn: Callable[[float], None] | None,
 ) -> CommandOutcome:
     ensure_state_dir_clean(paths.state_dir)
-    source_client, token_manager, ownership_key = _load_runtime_credentials(
+    source_client, grant_client, ownership_key = _load_runtime_credentials(
         config, paths, now_fn=now_fn, sleep_fn=sleep_fn
     )
     provider = GoogleCalendarRuntimeAdapter(
         config,
-        token_manager,
+        grant_client,
         ownership_key=ownership_key,
         sleep_fn=sleep_fn,
     )
@@ -418,10 +418,10 @@ def _run_check(
                 metrics=RunMetrics(errors=1),
             ),
             alerts=(alert,),
-            auth_health=token_manager.auth_health,
+            auth_health=grant_client.auth_health,
             api_calls=ApiCallCounts(
                 source=source_client.api_calls,
-                oauth=token_manager.api_calls,
+                idp=grant_client.api_calls,
                 calendar=provider.api_calls,
             ),
             alert_delivery_errors=0 if delivered else 1,
@@ -430,7 +430,7 @@ def _run_check(
     finally:
         source_client.close()
         provider.close()
-        token_manager.close()
+        grant_client.close()
 
     return CommandOutcome(
         exit_code=ExitCode.OK,
@@ -441,10 +441,10 @@ def _run_check(
             state_dirty=False,
             metrics=RunMetrics(),
         ),
-        auth_health=token_manager.auth_health,
+        auth_health=grant_client.auth_health,
         api_calls=ApiCallCounts(
             source=source_client.api_calls,
-            oauth=token_manager.api_calls,
+            idp=grant_client.api_calls,
             calendar=provider.api_calls,
         ),
         detail="pre-activation checks passed",
@@ -461,12 +461,12 @@ def _run_preview(
     sleep_fn: Callable[[float], None] | None,
 ) -> CommandOutcome:
     ensure_state_dir_clean(paths.state_dir)
-    source_client, token_manager, ownership_key = _load_runtime_credentials(
+    source_client, grant_client, ownership_key = _load_runtime_credentials(
         config, paths, now_fn=now_fn, sleep_fn=sleep_fn
     )
     provider = GoogleCalendarRuntimeAdapter(
         config,
-        token_manager,
+        grant_client,
         ownership_key=ownership_key,
         sleep_fn=sleep_fn,
     )
@@ -557,10 +557,10 @@ def _run_preview(
                 metrics=RunMetrics(errors=1),
             ),
             alerts=(alert,),
-            auth_health=token_manager.auth_health,
+            auth_health=grant_client.auth_health,
             api_calls=ApiCallCounts(
                 source=source_client.api_calls,
-                oauth=token_manager.api_calls,
+                idp=grant_client.api_calls,
                 calendar=provider.api_calls,
             ),
             alert_delivery_errors=0 if delivered else 1,
@@ -569,7 +569,7 @@ def _run_preview(
     finally:
         source_client.close()
         provider.close()
-        token_manager.close()
+        grant_client.close()
 
     return CommandOutcome(
         exit_code=ExitCode.OK,
@@ -581,10 +581,10 @@ def _run_preview(
             metrics=RunMetrics(created=created, updated=updated, deleted=deleted, unchanged=unchanged, errors=0),
         ),
         preview_lines=tuple(preview_lines),
-        auth_health=token_manager.auth_health,
+        auth_health=grant_client.auth_health,
         api_calls=ApiCallCounts(
             source=source_client.api_calls,
-            oauth=token_manager.api_calls,
+            idp=grant_client.api_calls,
             calendar=provider.api_calls,
         ),
         detail="preview completed with zero provider mutations",
@@ -615,12 +615,12 @@ def _run_sync(
             detail="all mappings disabled; zero external calls made",
         )
 
-    source_client, token_manager, ownership_key = _load_runtime_credentials(
+    source_client, grant_client, ownership_key = _load_runtime_credentials(
         config, paths, now_fn=now_fn, sleep_fn=sleep_fn
     )
     provider = GoogleCalendarRuntimeAdapter(
         config,
-        token_manager,
+        grant_client,
         ownership_key=ownership_key,
         sleep_fn=sleep_fn,
     )
@@ -652,10 +652,10 @@ def _run_sync(
                     metrics=RunMetrics(errors=1),
                 ),
                 alerts=(alert,),
-                auth_health=token_manager.auth_health,
+                auth_health=grant_client.auth_health,
                 api_calls=ApiCallCounts(
                     source=source_client.api_calls,
-                    oauth=token_manager.api_calls,
+                    idp=grant_client.api_calls,
                     calendar=provider.api_calls,
                 ),
                 alert_delivery_errors=0 if delivered else 1,
@@ -777,10 +777,10 @@ def _run_sync(
                 ),
             ),
             alerts=tuple(alerts),
-            auth_health=token_manager.auth_health,
+            auth_health=grant_client.auth_health,
             api_calls=ApiCallCounts(
                 source=source_client.api_calls,
-                oauth=token_manager.api_calls,
+                idp=grant_client.api_calls,
                 calendar=provider.api_calls,
             ),
             alert_delivery_errors=alert_delivery_errors,
@@ -789,7 +789,7 @@ def _run_sync(
     finally:
         source_client.close()
         provider.close()
-        token_manager.close()
+        grant_client.close()
 
 
 def _run_cleanup(
@@ -804,10 +804,10 @@ def _run_cleanup(
 ) -> CommandOutcome:
     prior_state = load_state(paths.state_dir)
     ownership_key = read_key_file(paths.credentials_dir / CREDENTIAL_SLOT_OWNERSHIP_KEY)
-    token_manager = _build_token_manager(config, paths, now_fn=now_fn)
+    grant_client = _build_token_manager(config, paths, now_fn=now_fn)
     provider = GoogleCalendarRuntimeAdapter(
         config,
-        token_manager,
+        grant_client,
         ownership_key=ownership_key,
         sleep_fn=sleep_fn,
     )
@@ -937,9 +937,9 @@ def _run_cleanup(
             ),
             preview_lines=tuple(preview_lines),
             alerts=tuple(alerts),
-            auth_health=token_manager.auth_health,
+            auth_health=grant_client.auth_health,
             api_calls=ApiCallCounts(
-                oauth=token_manager.api_calls,
+                idp=grant_client.api_calls,
                 calendar=provider.api_calls,
             ),
             alert_delivery_errors=alert_delivery_errors,
@@ -947,4 +947,4 @@ def _run_cleanup(
         )
     finally:
         provider.close()
-        token_manager.close()
+        grant_client.close()
