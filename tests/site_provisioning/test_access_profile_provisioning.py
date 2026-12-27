@@ -3627,6 +3627,33 @@ def test_dedicated_calendar_publisher_identity_reads_only_minimized_approved_abs
     )
     cleanup.track_doc("Company", other_company)
 
+    # Establish a Holiday List and submitted Holiday List Assignment for the new company so HRMS v16
+    # leave validation resolves holidays cleanly regardless of sandbox pre-seeding.
+    holiday_list = _as_str(
+        admin_client.create_doc(
+            "Holiday List",
+            {
+                "holiday_list_name": f"CalPub Holidays {token}",
+                "from_date": "2025-01-01",
+                "to_date": "2026-12-31",
+            },
+        )["name"]
+    )
+    cleanup.track_doc("Holiday List", holiday_list)
+    other_hla = _as_str(
+        admin_client.create_doc(
+            "Holiday List Assignment",
+            {
+                "applicable_for": "Company",
+                "assigned_to": other_company,
+                "holiday_list": holiday_list,
+                "from_date": "2025-01-01",
+            },
+        )["name"]
+    )
+    cleanup.track_doc("Holiday List Assignment", other_hla)
+    assert admin_client.submit_doc_response("Holiday List Assignment", other_hla).status_code == 200
+
     # Seed Employees (with private personal details), Leave Type, Leave Applications (bound + other company), Event, and Timesheet.
     gender = _first_doc_name(admin_client, "Gender")
     emp1 = _as_str(
@@ -3681,7 +3708,12 @@ def test_dedicated_calendar_publisher_identity_reads_only_minimized_approved_abs
     leave_type = _as_str(
         admin_client.create_doc(
             "Leave Type",
-            {"leave_type_name": f"PrivateMedical-{token}", "allow_negative": 1, "is_lwp": 1},
+            {
+                "leave_type_name": f"PrivateMedical-{token}",
+                "allow_negative": 1,
+                "is_lwp": 1,
+                "include_holiday": 1,
+            },
         )["name"]
     )
     cleanup.track_doc("Leave Type", leave_type)
