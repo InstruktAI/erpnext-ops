@@ -274,18 +274,32 @@ class FrappeSandboxClient:
         completed = subprocess.run(command, capture_output=True, text=True, check=True)
         return completed.stdout
 
-    def _run_bench_python(self, script: str, *args: str) -> str:
+    def _run_bench_python(self, script: str, *args: str, stdin_text: str | None = None) -> str:
         # docker exec is the container boundary for sandbox site_config.json edits and gunicorn worker reload.
+        # Sensitive payloads (such as site_config.json containing db_password/encryption_key) travel strictly
+        # over stdin rather than argv so they never appear in Docker exec events, process tables, or errors.
+        exec_flags = ("-i",) if stdin_text is not None else ()
         command = (
             "docker",
             "exec",
+            *exec_flags,
             self.config.bench_container,
             "/home/frappe/frappe-bench/env/bin/python",
             "-c",
             script,
             *args,
         )
-        completed = subprocess.run(command, capture_output=True, text=True, check=True)
+        try:
+            completed = subprocess.run(
+                command,
+                input=stdin_text,
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+        except subprocess.CalledProcessError as exc:
+            detail = (exc.stderr or "").strip()[:400]
+            raise RuntimeError(f"bench python command failed (exit {exc.returncode}): {detail}") from None
         return completed.stdout
 
     def read_site_config(self) -> JsonObject:
@@ -303,7 +317,8 @@ class FrappeSandboxClient:
 import os, signal, sys, time
 from pathlib import Path
 
-site, payload = sys.argv[1], sys.argv[2]
+site = sys.argv[1]
+payload = sys.stdin.read()
 cfg_path = Path("/home/frappe/frappe-bench/sites", site, "site_config.json")
 tmp_path = cfg_path.with_suffix(".json.tmp")
 tmp_path.write_text(payload, encoding="utf-8")
@@ -346,7 +361,7 @@ else:
     raise RuntimeError(f"timed out waiting for gunicorn worker reload (old={old_workers})")
 """,
             self.config.site,
-            payload,
+            stdin_text=payload,
         )
         anon = self.new_anonymous_session()
         try:
