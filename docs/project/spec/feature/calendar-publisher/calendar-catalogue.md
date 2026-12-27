@@ -1,7 +1,6 @@
 ---
 description: External calendar publication of company closures, project timelines, tasks, to-dos, appointments, maintenance visits, expected deliveries, receivables and payables — company-granted sources, authorised audiences, sanitized entries, reconciliation and single-mapping cleanup.
 visibility: internal
-delivered_by: [erpnext-calendar-catalogue]
 ---
 
 # Calendar Catalogue — Spec

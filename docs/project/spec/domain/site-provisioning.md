@@ -10,11 +10,7 @@ Owns repeatable, company-agnostic provisioning of uniform role-based access conf
 
 It also owns the bench image's version-bound Frappe patch set applied at image build time: the sign-in provider every site on the bench image serves (`project/erpnext-ops/spec/feature/site-provisioning/mcp-client-sign-in`), and query, filter-lookup, and form-navigation permission enforcement across Frappe `QueryEngine`, `frappe.client.get`, and `frappe.desk.form.utils.get_next` so permlevel-hidden child fields and `if_owner`-restricted records remain protected across all query and lookup routes on every site the image serves.
 
-<!-- planned-change:erpnext-calendar-catalogue -->
-In addition, `site_blueprint` owns the narrow GET-only approved-absence source projection endpoint and authentication-time confinement hook for a site's dedicated non-Desk calendar-publisher integration identity (`erpnext/spec/company-layout`), enforcing server-side site and accounting-company binding, approved-only record and field minimization, deterministic keyset pagination with snapshot generation validation, and denial of all other routes, methods, dispatch overrides, and writes.
-<!-- change:erpnext-calendar-catalogue -->
 In addition, `site_blueprint` owns the GET-only calendar source: the approved-absence projection, the projection of the business records a company grants, and the authentication-time confinement hook for a site's dedicated non-Desk calendar-publisher integration identity (`erpnext/spec/company-layout`). It enforces server-side site and accounting-company binding, per-source grants, record and field minimization (`erpnext/spec/calendar-projection`), deterministic keyset pagination with snapshot generation validation, and denial of all other routes, methods, dispatch overrides, and writes.
-<!-- /planned-change:erpnext-calendar-catalogue -->
 
 It does not own business-domain access semantics (`erpnext/spec/access-profiles`), per-company onboarding customizations (`project/erpnext-ops/procedure/customer-onboarding`), or fleet and site lifecycle operations (`project/erpnext-ops/procedure/create-site`).
 
@@ -79,9 +75,7 @@ None.
   - Runtime access-provisioning behavior specified in `project/erpnext-ops/spec/feature/site-provisioning/access-profile-provisioning`.
   - MCP client sign-in behavior of every site on the image specified in `project/erpnext-ops/spec/feature/site-provisioning/mcp-client-sign-in`.
   - A bench image build that refuses any Frappe version other than the one its sign-in provider patch set was reviewed against (`project/erpnext-ops/design/architecture/sign-in-provider`).
-<!-- planned:erpnext-calendar-catalogue -->
   - The GET-only calendar source contract v1 in `apps/site_blueprint/site_blueprint/calendar_source.py` and `calendar_entries.py`: approved absences, and the entries of one granted source per request.
-<!-- /planned:erpnext-calendar-catalogue -->
 - **Allowed dependencies:**
   - Frappe, ERPNext, and HRMS v16 framework and application primitives (`conformist`, with Frappe's OAuth provider carrying the version-bound sign-in provider patch set).
   - `erpnext` domain access doctrine (`customer-supplier`).
@@ -93,11 +87,7 @@ This context emits no platform or domain events; it consumes only in-process Fra
 
 ## Use cases
 
-<!-- planned-change:erpnext-calendar-catalogue -->
-- `project/erpnext-ops/spec/feature/site-provisioning/access-profile-provisioning`: Repeatable provisioning, idempotent migration, scoped automatic `Worker` assignment, login-rename protection, and runtime enforcement of `Company Admin`, `Worker`, and `System Administrator` access boundaries and of the calendar-publisher identity (`UC-APP1` through `UC-APP11`).
-<!-- change:erpnext-calendar-catalogue -->
 - `project/erpnext-ops/spec/feature/site-provisioning/access-profile-provisioning`: Repeatable provisioning, idempotent migration, scoped automatic `Worker` assignment, login-rename protection, and runtime enforcement of `Company Admin`, `Worker`, and `System Administrator` access boundaries and of the calendar-publisher identity (`UC-APP1` through `UC-APP12`).
-<!-- /planned-change:erpnext-calendar-catalogue -->
 - `project/erpnext-ops/spec/feature/site-provisioning/mcp-client-sign-in`: Issuer-verified sign-in from a person's own MCP client discovered from the site's MCP endpoint, consent denial, and refusal when the site's public address cannot be trusted (`UC-MCS1`, `UC-MCS2`, `UC-MCS4`).
 - `project/erpnext-ops/spec/feature/site-provisioning/new-person-welcome`: The mail that gives a new person the link to choose their password and tells them what happens next. It has no use case of its own.
 

@@ -183,7 +183,6 @@ Scenario: Dedicated calendar-publisher integration identity reads only minimized
   And ERPNext refuses every generic record read, excluded field, alternate dispatch override, other-company request, MCP call, and write attempt
 ```
 
-<!-- planned:erpnext-calendar-catalogue -->
 
 ### UC-APP12:
 
@@ -197,7 +196,6 @@ Scenario: The calendar-publisher identity reads only the business records its co
   And removing a grant from the binding ends access to that source
 ```
 
-<!-- /planned:erpnext-calendar-catalogue -->
 
 ## Known caveats
 

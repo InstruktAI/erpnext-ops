@@ -20,27 +20,17 @@ enforcing provable server-side denial of excluded ERPNext records and fields.
   `site_blueprint.calendar_source.list_approved_absences` authenticated as a dedicated
   non-Desk integration identity bound to one site, one accounting `Company`, and one
   allowlisted `Employee` display-name field.
-<!-- planned:erpnext-calendar-catalogue -->
 - **ERPNext granted sources v1:** The sibling endpoint
   `site_blueprint.calendar_entries.list_calendar_entries` returns the entries of one source the
   binding grants to that identity. The site applies the selection, company scope, details and
   links of the grant; the publisher receives finished entries (stable key, dates or site-local
   clock times, permitted details) with the granted kind, reader groups and site timezone.
-<!-- /planned:erpnext-calendar-catalogue -->
-<!-- planned-change:erpnext-calendar-catalogue -->
-- **Company publisher configuration:** Read-only JSON configuration file (`INSTRUKT_APP_CONFIG_FILE`)
-  binding company key, site FQDN, HTTPS ERPNext origin, accounting company, expected source
-  identity, explicit required `expected_display_name_field`, timezone, destination calendars
-  (`owned` or `adopted`), expected reader groups, writer accounts, closed `away_label` /
-  `partial_day_label` enums, and disabled-by-default mapping rules.
-<!-- change:erpnext-calendar-catalogue -->
 - **Company publisher configuration:** Read-only JSON configuration file (`INSTRUKT_APP_CONFIG_FILE`)
   binding company key, site FQDN, HTTPS ERPNext origin, accounting company, expected source
   identity, explicit required `expected_display_name_field`, timezone, destination calendars
   (`owned` or `adopted`), expected reader groups, writer accounts, closed label enums,
   and disabled-by-default mapping rules. A mapping of a granted source names the source and a
   label; selection, details and links are not publisher settings.
-<!-- /planned-change:erpnext-calendar-catalogue -->
 - **Protected runtime credentials:** Separate credential slots supplied by the guest hosting
   layer (`INSTRUKT_APP_CREDENTIALS_DIR`) or standalone encrypted custody: `erp_api_token`,
   `google_oauth_grant` (renewable), and `ownership_key` (32-byte installation-scoped HMAC key).
@@ -50,17 +40,10 @@ enforcing provable server-side denial of excluded ERPNext records and fields.
 
 ### Outputs
 
-<!-- planned-change:erpnext-calendar-catalogue -->
-- **Google Calendar v3 event mutations:** Idempotent all-day event inserts, conditional
-  `If-Match` updates (`sendUpdates=none`, `conferenceDataVersion=1`,
-  `supportsAttachments=true`), and conditional deletes via `google-api-python-client` with
-  empty attendees, disabled default reminders, and full clean-content read-back verification.
-<!-- change:erpnext-calendar-catalogue -->
 - **Google Calendar v3 event mutations:** Idempotent all-day or clock-time event inserts, conditional
   `If-Match` updates (`sendUpdates=none`, `conferenceDataVersion=1`,
   `supportsAttachments=true`), and conditional deletes via `google-api-python-client` with
   empty attendees, disabled default reminders, and full clean-content read-back verification.
-<!-- /planned-change:erpnext-calendar-catalogue -->
 - **Rotated credential write-back:** Hosted mode (`INSTRUKT_APP_LOCK_HELD=1`) atomically
   writes refreshed grant payloads to `$INSTRUKT_APP_CREDENTIAL_UPDATES_DIR/google_oauth_grant`;
   standalone mode (`INSTRUKT_APP_LOCK_HELD!=1`) atomically re-encrypts the active encrypted
@@ -148,13 +131,6 @@ enforcing provable server-side denial of excluded ERPNext records and fields.
    because Google Calendar pagination may return short or empty intermediate pages, so
    operators inspect measured `api_calls`):
    - Disabled mappings: `0` external API calls.
-<!-- planned-change:erpnext-calendar-catalogue -->
-   - Idle enabled run (1 mapping, `N_l` approved leaves, `N_acl` ACL rules, `N_e` calendar
-     events, no changes): `max(1, ceil(N_l / page_size))` ERPNext GETs + `0..1` OAuth token
-     refresh + `1` calendar metadata GET + `>= max(1, ceil(N_acl / 250))` ACL GETs +
-     `>= max(1, ceil(N_e / 250))` event list GETs (~4–5 calls for typical SME volumes,
-     including empty inventories, when Google returns full pages).
-<!-- change:erpnext-calendar-catalogue -->
    - Idle enabled run (1 mapping, `N_l` approved leaves, `N_acl` ACL rules, `N_e` calendar
      events, no changes): `max(1, ceil(N_l / page_size))` ERPNext GETs + `0..1` OAuth token
      refresh + `1` calendar metadata GET + `>= max(1, ceil(N_acl / 250))` ACL GETs +
@@ -163,10 +139,8 @@ enforcing provable server-side denial of excluded ERPNext records and fields.
    - Each further enabled mapping of a granted source adds `max(1, ceil(entries / page_size))`
      ERPNext GETs and its own calendar metadata, ACL and event reads. All approved-absence
      mappings share one absence read.
-<!-- /planned-change:erpnext-calendar-catalogue -->
    - Change run: idle cost + `1` Google write per created/updated/deleted occurrence (+`1`
      GET on `412` conflict re-read or ambiguous timeout/404 confirmation).
-<!-- planned:erpnext-calendar-catalogue -->
 8. **Selection on the site, presentation in the publisher:** The rules that decide which record
    becomes an entry (`erpnext/spec/calendar-projection`) run beside the records, because
    filtering outside the site would first have to export what must stay in. Labels, wording,
@@ -174,7 +148,6 @@ enforcing provable server-side denial of excluded ERPNext records and fields.
    provider reuses the same source unchanged. The generation digest of a granted source also
    covers its kind, reader groups and timezone, so a grant changed during a scan invalidates
    that scan.
-<!-- /planned:erpnext-calendar-catalogue -->
 
 ## Primary flows
 
@@ -212,11 +185,9 @@ enforcing provable server-side denial of excluded ERPNext records and fields.
 - **Incomplete or concurrently changing scan:** Source generation mismatch, truncation,
   duplicate record, cursor loop, or missing provider `nextSyncToken` aborts deletions and
   exits `10` (`transient`).
-<!-- planned:erpnext-calendar-catalogue -->
 - **Refused or withdrawn source:** The mappings that publish it fail with an alert and keep their
   entries, since a refusal does not show that records ended; the others are reconciled in the
   same run. An operator removes the remaining entries with a cleanup of that mapping.
-<!-- /planned:erpnext-calendar-catalogue -->
 - **Provider outage or quota limit:** `tenacity` exponential-jitter backoff retries `429`,
   `5xx`, network errors, and Google `403` quota reasons; persistent failure isolates that
   mapping, leaves ERPNext and sibling mappings intact, emits an observable redacted alert,
@@ -234,9 +205,7 @@ enforcing provable server-side denial of excluded ERPNext records and fields.
 - [project/erpnext-ops/adr/0007-official-google-python-sdk-for-calendar-publisher](../../adr/0007-official-google-python-sdk-for-calendar-publisher.md)
 - [project/erpnext-ops/spec/domain/calendar-publisher](../../spec/domain/calendar-publisher.md)
 - [project/erpnext-ops/spec/feature/calendar-publisher/absence-publication](../../spec/feature/calendar-publisher/absence-publication.md)
-<!-- planned:erpnext-calendar-catalogue -->
 - [project/erpnext-ops/spec/feature/calendar-publisher/calendar-catalogue](../../spec/feature/calendar-publisher/calendar-catalogue.md)
-<!-- /planned:erpnext-calendar-catalogue -->
 - [project/erpnext-ops/spec/domain/site-provisioning](../../spec/domain/site-provisioning.md)
 - [project/erpnext-ops/procedure/calendar-publisher-operations](../../procedure/calendar-publisher-operations.md)
 - [erpnext/spec/calendar-projection](../../../domain/erpnext/spec/calendar-projection.md)
