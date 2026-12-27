@@ -2033,13 +2033,21 @@ def test_unchanged_verified_release_operates_across_two_isolated_synthetic_compa
     with pytest.raises(ConfigValidationError, match="incomplete"):
         verify_release_bundle(incomplete_archive, expected_sha256=incomplete_built.sha256)
 
-    # Complete wheelhouse built cleanly via Flit passes verification.
+    # Complete wheelhouse built cleanly via Flit passes verification and reproduces identical gzip bytes/digest.
     archive_path = tmp_path / "dist" / f"{PACKAGE_NAME}-{PACKAGE_VERSION}.tar.gz"
     built = build_wheelhouse_release(
         package_source_dir=pkg_src,
         output_archive=archive_path,
         include_installed_dependencies=True,
     )
+    rebuilt_path = tmp_path / "dist-rebuild" / f"{PACKAGE_NAME}-{PACKAGE_VERSION}-copy.tar.gz"
+    rebuilt = build_wheelhouse_release(
+        package_source_dir=pkg_src,
+        output_archive=rebuilt_path,
+        include_installed_dependencies=True,
+    )
+    assert rebuilt.sha256 == built.sha256
+    assert rebuilt_path.read_bytes() == archive_path.read_bytes()
     verified = verify_release_bundle(archive_path, expected_sha256=built.sha256)
     assert verified.package == PACKAGE_NAME
     assert verified.version == PACKAGE_VERSION

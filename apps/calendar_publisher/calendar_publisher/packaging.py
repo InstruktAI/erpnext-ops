@@ -1,5 +1,6 @@
 """Conforming PEP 427 wheelhouse release builder (Flit backend) and packaging-verified app-package.json v1 checker."""
 
+import gzip
 import hashlib
 import importlib.metadata
 import io
@@ -393,7 +394,11 @@ def build_release_bundle(
     manifest_bytes = (json.dumps(manifest, sort_keys=True, indent=2) + "\n").encode("utf-8")
     req_bytes = ("\n".join(req_lines) + "\n").encode("utf-8")
 
-    with tarfile.open(output_archive, mode="w:gz", compresslevel=9) as tar:
+    with (
+        output_archive.open("wb") as raw_archive,
+        gzip.GzipFile(filename="", mode="wb", compresslevel=9, fileobj=raw_archive, mtime=0) as gz_stream,
+        tarfile.open(fileobj=gz_stream, mode="w") as tar,
+    ):
 
         def _add_bytes(arcname: str, data: bytes) -> None:
             info = tarfile.TarInfo(name=arcname)
