@@ -653,7 +653,7 @@ def test_payables_calendar_words_held_instalments_as_on_hold(tmp_path: Path, sna
 
 @pytest.mark.functional
 @pytest.mark.spec(SPEC_ID, "UC-CC10")
-def test_restricted_entries_reach_only_authorised_readers(tmp_path: Path) -> None:
+def test_restricted_entries_reach_only_authorised_readers(tmp_path: Path, snapshot: SnapshotAssertion) -> None:
     sources = {
         "receivables": {"kind": MappingKind.RECEIVABLE, "details": ["party", "amount"]},
         "payables": {"kind": MappingKind.PAYABLE, "details": ["party"]},
@@ -688,12 +688,13 @@ def test_restricted_entries_reach_only_authorised_readers(tmp_path: Path) -> Non
         catalogue.configure({"destination": destination}, mapping_id="receivables")
         catalogue.publish()
         published = catalogue.events("receivables")[0]
-        assert "Quay Works" in published["summary"] and "125.00" in published["description"]
+        assert catalogue.shown("receivables") == snapshot(name="details permitted")
 
         catalogue.grants["receivables"]["details"] = []
         catalogue.publish()
         narrowed = catalogue.events("receivables")[0]
         assert narrowed["id"] == published["id"]
+        assert catalogue.shown("receivables") == snapshot(name="details withdrawn")
         assert "Quay Works" not in json.dumps(narrowed) and "125.00" not in json.dumps(narrowed)
 
         del catalogue.grants["receivables"]

@@ -287,6 +287,34 @@
     }),
   ])
 # ---
+# name: test_restricted_entries_reach_only_authorised_readers[details permitted]
+  list([
+    dict({
+      'description': 'Amount: 125.00 EUR',
+      'end': dict({
+        'date': '2026-05-01',
+      }),
+      'start': dict({
+        'date': '2026-04-30',
+      }),
+      'summary': 'Receivable due: Quay Works',
+    }),
+  ])
+# ---
+# name: test_restricted_entries_reach_only_authorised_readers[details withdrawn]
+  list([
+    dict({
+      'description': '',
+      'end': dict({
+        'date': '2026-05-01',
+      }),
+      'start': dict({
+        'date': '2026-04-30',
+      }),
+      'summary': 'Receivable due',
+    }),
+  ])
+# ---
 # name: test_task_calendar_separates_planned_work_from_deadlines
   list([
     dict({
