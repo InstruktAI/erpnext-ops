@@ -2,19 +2,19 @@
 
 import hmac
 import json
-import os
 from collections.abc import Callable, Mapping
-from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs, urlsplit
 
 import google.auth.exceptions
 import google.auth.transport.requests
 import httplib2
+import oauthlib.oauth2
 import requests
+import requests_oauthlib
 from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import Flow
 
@@ -117,26 +117,66 @@ class _NoRedirectSession(requests.Session):
         return resp
 
 
-@contextmanager
-def _oauthlib_loopback_scope(allow_synthetic_loopback: bool) -> Any:
-    if not allow_synthetic_loopback:
-        yield
-        return
-    prior_insecure = os.environ.get("OAUTHLIB_INSECURE_TRANSPORT")
-    prior_relax = os.environ.get("OAUTHLIB_RELAX_TOKEN_SCOPE")
-    os.environ["OAUTHLIB_INSECURE_TRANSPORT"] = "1"
-    os.environ["OAUTHLIB_RELAX_TOKEN_SCOPE"] = "1"
-    try:
-        yield
-    finally:
-        if prior_insecure is None:
-            os.environ.pop("OAUTHLIB_INSECURE_TRANSPORT", None)
+if TYPE_CHECKING:
+
+    class _BaseOAuth2Session(requests.Session):
+        def __init__(self, *args: Any, **kwargs: Any) -> None: ...
+else:
+    _BaseOAuth2Session = requests_oauthlib.OAuth2Session
+
+
+class _NoRedirectOAuth2Session(_BaseOAuth2Session):
+    """OAuth2Session enforcing allow_redirects=False at transport level without mutating process environment."""
+
+    def __init__(
+        self,
+        *args: Any,
+        timeout_seconds: float = 15.0,
+        ca_cert_path: str | None = None,
+        on_request: Callable[[], None] | None = None,
+        allow_synthetic_loopback: bool = False,
+        **kwargs: Any,
+    ) -> None:
+        super().__init__(*args, **kwargs)
+        self._default_timeout = timeout_seconds
+        self._on_request = on_request
+        self._allow_synthetic_loopback = allow_synthetic_loopback
+        if ca_cert_path:
+            self.verify = ca_cert_path
+
+    def request(self, method: str | bytes, url: str | bytes, *args: Any, **kwargs: Any) -> requests.Response:
+        kwargs["allow_redirects"] = False
+        kwargs.setdefault("timeout", self._default_timeout)
+        if self._on_request is not None:
+            self._on_request()
+        if self._allow_synthetic_loopback and isinstance(url, str):
+            parsed = urlsplit(url)
+            if parsed.scheme == "https" and (parsed.hostname or "").lower() in {"127.0.0.1", "localhost"}:
+                loopback_http = "http://" + url.removeprefix("https://")
+                resp = requests.Session.request(self, method, loopback_http, *args, **kwargs)
+            else:
+                resp = super().request(method, url, *args, **kwargs)
         else:
-            os.environ["OAUTHLIB_INSECURE_TRANSPORT"] = prior_insecure
-        if prior_relax is None:
-            os.environ.pop("OAUTHLIB_RELAX_TOKEN_SCOPE", None)
-        else:
-            os.environ["OAUTHLIB_RELAX_TOKEN_SCOPE"] = prior_relax
+            resp = super().request(method, url, *args, **kwargs)
+        if 300 <= resp.status_code < 400:
+            raise AuthorizationError("Google OAuth endpoint unexpectedly redirected credential-bearing request")
+        return resp
+
+
+def _normalize_scope_name(scope: str) -> str:
+    cleaned = scope.strip()
+    if cleaned == "https://www.googleapis.com/auth/userinfo.email":
+        return GOOGLE_EMAIL_SCOPE
+    return cleaned
+
+
+def _extract_granted_scopes(token_body: Mapping[str, object]) -> tuple[str, ...]:
+    raw_scope = token_body.get("scope")
+    if isinstance(raw_scope, str) and raw_scope.strip():
+        return tuple(s.strip() for s in raw_scope.split() if s.strip())
+    if isinstance(raw_scope, list) and all(isinstance(s, str) and s.strip() for s in raw_scope):
+        return tuple(s.strip() for s in raw_scope)
+    raise AuthorizationError("OAuth exchange did not return explicit granted scopes")
 
 
 def build_authorization_request(
@@ -360,6 +400,7 @@ def exchange_authorization_code(
     timeout_seconds: float = 15.0,
     ca_cert_path: str | None = None,
     allow_synthetic_loopback: bool = False,
+    on_call: Callable[[], None] | None = None,
 ) -> tuple[OAuthGrant, int]:
     """Exchange PKCE code via google-auth-oauthlib Flow after state verification and verify email/sub identity."""
     validated_token_url = validate_google_origin(
@@ -382,23 +423,41 @@ def exchange_authorization_code(
     def _count_call() -> None:
         nonlocal oauth_calls
         oauth_calls += 1
+        if on_call is not None:
+            on_call()
 
-    flow = Flow.from_client_config(
-        {
-            "installed": {
-                "client_id": client_id,
-                "client_secret": client_secret,
-                "auth_uri": GOOGLE_AUTH_URL,
-                "token_uri": validated_token_url,
-            }
-        },
-        scopes=list(scopes),
+    # When synthetic loopback HTTP is explicitly enabled, present an https:// loopback URL to
+    # OAuth2Session.fetch_token so oauthlib's secure-transport guard remains intact without
+    # mutating process-wide os.environ, and rewrite strictly inside _NoRedirectOAuth2Session.request().
+    flow_token_url = validated_token_url
+    if allow_synthetic_loopback and validated_token_url.startswith(("http://127.0.0.1:", "http://localhost:")):
+        flow_token_url = "https://" + validated_token_url.removeprefix("http://")
+
+    client_config: dict[str, dict[str, object]] = {
+        "installed": {
+            "client_id": client_id,
+            "client_secret": client_secret,
+            "auth_uri": GOOGLE_AUTH_URL,
+            "token_uri": flow_token_url,
+        }
+    }
+    oauth_session = _NoRedirectOAuth2Session(
+        client_id=client_id,
+        scope=list(scopes),
         redirect_uri=redirect_uri,
+        timeout_seconds=timeout_seconds,
+        ca_cert_path=ca_cert_path,
+        on_request=_count_call,
+        allow_synthetic_loopback=allow_synthetic_loopback,
+    )
+    flow = Flow(
+        oauth_session,
+        client_type="installed",
+        client_config=client_config,
+        redirect_uri=redirect_uri,
+        code_verifier=code_verifier,
         autogenerate_code_verifier=False,
     )
-    flow.code_verifier = code_verifier
-    if ca_cert_path:
-        flow.oauth2session.verify = ca_cert_path
 
     info_session = _NoRedirectSession(
         timeout_seconds=timeout_seconds,
@@ -406,28 +465,39 @@ def exchange_authorization_code(
         on_request=_count_call,
     )
     try:
-        with _oauthlib_loopback_scope(allow_synthetic_loopback):
-            oauth_calls += 1
+        try:
             token_body: object = flow.fetch_token(
                 code=code,
                 include_client_id=True,
                 timeout=timeout_seconds,
-                allow_redirects=False,
             )
+        except Warning as scope_warning:
+            # Google granular consent can return differently ordered or reduced scope sets;
+            # OAuthLib raises Warning with the parsed token attached. Inspect and enforce
+            # required scopes explicitly below rather than mutating OAUTHLIB_RELAX_TOKEN_SCOPE.
+            recovered = getattr(scope_warning, "token", None)
+            if not isinstance(recovered, Mapping):
+                raise PermissionCheckError(
+                    "OAuth provider altered granted scopes and did not return verifiable token parameters"
+                ) from scope_warning
+            token_body = recovered
+        except oauthlib.oauth2.OAuth2Error as exc:
+            raise AuthorizationError("OAuth authorization code exchange rejected by provider") from exc
+
         if not isinstance(token_body, Mapping):
             raise AuthorizationError("OAuth token response must be a JSON object")
         access_token = str(token_body.get("access_token") or "").strip()
         refresh_token = str(token_body.get("refresh_token") or "").strip()
-        raw_scope = token_body.get("scope")
-        granted_scopes: tuple[str, ...]
-        if isinstance(raw_scope, str) and raw_scope.strip():
-            granted_scopes = tuple(raw_scope.split())
-        elif isinstance(raw_scope, list) and all(isinstance(s, str) and s.strip() for s in raw_scope):
-            granted_scopes = tuple(s.strip() for s in raw_scope)
-        else:
-            raise AuthorizationError("OAuth exchange did not return explicit granted scopes")
+        granted_scopes = _extract_granted_scopes(token_body)
         if not access_token or not refresh_token or not granted_scopes:
             raise AuthorizationError("OAuth exchange did not return an offline refresh_token and scopes")
+
+        required_norm = {_normalize_scope_name(s) for s in scopes}
+        granted_norm = {_normalize_scope_name(s) for s in granted_scopes}
+        if not required_norm.issubset(granted_norm):
+            raise PermissionCheckError("OAuth grant is missing required permissions (partial or declined consent)")
+        if not (required_norm & FORBIDDEN_RUNTIME_SCOPES) and (granted_norm & FORBIDDEN_RUNTIME_SCOPES):
+            raise PermissionCheckError("OAuth grant unexpectedly includes administrative calendar scopes")
 
         info_resp = info_session.get(
             validated_userinfo_url,
@@ -460,7 +530,7 @@ def exchange_authorization_code(
             ),
             oauth_calls,
         )
-    except AuthorizationError:
+    except (AuthorizationError, PermissionCheckError, TransientOperationError):
         raise
     except requests.RequestException as exc:
         raise TransientOperationError("Google OAuth endpoint unreachable during authorization exchange") from exc
@@ -478,6 +548,7 @@ def revoke_oauth_token(
     timeout_seconds: float = 15.0,
     ca_cert_path: str | None = None,
     allow_synthetic_loopback: bool = False,
+    on_call: Callable[[], None] | None = None,
 ) -> int:
     """Revoke a Google OAuth refresh token; only HTTP 200 confirms revocation. Returns OAuth call count."""
     validated_url = validate_google_origin(
@@ -491,6 +562,8 @@ def revoke_oauth_token(
     def _inc() -> None:
         nonlocal calls
         calls += 1
+        if on_call is not None:
+            on_call()
 
     session = _NoRedirectSession(timeout_seconds=timeout_seconds, ca_cert_path=ca_cert_path, on_request=_inc)
     try:
@@ -596,6 +669,7 @@ class OfflineTokenManager:
         self._access_token: str | None = None
         self._expires_at: datetime | None = None
         self._refresh_count = 0
+        self._transient_refresh_failed = False
         self.auth_health = AuthHealth.UNKNOWN
 
     def _record_oauth_call(self) -> None:
@@ -628,6 +702,9 @@ class OfflineTokenManager:
         ):
             return self._access_token
 
+        if self._transient_refresh_failed:
+            raise TransientOperationError("Google OAuth token endpoint unavailable during this invocation")
+
         if self._refresh_count >= 1:
             self.auth_health = AuthHealth.REVOKED
             raise AuthorizationError("Google OAuth access token rejected after single permitted refresh")
@@ -649,11 +726,26 @@ class OfflineTokenManager:
             raise
         except google.auth.exceptions.RefreshError as exc:
             msg = str(exc).lower()
-            if any(code in msg for code in ("500", "502", "503", "504", "429", "temporarily_unavailable")):
+            is_retryable = bool(getattr(exc, "retryable", False)) or any(
+                token in msg
+                for token in (
+                    "server_error",
+                    "internal_failure",
+                    "temporarily_unavailable",
+                    "500",
+                    "502",
+                    "503",
+                    "504",
+                    "429",
+                )
+            )
+            if is_retryable:
+                self._transient_refresh_failed = True
                 raise TransientOperationError("Google OAuth token endpoint transient error") from exc
             self.auth_health = AuthHealth.REVOKED
             raise AuthorizationError("Google OAuth refresh grant rejected or revoked") from exc
         except (google.auth.exceptions.TransportError, requests.RequestException) as exc:
+            self._transient_refresh_failed = True
             raise TransientOperationError("Google OAuth token endpoint unreachable") from exc
 
         access_token = str(creds.token or "").strip()

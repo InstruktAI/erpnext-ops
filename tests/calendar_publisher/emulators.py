@@ -349,6 +349,11 @@ class GoogleEmulatorState:
     bump_etag_before_put: set[str] = field(default_factory=set)
     revocation_400_tokens: set[str] = field(default_factory=set)
     omit_next_sync_token: bool = False
+    duplicate_event_id_on_list: bool = False
+    fail_acl_insert_on_scope: set[str] = field(default_factory=set)
+    oauth_token_redirect_once: bool = False
+    oauth_refresh_server_error: bool = False
+    oauth_calls: int = 0
     conflict_412_count: int = 0
     event_page_size: int = 50
     acl_page_size: int = 50
@@ -534,6 +539,14 @@ class _GoogleRequestHandler(BaseHTTPRequestHandler):
         body_bytes = self._read_body()
         with state.lock:
             if parsed.path == "/oauth2/token":
+                state.oauth_calls += 1
+                if state.oauth_token_redirect_once:
+                    state.oauth_token_redirect_once = False
+                    self.send_response(302)
+                    self.send_header("Location", "https://evil.invalid/steal")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
                 form = {k: v[-1] for k, v in parse_qs(body_bytes.decode("utf-8")).items()}
                 grant_type = form.get("grant_type")
                 if grant_type == "authorization_code":
@@ -583,6 +596,9 @@ class _GoogleRequestHandler(BaseHTTPRequestHandler):
                     return
 
                 if grant_type == "refresh_token":
+                    if state.oauth_refresh_server_error:
+                        self._send_json(500, {"error": "server_error", "error_description": "backend unavailable"})
+                        return
                     rt = form.get("refresh_token", "")
                     grant = state.refresh_tokens.get(rt)
                     if (
@@ -723,6 +739,10 @@ class _GoogleRequestHandler(BaseHTTPRequestHandler):
                     self._send_json(400, {"error": "bad_scope"})
                     return
                 rule_id = f"{scope['type']}:{str(scope['value']).lower()}"
+                if rule_id in state.fail_acl_insert_on_scope:
+                    state.fail_acl_insert_on_scope.remove(rule_id)
+                    self._send_json(503, {"error": "backend_error"})
+                    return
                 entry: dict[str, object] = {
                     "id": rule_id,
                     "role": str(payload.get("role") or "reader"),
@@ -892,6 +912,8 @@ class _GoogleRequestHandler(BaseHTTPRequestHandler):
                     return
                 offset = 0 if token_str == "empty-done" else int(token_str)
                 page = all_events[offset : offset + state.event_page_size]
+                if state.duplicate_event_id_on_list and page:
+                    page = [*page, dict(page[0])]
                 body = {"items": page}
                 if query.get("timeZone"):
                     body["timeZone"] = query["timeZone"]

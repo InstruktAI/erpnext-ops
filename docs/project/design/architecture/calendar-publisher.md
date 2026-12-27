@@ -120,14 +120,17 @@ enforcing provable server-side denial of excluded ERPNext records and fields.
    Google Calendar v3 runtime and administrative adapters use `google-api-python-client`
    (`static_discovery=True`) over an authorized `httplib2` transport with
    `follow_redirects=False`; transient retries use `tenacity` exponential-jitter backoff.
-   Every CLI invocation surfaces exact per-caller `api_calls` (`source`, `oauth`,
-   `calendar`, `admin`). Scaling cost per bounded run:
+   Every CLI invocation (including `preview` and failed administrative commands) surfaces
+   measured per-caller `api_calls` (`source`, `oauth`, `calendar`, `admin`). Full-page
+   lower-bound scaling estimates per bounded run (actual provider page counts may be higher
+   because Google Calendar pagination may return short or empty intermediate pages, so
+   operators inspect measured `api_calls`):
    - Disabled mappings: `0` external API calls.
    - Idle enabled run (1 mapping, `N_l` approved leaves, `N_acl` ACL rules, `N_e` calendar
      events, no changes): `max(1, ceil(N_l / page_size))` ERPNext GETs + `0..1` OAuth token
-     refresh + `1` calendar metadata GET + `max(1, ceil(N_acl / 250))` ACL GETs +
-     `max(1, ceil(N_e / 250))` event list GETs (~4–5 calls for typical SME volumes, including
-     empty inventories).
+     refresh + `1` calendar metadata GET + `>= max(1, ceil(N_acl / 250))` ACL GETs +
+     `>= max(1, ceil(N_e / 250))` event list GETs (~4–5 calls for typical SME volumes,
+     including empty inventories, when Google returns full pages).
    - Change run: idle cost + `1` Google write per created/updated/deleted occurrence (+`1`
      GET on `412` conflict re-read or ambiguous timeout/404 confirmation).
 
@@ -181,6 +184,7 @@ enforcing provable server-side denial of excluded ERPNext records and fields.
 
 ## See Also
 
+- [project/erpnext-ops/adr/0007-official-google-python-sdk-for-calendar-publisher](../../adr/0007-official-google-python-sdk-for-calendar-publisher.md)
 - [project/erpnext-ops/spec/domain/calendar-publisher](../../spec/domain/calendar-publisher.md)
 - [project/erpnext-ops/spec/feature/calendar-publisher/absence-publication](../../spec/feature/calendar-publisher/absence-publication.md)
 - [project/erpnext-ops/spec/domain/site-provisioning](../../spec/domain/site-provisioning.md)

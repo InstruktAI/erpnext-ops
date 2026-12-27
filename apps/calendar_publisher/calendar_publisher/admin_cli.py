@@ -38,6 +38,26 @@ from calendar_publisher.models import (
 )
 
 
+def _is_synthetic_identity(value: str | None) -> bool:
+    """Return True only when a principal or domain explicitly uses the RFC 2606 `.invalid` synthetic domain."""
+    if not value:
+        return False
+    cleaned = value.strip().lower()
+    if "@" in cleaned:
+        _, _, domain = cleaned.rpartition("@")
+        return domain.endswith(".invalid")
+    return cleaned.endswith(".invalid")
+
+
+def _resolve_synthetic_loopback(
+    env_flag: bool,
+    *,
+    identities: Sequence[str | None],
+) -> bool:
+    """Permit loopback endpoints only when BOTH the synthetic opt-in env flag AND an RFC 2606 `.invalid` identity hold."""
+    return env_flag and any(_is_synthetic_identity(item) for item in identities)
+
+
 def _read_secret_file(path: Path, *, label: str) -> str:
     try:
         value = path.read_text(encoding="utf-8").strip()
@@ -189,7 +209,11 @@ def _build_parser() -> argparse.ArgumentParser:
     sync_acl.add_argument("--calendar-id", required=True)
     sync_acl.add_argument("--reader-group", action="append", required=True)
     sync_acl.add_argument("--writer-account", action="append", required=True)
-    sync_acl.add_argument("--inventory-file", help="Private file recording newly created managed ACL grants.")
+    sync_acl.add_argument(
+        "--inventory-file",
+        required=True,
+        help="Private file recording newly created managed ACL grants incrementally for safe retirement.",
+    )
 
     revoke_acl = sub.add_parser("revoke-acl", help="Revoke only unchanged publisher-managed ACL grants.")
     _add_admin_auth_args(revoke_acl)
@@ -199,6 +223,7 @@ def _build_parser() -> argparse.ArgumentParser:
     subscribe = sub.add_parser("subscribe", help="Subscribe a company member's CalendarList to a shared calendar.")
     subscribe.add_argument("--calendar-id", required=True)
     subscribe.add_argument("--member-token-file", required=True)
+    subscribe.add_argument("--member-email", default="")
     subscribe.add_argument("--api-base-url", default="https://www.googleapis.com/calendar/v3")
 
     return parser
@@ -212,10 +237,12 @@ def main(
     parser = _build_parser()
     args = parser.parse_args(list(argv) if argv is not None else None)
     environ = env if env is not None else os.environ
-    allow_synthetic_loopback = environ.get(SYNTHETIC_LOOPBACK_ENV) == "1"
+    env_loopback = environ.get(SYNTHETIC_LOOPBACK_ENV) == "1"
+    calls_tracker: dict[str, int] = {"admin": 0, "oauth": 0}
 
     try:
         if args.action == "authorize-url":
+            allow_loopback = _resolve_synthetic_loopback(env_loopback, identities=(args.login_hint,))
             event_scope = GOOGLE_RUNTIME_OWNED_SCOPE if args.mode == "owned" else GOOGLE_RUNTIME_ADOPTED_SCOPE
             scopes = (
                 GOOGLE_OPENID_SCOPE,
@@ -231,7 +258,7 @@ def main(
                 login_hint=args.login_hint,
                 auth_endpoint=args.auth_url,
                 token_endpoint=args.token_url,
-                allow_synthetic_loopback=allow_synthetic_loopback,
+                allow_synthetic_loopback=allow_loopback,
             )
             state_path = Path(args.state_output_file)
             state_payload = {
@@ -249,6 +276,7 @@ def main(
             print(
                 json.dumps(
                     {
+                        "api_calls": dict(calls_tracker),
                         "authorization_url": url,
                         "mode": args.mode,
                         "state_file": str(state_path),
@@ -259,6 +287,7 @@ def main(
             return int(ExitCode.OK)
 
         if args.action == "exchange-code":
+            allow_loopback = _resolve_synthetic_loopback(env_loopback, identities=(args.expected_account,))
             if not args.envelope_key_file and not args.plaintext_for_host_import:
                 raise ConfigValidationError(
                     "exchange-code requires --envelope-key-file unless --plaintext-for-host-import is explicitly set"
@@ -283,7 +312,10 @@ def main(
             if not code_verifier or not expected_state or not redirect_uri:
                 raise ConfigValidationError("pkce-state-file is missing code_verifier, state, or redirect_uri")
 
-            grant, oauth_calls = exchange_authorization_code(
+            def _inc_oauth() -> None:
+                calls_tracker["oauth"] += 1
+
+            grant, _ = exchange_authorization_code(
                 token_url=args.token_url,
                 userinfo_url=args.userinfo_url,
                 client_id=args.client_id,
@@ -295,7 +327,8 @@ def main(
                 received_state=args.received_state,
                 expected_account=args.expected_account,
                 scopes=exchange_scopes,
-                allow_synthetic_loopback=allow_synthetic_loopback,
+                allow_synthetic_loopback=allow_loopback,
+                on_call=_inc_oauth,
             )
             key = read_key_file(Path(args.envelope_key_file)) if args.envelope_key_file else None
             persist_oauth_grant_file(
@@ -310,7 +343,7 @@ def main(
                 json.dumps(
                     {
                         "account_email": grant.account_email,
-                        "api_calls": {"admin": 0, "oauth": oauth_calls},
+                        "api_calls": dict(calls_tracker),
                         "encrypted": key is not None,
                         "status": "stored",
                     },
@@ -320,6 +353,7 @@ def main(
             return int(ExitCode.OK)
 
         if args.action == "revoke":
+            allow_loopback = _resolve_synthetic_loopback(env_loopback, identities=(args.expected_account,))
             key = read_key_file(Path(args.envelope_key_file)) if args.envelope_key_file else None
             grant, _ = load_oauth_grant_file(
                 Path(args.grant_file),
@@ -329,19 +363,24 @@ def main(
                 envelope_key=key,
                 require_encrypted=not bool(args.plaintext_grant),
                 require_runtime_scopes=False,
-                allow_synthetic_loopback=allow_synthetic_loopback,
+                allow_synthetic_loopback=allow_loopback,
                 app_id=args.app_id,
             )
-            oauth_calls = revoke_oauth_token(
+
+            def _inc_revoke_oauth() -> None:
+                calls_tracker["oauth"] += 1
+
+            revoke_oauth_token(
                 revoke_url=args.revoke_url,
                 token=grant.refresh_token,
-                allow_synthetic_loopback=allow_synthetic_loopback,
+                allow_synthetic_loopback=allow_loopback,
+                on_call=_inc_revoke_oauth,
             )
             print(
                 json.dumps(
                     {
                         "account_email": grant.account_email,
-                        "api_calls": {"admin": 0, "oauth": oauth_calls},
+                        "api_calls": dict(calls_tracker),
                         "status": "revoked",
                     },
                     sort_keys=True,
@@ -350,17 +389,19 @@ def main(
             return int(ExitCode.OK)
 
         if args.action == "discover":
-            tokens, admin = _load_admin_client(args, allow_synthetic_loopback=allow_synthetic_loopback)
+            allow_loopback = _resolve_synthetic_loopback(env_loopback, identities=(args.expected_admin_account,))
+            tokens, admin = _load_admin_client(args, allow_synthetic_loopback=allow_loopback)
             try:
                 calendars = admin.discover_calendars()
-                calls = {"admin": admin.api_calls, "oauth": tokens.api_calls}
             finally:
+                calls_tracker["admin"] = admin.api_calls
+                calls_tracker["oauth"] = tokens.api_calls
                 admin.close()
                 tokens.close()
             print(
                 json.dumps(
                     {
-                        "api_calls": calls,
+                        "api_calls": dict(calls_tracker),
                         "calendars": [
                             {
                                 "access_role": c.access_role,
@@ -378,21 +419,25 @@ def main(
             return int(ExitCode.OK)
 
         if args.action == "adopt":
-            tokens, admin = _load_admin_client(args, allow_synthetic_loopback=allow_synthetic_loopback)
+            allow_loopback = _resolve_synthetic_loopback(
+                env_loopback, identities=(args.expected_admin_account, args.expected_data_owner)
+            )
+            tokens, admin = _load_admin_client(args, allow_synthetic_loopback=allow_loopback)
             try:
                 cal = admin.adopt_calendar(
                     args.calendar_id,
                     expected_data_owner=args.expected_data_owner,
                     expected_timezone=args.expected_timezone,
                 )
-                calls = {"admin": admin.api_calls, "oauth": tokens.api_calls}
             finally:
+                calls_tracker["admin"] = admin.api_calls
+                calls_tracker["oauth"] = tokens.api_calls
                 admin.close()
                 tokens.close()
             print(
                 json.dumps(
                     {
-                        "api_calls": calls,
+                        "api_calls": dict(calls_tracker),
                         "calendar_id": cal.calendar_id,
                         "data_owner": cal.data_owner,
                         "ownership_mode": "adopted",
@@ -405,17 +450,19 @@ def main(
             return int(ExitCode.OK)
 
         if args.action == "create":
-            tokens, admin = _load_admin_client(args, allow_synthetic_loopback=allow_synthetic_loopback)
+            allow_loopback = _resolve_synthetic_loopback(env_loopback, identities=(args.expected_admin_account,))
+            tokens, admin = _load_admin_client(args, allow_synthetic_loopback=allow_loopback)
             try:
                 cal = admin.create_calendar(summary=args.summary, timezone=args.timezone)
-                calls = {"admin": admin.api_calls, "oauth": tokens.api_calls}
             finally:
+                calls_tracker["admin"] = admin.api_calls
+                calls_tracker["oauth"] = tokens.api_calls
                 admin.close()
                 tokens.close()
             print(
                 json.dumps(
                     {
-                        "api_calls": calls,
+                        "api_calls": dict(calls_tracker),
                         "calendar_id": cal.calendar_id,
                         "data_owner": cal.data_owner,
                         "ownership_mode": "owned",
@@ -428,18 +475,17 @@ def main(
             return int(ExitCode.OK)
 
         if args.action == "sync-acl":
-            inv_path = Path(args.inventory_file) if args.inventory_file else None
-            inventory = _load_acl_inventory(inv_path, must_exist=False) if inv_path is not None else {}
+            allow_loopback = _resolve_synthetic_loopback(env_loopback, identities=(args.expected_admin_account,))
+            inv_path = Path(args.inventory_file)
+            inventory = _load_acl_inventory(inv_path, must_exist=False)
 
             def _record_incrementally(rec: AclGrantRecord) -> None:
-                if inv_path is None:
-                    return
                 existing = {r.rule_id: r for r in inventory.get(args.calendar_id, [])}
                 existing[rec.rule_id] = rec
                 inventory[args.calendar_id] = list(existing.values())
                 _save_acl_inventory(inv_path, inventory)
 
-            tokens, admin = _load_admin_client(args, allow_synthetic_loopback=allow_synthetic_loopback)
+            tokens, admin = _load_admin_client(args, allow_synthetic_loopback=allow_loopback)
             try:
                 managed = admin.sync_audience_acls(
                     args.calendar_id,
@@ -447,17 +493,18 @@ def main(
                     writer_accounts=args.writer_account,
                     on_grant_created=_record_incrementally,
                 )
-                calls = {"admin": admin.api_calls, "oauth": tokens.api_calls}
             finally:
+                calls_tracker["admin"] = admin.api_calls
+                calls_tracker["oauth"] = tokens.api_calls
                 admin.close()
                 tokens.close()
-            if inv_path is not None and args.calendar_id not in inventory:
+            if args.calendar_id not in inventory:
                 inventory[args.calendar_id] = []
                 _save_acl_inventory(inv_path, inventory)
             print(
                 json.dumps(
                     {
-                        "api_calls": calls,
+                        "api_calls": dict(calls_tracker),
                         "calendar_id": args.calendar_id,
                         "managed_grants": [rec.to_dict() for rec in managed],
                     },
@@ -467,6 +514,7 @@ def main(
             return int(ExitCode.OK)
 
         if args.action == "revoke-acl":
+            allow_loopback = _resolve_synthetic_loopback(env_loopback, identities=(args.expected_admin_account,))
             inv_path = Path(args.inventory_file)
             inventory = _load_acl_inventory(inv_path, must_exist=True)
             if args.calendar_id not in inventory:
@@ -474,11 +522,12 @@ def main(
                     f"managed ACL inventory has no record for calendar '{args.calendar_id}'; refusing uncertain revocation"
                 )
             recorded = inventory[args.calendar_id]
-            tokens, admin = _load_admin_client(args, allow_synthetic_loopback=allow_synthetic_loopback)
+            tokens, admin = _load_admin_client(args, allow_synthetic_loopback=allow_loopback)
             try:
                 revoked, skipped = admin.revoke_managed_acls(args.calendar_id, recorded)
-                calls = {"admin": admin.api_calls, "oauth": tokens.api_calls}
             finally:
+                calls_tracker["admin"] = admin.api_calls
+                calls_tracker["oauth"] = tokens.api_calls
                 admin.close()
                 tokens.close()
             remaining = [rec for rec in recorded if rec.rule_id not in set(revoked)]
@@ -490,7 +539,7 @@ def main(
             print(
                 json.dumps(
                     {
-                        "api_calls": calls,
+                        "api_calls": dict(calls_tracker),
                         "calendar_id": args.calendar_id,
                         "revoked": list(revoked),
                         "skipped_changed": list(skipped),
@@ -501,17 +550,23 @@ def main(
             return int(ExitCode.OK)
 
         if args.action == "subscribe":
+            allow_loopback = _resolve_synthetic_loopback(env_loopback, identities=(args.member_email,))
             member_token = _read_secret_file(Path(args.member_token_file), label="member-token")
-            sub_result, calls_count = subscribe_member_calendar(
+
+            def _inc_sub_admin() -> None:
+                calls_tracker["admin"] += 1
+
+            sub_result, _ = subscribe_member_calendar(
                 api_base_url=args.api_base_url,
                 member_token=member_token,
                 calendar_id=args.calendar_id,
-                allow_synthetic_loopback=allow_synthetic_loopback,
+                allow_synthetic_loopback=allow_loopback,
+                on_call=_inc_sub_admin,
             )
             print(
                 json.dumps(
                     {
-                        "api_calls": {"admin": calls_count, "oauth": 0},
+                        "api_calls": dict(calls_tracker),
                         "calendar_id": str(sub_result.get("id") or args.calendar_id),
                         "status": "subscribed",
                     },
@@ -521,7 +576,14 @@ def main(
             return int(ExitCode.OK)
     except PublisherError as exc:
         print(
-            json.dumps({"failure_class": exc.failure_class.value, "status": "failed"}, sort_keys=True),
+            json.dumps(
+                {
+                    "api_calls": dict(calls_tracker),
+                    "failure_class": exc.failure_class.value,
+                    "status": "failed",
+                },
+                sort_keys=True,
+            ),
             file=sys.stderr,
         )
         return int(exc.exit_code)

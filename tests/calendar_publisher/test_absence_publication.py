@@ -1,6 +1,7 @@
-"""Scenario-bound functional acceptance tests for calendar_publisher (UC-CP1 through UC-CP13)."""
+"""Scenario-bound functional acceptance tests for calendar_publisher (UC-CP1 through UC-CP17)."""
 
 import fcntl
+import io
 import json
 import os
 import subprocess
@@ -51,6 +52,7 @@ from calendar_publisher.packaging import (
     build_package_wheel,
     build_release_bundle,
     build_wheelhouse_release,
+    sha256_file,
     verify_release_bundle,
 )
 from calendar_publisher.projection import derive_logical_key, derive_provider_event_id
@@ -626,6 +628,7 @@ def test_preview_reports_destination_audience_sanitized_entries_and_diff_without
     assert exit_code == int(ExitCode.OK)
     normalized_preview = captured.out.replace(del_event_id, "<deleted-event-id>").rstrip("\n")
     assert normalized_preview == snapshot
+    assert "api_calls source=" in captured.err
     assert "UNCONTROLLED_PRIVATE_DRIFT_TEXT" not in captured.out
     assert json.dumps(cal.events, sort_keys=True) == events_before
     assert not (state_dir / STATE_FILENAME).exists()
@@ -964,6 +967,12 @@ def test_paginated_reconciliation_handles_lifecycle_and_refuses_deletion_on_inco
         assert len(_active_events(cal)) == 2
         gstate.omit_next_sync_token = False
 
+        # Duplicate provider event ID across list pages MUST abort scan without deleting the surviving event.
+        gstate.duplicate_event_id_on_list = True
+        assert cli.main([CommandName.RUN.value], env=env) == int(ExitCode.TRANSIENT)
+        assert len(_active_events(cal)) == 2
+        gstate.duplicate_event_id_on_list = False
+
         fstate.page_calls = 0
         fstate.mutate_on_second_page = {
             "name": "LAP-004",
@@ -982,10 +991,10 @@ def test_paginated_reconciliation_handles_lifecycle_and_refuses_deletion_on_inco
 
 @pytest.mark.functional
 @pytest.mark.spec(SPEC_ID, "UC-CP5")
-def test_idempotent_recovery_from_ambiguous_writes_drift_conflicts_and_tombstones(
+def test_ambiguous_insert_retry_recovers_without_duplicates_and_preserves_unrelated_events(
     tmp_path: Path,
 ) -> None:
-    """Reconciliation recovers from ambiguous inserts, strips injected links/attachments/conferenceData across real HTTP 412 conflicts, advances past tombstones, and preserves unrelated events."""
+    """Ambiguous insert failure after provider commit recovers deterministically without duplicates while preserving unrelated events."""
     fstate = FrappeEmulatorState(
         site_fqdn="rec.erpnext.invalid",
         users={"k:s": ("cal-sync@rec.invalid", {ERP_ROLE})},
@@ -1059,7 +1068,6 @@ def test_idempotent_recovery_from_ambiguous_writes_drift_conflicts_and_tombstone
             client_secret="csec-rec",
             enabled=True,
         )
-        # 1. Ambiguous insert timeout AFTER provider committed write -> zero duplicates on recovery.
         lkey = derive_logical_key(
             ownership_key,
             company_key="recovery",
@@ -1074,34 +1082,8 @@ def test_idempotent_recovery_from_ambiguous_writes_drift_conflicts_and_tombstone
         gstate.ambiguous_insert_once.add(first_id)
         assert cli.main([CommandName.RUN.value], env=env) == int(ExitCode.OK)
         assert len(_active_events(cal)) == 2
-
-        # 2. External drift (injected attachments, conferenceData, location, source link — WITHOUT changing summary!) + real HTTP 412 conflict.
-        cal.events[first_id]["location"] = "Private Clinic"
-        cal.events[first_id]["source"] = {"url": "https://private.invalid/secret"}
-        cal.events[first_id]["attachments"] = [{"fileUrl": "https://private.invalid/doc.pdf"}]
-        cal.events[first_id]["conferenceData"] = {"conferenceId": "meet-secret-123"}
-        gstate.bump_etag_before_put.add(first_id)
-        assert cli.main([CommandName.RUN.value], env=env) == int(ExitCode.OK)
-        assert gstate.conflict_412_count == 1
-        repaired = cal.events[first_id]
-        assert repaired["summary"] == "Tara away"
-        assert repaired.get("location", "") == ""
-        assert "source" not in repaired
-        assert repaired.get("attachments", []) == []
-        assert "conferenceData" not in repaired
-
-        # 3. Cancel -> leaves deleted tombstone at first_id; re-approve -> deterministic successor incarnation.
-        fstate.leave_applications[0]["docstatus"] = 2
-        assert cli.main([CommandName.RUN.value], env=env) == int(ExitCode.OK)
-        assert cal.events[first_id]["status"] == "cancelled"
-        assert len(_active_events(cal)) == 1
-
-        fstate.leave_applications[0]["docstatus"] = 1
-        assert cli.main([CommandName.RUN.value], env=env) == int(ExitCode.OK)
-        second_id = derive_provider_event_id(ownership_key, logical_key=lkey, incarnation=1)
-        assert second_id in cal.events
-        assert cal.events[second_id]["status"] == "confirmed"
-        assert len(_active_events(cal)) == 2
+        assert first_id in cal.events
+        assert cal.events[first_id]["summary"] == "Tara away"
         assert cal.events["unrelated-meeting"]["summary"] == "Board Review"
 
 
@@ -1226,7 +1208,19 @@ def test_provider_outage_isolates_sibling_mapping_and_surfaces_observable_redact
         )
         captured = capsys.readouterr()
 
+        # Transient OAuth token backend `server_error` MUST stay retryable TRANSIENT across all mappings (never `revoked`).
+        gstate.outage_calendars.clear()
+        gstate.oauth_refresh_server_error = True
+        oauth_outage_exit = cli.main([CommandName.RUN.value], env=env)
+        oauth_outage_captured = capsys.readouterr()
+        gstate.oauth_refresh_server_error = False
+
     assert exit_code == int(ExitCode.TRANSIENT)
+    assert oauth_outage_exit == int(ExitCode.TRANSIENT)
+    oauth_summary = json.loads(oauth_outage_captured.out)
+    assert oauth_summary["result"]["failure_class"] == FailureClass.TRANSIENT.value
+    assert oauth_summary["result"]["retryable"] is True
+    assert oauth_summary["auth_health"] != "revoked"
     assert len(_active_events(cal_ok)) == 1
     assert fstate.write_attempts == 0
     cli_summary = json.loads(captured.out)
@@ -1364,7 +1358,7 @@ def test_administrative_provisioning_separate_oauth_rotation_and_key_reencryptio
         adopted_out = json.loads(capsys.readouterr().out)
         assert adopted_out["calendar_id"] == existing_cal.calendar_id
 
-        # 3a. Role conflict on a later rule MUST fail BEFORE inserting earlier reader group (zero orphaned grants!).
+        # 3a. Role conflict on a later rule MUST fail BEFORE inserting earlier reader group (zero orphaned grants!), and error JSON includes api_calls.
         inventory_file = tmp_path / "managed-acls.json"
         assert admin_cli.main(
             [
@@ -1381,8 +1375,31 @@ def test_administrative_provisioning_separate_oauth_rotation_and_key_reencryptio
             ],
             env=SYNTHETIC_ADMIN_ENV,
         ) == int(ExitCode.CONFIG_ERROR)
-        _ = capsys.readouterr()
+        conflict_err = json.loads(capsys.readouterr().err)
+        assert conflict_err["api_calls"]["admin"] >= 1
         assert "group:should-not-be-orphaned@adm.invalid" not in existing_cal.acls
+
+        # 3a2. Mid-batch provider failure after first grant succeeds MUST durably record confirmed grant in inventory!
+        gstate.fail_acl_insert_on_scope.add("user:pub@adm.invalid")
+        assert admin_cli.main(
+            [
+                "sync-acl",
+                *common_admin_args,
+                "--calendar-id",
+                existing_cal.calendar_id,
+                "--reader-group",
+                "extra-group@adm.invalid",
+                "--writer-account",
+                "pub@adm.invalid",
+                "--inventory-file",
+                str(inventory_file),
+            ],
+            env=SYNTHETIC_ADMIN_ENV,
+        ) == int(ExitCode.TRANSIENT)
+        partial_err = json.loads(capsys.readouterr().err)
+        assert partial_err["api_calls"]["admin"] >= 2
+        partial_inv = json.loads(inventory_file.read_text(encoding="utf-8"))
+        assert {g["rule_id"] for g in partial_inv[existing_cal.calendar_id]} == {"group:extra-group@adm.invalid"}
 
         # 3b. Missing inventory file MUST fail closed on revoke-acl (never claim empty success).
         assert admin_cli.main(
@@ -1398,7 +1415,7 @@ def test_administrative_provisioning_separate_oauth_rotation_and_key_reencryptio
         ) == int(ExitCode.CONFIG_ERROR)
         _ = capsys.readouterr()
 
-        # 3c. Clean sync-acl preserves pre-existing grant, records ONLY new grants, and revoke-acl skips externally modified grants.
+        # 3c. Retry sync-acl completes remaining writer grant while preserving prior recorded grant in inventory; revoke-acl skips externally modified grants.
         assert admin_cli.main(
             [
                 "sync-acl",
@@ -1416,8 +1433,9 @@ def test_administrative_provisioning_separate_oauth_rotation_and_key_reencryptio
             ],
             env=SYNTHETIC_ADMIN_ENV,
         ) == int(ExitCode.OK)
-        sync_out = json.loads(capsys.readouterr().out)
-        assert {g["rule_id"] for g in sync_out["managed_grants"]} == {
+        _ = capsys.readouterr()
+        full_inv = json.loads(inventory_file.read_text(encoding="utf-8"))
+        assert {g["rule_id"] for g in full_inv[existing_cal.calendar_id]} == {
             "group:extra-group@adm.invalid",
             "user:pub@adm.invalid",
         }
@@ -1547,6 +1565,150 @@ def test_administrative_provisioning_separate_oauth_rotation_and_key_reencryptio
             env=SYNTHETIC_ADMIN_ENV,
         ) == int(ExitCode.AUTH_ERROR)
         _ = capsys.readouterr()
+
+        # Non-.invalid account MUST be refused loopback endpoints even when synthetic env opt-in is set.
+        assert admin_cli.main(
+            [
+                "exchange-code",
+                "--token-url",
+                f"{google_url}/oauth2/token",
+                "--userinfo-url",
+                f"{google_url}/oauth2/userinfo",
+                "--client-id",
+                "cid-pub",
+                "--client-secret-file",
+                str(secret_file),
+                "--code-file",
+                str(code_file),
+                "--pkce-state-file",
+                str(pkce_state_file),
+                "--received-state",
+                pkce_state["state"],
+                "--expected-account",
+                "real-account@example.com",
+                "--company-key",
+                "adm",
+                "--output-file",
+                str(pub_grant_out),
+                "--envelope-key-file",
+                str(pub_key_v1_file),
+            ],
+            env=SYNTHETIC_ADMIN_ENV,
+        ) == int(ExitCode.CONFIG_ERROR)
+        _ = capsys.readouterr()
+
+        # Granular-consent partial grant (missing calendar scope) produces clean typed CLI failure (no traceback, no grant file).
+        gstate.auth_codes["code-partial"] = {
+            "client_id": "cid-pub",
+            "code_challenge": auth_qs["code_challenge"][0],
+            "account_email": "pub@adm.invalid",
+            "account_subject": "sub-pub",
+            "scopes": [GOOGLE_OPENID_SCOPE, GOOGLE_EMAIL_SCOPE],
+            "project_id": "publisher-project",
+        }
+        partial_code_file = tmp_path / "partial.code"
+        atomic_write_private_file(partial_code_file, b"code-partial")
+        assert admin_cli.main(
+            [
+                "exchange-code",
+                "--token-url",
+                f"{google_url}/oauth2/token",
+                "--userinfo-url",
+                f"{google_url}/oauth2/userinfo",
+                "--client-id",
+                "cid-pub",
+                "--client-secret-file",
+                str(secret_file),
+                "--code-file",
+                str(partial_code_file),
+                "--pkce-state-file",
+                str(pkce_state_file),
+                "--received-state",
+                pkce_state["state"],
+                "--expected-account",
+                "pub@adm.invalid",
+                "--company-key",
+                "adm",
+                "--output-file",
+                str(pub_grant_out),
+                "--envelope-key-file",
+                str(pub_key_v1_file),
+            ],
+            env=SYNTHETIC_ADMIN_ENV,
+        ) == int(ExitCode.CONFIG_ERROR)
+        partial_scope_err = json.loads(capsys.readouterr().err)
+        assert partial_scope_err["failure_class"] == FailureClass.PERMISSION_ERROR.value
+        assert partial_scope_err["api_calls"]["oauth"] == 1
+        assert not pub_grant_out.exists()
+
+        # Rejected authorization code (OAuth2Error) produces clean typed AUTH_ERROR without unhandled traceback.
+        bad_code_file = tmp_path / "bad.code"
+        atomic_write_private_file(bad_code_file, b"code-does-not-exist")
+        assert admin_cli.main(
+            [
+                "exchange-code",
+                "--token-url",
+                f"{google_url}/oauth2/token",
+                "--userinfo-url",
+                f"{google_url}/oauth2/userinfo",
+                "--client-id",
+                "cid-pub",
+                "--client-secret-file",
+                str(secret_file),
+                "--code-file",
+                str(bad_code_file),
+                "--pkce-state-file",
+                str(pkce_state_file),
+                "--received-state",
+                pkce_state["state"],
+                "--expected-account",
+                "pub@adm.invalid",
+                "--company-key",
+                "adm",
+                "--output-file",
+                str(pub_grant_out),
+                "--envelope-key-file",
+                str(pub_key_v1_file),
+            ],
+            env=SYNTHETIC_ADMIN_ENV,
+        ) == int(ExitCode.AUTH_ERROR)
+        bad_code_err = json.loads(capsys.readouterr().err)
+        assert bad_code_err["failure_class"] == FailureClass.AUTH_ERROR.value
+        assert bad_code_err["api_calls"]["oauth"] == 1
+
+        # HTTP 302 redirect on token exchange is refused at transport level before consuming code-1.
+        gstate.oauth_token_redirect_once = True
+        assert admin_cli.main(
+            [
+                "exchange-code",
+                "--token-url",
+                f"{google_url}/oauth2/token",
+                "--userinfo-url",
+                f"{google_url}/oauth2/userinfo",
+                "--client-id",
+                "cid-pub",
+                "--client-secret-file",
+                str(secret_file),
+                "--code-file",
+                str(code_file),
+                "--pkce-state-file",
+                str(pkce_state_file),
+                "--received-state",
+                pkce_state["state"],
+                "--expected-account",
+                "pub@adm.invalid",
+                "--company-key",
+                "adm",
+                "--output-file",
+                str(pub_grant_out),
+                "--envelope-key-file",
+                str(pub_key_v1_file),
+            ],
+            env=SYNTHETIC_ADMIN_ENV,
+        ) == int(ExitCode.AUTH_ERROR)
+        redirect_err = json.loads(capsys.readouterr().err)
+        assert redirect_err["failure_class"] == FailureClass.AUTH_ERROR.value
+        assert redirect_err["api_calls"]["oauth"] == 1
 
         # Valid exchange stores encrypted offline grant.
         assert admin_cli.main(
@@ -1843,7 +2005,7 @@ def test_unchanged_verified_release_operates_across_two_isolated_synthetic_compa
     with pytest.raises(ConfigValidationError, match="incomplete"):
         verify_release_bundle(incomplete_archive, expected_sha256=incomplete_built.sha256)
 
-    # Complete wheelhouse built cleanly from pyproject.toml without external cache passes verification.
+    # Complete wheelhouse built cleanly via Flit passes verification.
     archive_path = tmp_path / "dist" / f"{PACKAGE_NAME}-{PACKAGE_VERSION}.tar.gz"
     built = build_wheelhouse_release(
         package_source_dir=pkg_src,
@@ -1853,6 +2015,38 @@ def test_unchanged_verified_release_operates_across_two_isolated_synthetic_compa
     verified = verify_release_bundle(archive_path, expected_sha256=built.sha256)
     assert verified.package == PACKAGE_NAME
     assert verified.version == PACKAGE_VERSION
+
+    # Tampered archives MUST be rejected: (a) primary distribution omitted from requirements.txt, (b) mismatched pin/hash binding.
+    def _rewrite_requirements(src_archive: Path, dst_archive: Path, transform: object) -> str:
+        with tarfile.open(src_archive, "r:gz") as src_tar, tarfile.open(dst_archive, "w:gz") as dst_tar:
+            for member in src_tar.getmembers():
+                extracted = src_tar.extractfile(member)
+                payload = extracted.read() if extracted is not None else b""
+                if member.name == "requirements.txt" and callable(transform):
+                    payload = str(transform(payload.decode("utf-8"))).encode("utf-8")
+                info = tarfile.TarInfo(name=member.name)
+                info.size = len(payload)
+                info.mode = 0o644
+                dst_tar.addfile(info, io.BytesIO(payload))
+        return sha256_file(dst_archive)
+
+    omitted_primary = tmp_path / "dist" / "omitted-primary.tar.gz"
+    omitted_sha = _rewrite_requirements(
+        archive_path,
+        omitted_primary,
+        lambda txt: "\n".join(line for line in txt.splitlines() if PACKAGE_NAME not in line.lower()) + "\n",
+    )
+    with pytest.raises(ConfigValidationError, match="does not pin primary distribution"):
+        verify_release_bundle(omitted_primary, expected_sha256=omitted_sha)
+
+    wrong_pin = tmp_path / "dist" / "wrong-pin.tar.gz"
+    wrong_pin_sha = _rewrite_requirements(
+        archive_path,
+        wrong_pin,
+        lambda txt: txt.replace("cryptography==51.0.1", "cryptography==50.0.0"),
+    )
+    with pytest.raises(ConfigValidationError, match="mismatched wheel"):
+        verify_release_bundle(wrong_pin, expected_sha256=wrong_pin_sha)
 
     alpha_bin = _install_verified_release_in_isolated_venv(archive_path, dest_root=tmp_path / "install_alpha")
     beta_bin = _install_verified_release_in_isolated_venv(archive_path, dest_root=tmp_path / "install_beta")
@@ -2019,6 +2213,7 @@ def test_unchanged_verified_release_operates_across_two_isolated_synthetic_compa
         prev_b = _run_isolated(beta_bin, CommandName.PREVIEW.value, env_b, beta_dir)
         assert prev_a.returncode == int(ExitCode.OK)
         assert prev_b.returncode == int(ExitCode.OK)
+        assert "api_calls source=" in prev_a.stderr and "api_calls source=" in prev_b.stderr
         assert {"alpha": prev_a.stdout.rstrip("\n"), "beta": prev_b.stdout.rstrip("\n")} == snapshot
         assert _active_events(cal_alpha) == [] and _active_events(cal_beta) == []
 
@@ -2145,6 +2340,7 @@ def test_synthetic_audience_lifecycle_enrollment_visibility_role_change_and_offb
         ) == int(ExitCode.OK)
         mgmt_cal_id = json.loads(capsys.readouterr().out)["calendar_id"]
 
+        aud_inventory = tmp_path / "aud-managed-acls.json"
         assert admin_cli.main(
             [
                 "sync-acl",
@@ -2155,6 +2351,8 @@ def test_synthetic_audience_lifecycle_enrollment_visibility_role_change_and_offb
                 "people-group@aud.invalid",
                 "--writer-account",
                 "pub@aud.invalid",
+                "--inventory-file",
+                str(aud_inventory),
             ],
             env=SYNTHETIC_ADMIN_ENV,
         ) == int(ExitCode.OK)
@@ -2168,6 +2366,8 @@ def test_synthetic_audience_lifecycle_enrollment_visibility_role_change_and_offb
                 "mgmt-group@aud.invalid",
                 "--writer-account",
                 "pub@aud.invalid",
+                "--inventory-file",
+                str(aud_inventory),
             ],
             env=SYNTHETIC_ADMIN_ENV,
         ) == int(ExitCode.OK)
@@ -2238,7 +2438,7 @@ def test_synthetic_audience_lifecycle_enrollment_visibility_role_change_and_offb
         atomic_write_private_file(member_tok_file, b"member-tok-1")
         atomic_write_private_file(readonly_tok_file, b"member-readonly-only")
 
-        # 1. Before enrollment: denied read and subscribe.
+        # 1. Before enrollment: denied read and subscribe (and subscribe without synthetic .invalid member email refuses loopback).
         assert (
             requests.get(
                 f"{google_url}/calendar/v3/calendars/{people_cal_id}/events", headers=headers, timeout=5
@@ -2257,6 +2457,20 @@ def test_synthetic_audience_lifecycle_enrollment_visibility_role_change_and_offb
             ],
             env=SYNTHETIC_ADMIN_ENV,
         ) == int(ExitCode.CONFIG_ERROR)
+        assert admin_cli.main(
+            [
+                "subscribe",
+                "--calendar-id",
+                people_cal_id,
+                "--member-token-file",
+                str(member_tok_file),
+                "--member-email",
+                "worker@aud.invalid",
+                "--api-base-url",
+                f"{google_url}/calendar/v3",
+            ],
+            env=SYNTHETIC_ADMIN_ENV,
+        ) == int(ExitCode.CONFIG_ERROR)
 
         # 2. Enroll in people-group: calendar.readonly refused subscribe; calendar.calendarlist succeeds.
         gstate.group_members.setdefault("people-group@aud.invalid", set()).add("worker@aud.invalid")
@@ -2267,6 +2481,8 @@ def test_synthetic_audience_lifecycle_enrollment_visibility_role_change_and_offb
                 people_cal_id,
                 "--member-token-file",
                 str(readonly_tok_file),
+                "--member-email",
+                "worker@aud.invalid",
                 "--api-base-url",
                 f"{google_url}/calendar/v3",
             ],
@@ -2279,6 +2495,8 @@ def test_synthetic_audience_lifecycle_enrollment_visibility_role_change_and_offb
                 people_cal_id,
                 "--member-token-file",
                 str(member_tok_file),
+                "--member-email",
+                "worker@aud.invalid",
                 "--api-base-url",
                 f"{google_url}/calendar/v3",
             ],
@@ -2356,6 +2574,8 @@ def test_synthetic_audience_lifecycle_enrollment_visibility_role_change_and_offb
                 mgmt_cal_id,
                 "--member-token-file",
                 str(member_tok_file),
+                "--member-email",
+                "worker@aud.invalid",
                 "--api-base-url",
                 f"{google_url}/calendar/v3",
             ],
@@ -2491,10 +2711,10 @@ def test_cold_recovery_after_state_loss_reconstructs_ownership_without_duplicate
 
 @pytest.mark.functional
 @pytest.mark.spec(SPEC_ID, "UC-CP12")
-def test_rotated_grant_custody_in_standalone_encrypted_and_hosted_modes_and_revocation_failure(
+def test_standalone_encrypted_grant_rotation_reencrypts_in_place_for_next_run(
     tmp_path: Path,
 ) -> None:
-    """Standalone rotation re-encrypts in place without plaintext leakage so next run succeeds; hosted rotation writes to updates dir; revocation exits AUTH_ERROR."""
+    """Standalone rotation re-encrypts in place without plaintext leakage so subsequent runs authenticate cleanly with the rotated grant."""
     fstate = FrappeEmulatorState(
         site_fqdn="rot.erpnext.invalid",
         users={"k:s": ("cal-sync@rot.invalid", {ERP_ROLE})},
@@ -2529,17 +2749,7 @@ def test_rotated_grant_custody_in_standalone_encrypted_and_hosted_modes_and_revo
         account_subject="sub-rot",
         scopes=DEFAULT_ADOPTED_SCOPES,
     )
-    gstate.register_grant(
-        refresh_token="rt-hosted-1",
-        client_id="cid-hosted",
-        client_secret="csec-hosted",
-        account_email="pub@rot.invalid",
-        account_subject="sub-rot",
-        scopes=DEFAULT_ADOPTED_SCOPES,
-        project_id="hosted-project",
-    )
     gstate.rotate_refresh_on_next["rt-standalone-1"] = "rt-standalone-2"
-    gstate.rotate_refresh_on_next["rt-hosted-1"] = "rt-hosted-2"
     cal = _seed_calendar(
         gstate,
         calendar_id="people-rot@group.calendar.google.com",
@@ -2551,8 +2761,7 @@ def test_rotated_grant_custody_in_standalone_encrypted_and_hosted_modes_and_revo
     )
 
     with run_frappe_emulator(fstate) as erp_url, run_google_emulator(gstate) as google_url:
-        # 1. Standalone encrypted custody: even with INSTRUKT_APP_CREDENTIAL_UPDATES_DIR set, NO plaintext is written there; grant_path is re-encrypted in place and next run authenticates with rt-standalone-2!
-        env_sa, _, _, result_sa, updates_sa, key_sa, _ = _setup_company_fixture(
+        env_sa, _, _, _, updates_sa, key_sa, _ = _setup_company_fixture(
             tmp_path / "standalone",
             company_key="rot-co",
             site_fqdn="rot.erpnext.invalid",
@@ -2594,44 +2803,11 @@ def test_rotated_grant_custody_in_standalone_encrypted_and_hosted_modes_and_revo
         # Subsequent standalone invocation succeeds cleanly using the rotated encrypted grant!
         assert cli.main([CommandName.CHECK.value], env=env_sa) == int(ExitCode.OK)
 
-        # Revoking the active rotated grant causes next run to fail closed with AUTH_ERROR (30).
-        gstate.refresh_tokens["rt-standalone-2"]["revoked"] = True
-        assert cli.main([CommandName.RUN.value], env=env_sa) == int(ExitCode.AUTH_ERROR)
-        assert json.loads(result_sa.read_text(encoding="utf-8"))["failure_class"] == FailureClass.AUTH_ERROR.value
-
-        # 2. Hosted guest tmpfs custody (INSTRUKT_APP_LOCK_HELD=1): writes rotated grant to protected updates dir.
-        env_host, _, _, _, updates_host, _, _ = _setup_company_fixture(
-            tmp_path / "hosted",
-            company_key="rot-co",
-            site_fqdn="rot.erpnext.invalid",
-            accounting_company="Rotation Co",
-            erp_url=erp_url,
-            google_url=google_url,
-            calendar_id=cal.calendar_id,
-            audience="people",
-            reader_group="team@rot.invalid",
-            publisher_email="pub@rot.invalid",
-            data_owner="admin@rot.invalid",
-            timezone="UTC",
-            erp_user="cal-sync@rot.invalid",
-            erp_token="k:s",
-            refresh_token="rt-hosted-1",
-            client_id="cid-hosted",
-            client_secret="csec-hosted",
-            enabled=True,
-            encrypt_grant=False,
-            host_lock_held=True,
-        )
-        assert cli.main([CommandName.CHECK.value], env=env_host) == int(ExitCode.OK)
-        hosted_update = updates_host / CREDENTIAL_SLOT_GOOGLE_OAUTH_GRANT
-        assert hosted_update.exists()
-        assert json.loads(hosted_update.read_text(encoding="utf-8"))["refresh_token"] == "rt-hosted-2"
-
 
 @pytest.mark.functional
 @pytest.mark.spec(SPEC_ID, "UC-CP13")
 def test_concurrent_invocation_stops_cleanly_when_default_exclusive_lock_is_held(tmp_path: Path) -> None:
-    """Overlapping standalone invocation without --lock-file stops immediately with retryable contention status without external writes."""
+    """Overlapping standalone invocation stops before any ERP, OAuth, credential, state, or calendar work."""
     fstate = FrappeEmulatorState(
         site_fqdn="lock.erpnext.invalid",
         users={"k:s": ("cal-sync@lock.invalid", {ERP_ROLE})},
@@ -2642,6 +2818,20 @@ def test_concurrent_invocation_stops_cleanly_when_default_exclusive_lock_is_held
                 "display_name_field": "first_name",
             }
         },
+        employees=[{"name": "EMP-1", "company": "Lock Co", "first_name": "Luka"}],
+        leave_applications=[
+            {
+                "name": "LAP-LOCK-1",
+                "employee": "EMP-1",
+                "company": "Lock Co",
+                "docstatus": 1,
+                "status": "Approved",
+                "from_date": "2026-10-15",
+                "to_date": "2026-10-16",
+                "half_day": 0,
+                "half_day_date": None,
+            }
+        ],
     )
     gstate = GoogleEmulatorState()
     gstate.register_grant(
@@ -2652,6 +2842,7 @@ def test_concurrent_invocation_stops_cleanly_when_default_exclusive_lock_is_held
         account_subject="sub-lock",
         scopes=DEFAULT_ADOPTED_SCOPES,
     )
+    gstate.rotate_refresh_on_next["rt-lock"] = "rt-lock-rotated"
     cal = _seed_calendar(
         gstate,
         calendar_id="people-lock@group.calendar.google.com",
@@ -2663,7 +2854,7 @@ def test_concurrent_invocation_stops_cleanly_when_default_exclusive_lock_is_held
     )
 
     with run_frappe_emulator(fstate) as erp_url, run_google_emulator(gstate) as google_url:
-        env, _, state_dir, result_file, _, _, _ = _setup_company_fixture(
+        env, _, state_dir, result_file, updates_dir, _, _ = _setup_company_fixture(
             tmp_path,
             company_key="lock-co",
             site_fqdn="lock.erpnext.invalid",
@@ -2684,6 +2875,12 @@ def test_concurrent_invocation_stops_cleanly_when_default_exclusive_lock_is_held
             enabled=True,
             explicit_lock_file=False,
         )
+        state_file = state_dir / STATE_FILENAME
+        state_file.write_text('{"schema_version": 1, "unresolved_cleanup": []}\n', encoding="utf-8")
+        state_bytes_before = state_file.read_bytes()
+        grant_file = Path(env["INSTRUKT_APP_CREDENTIALS_DIR"]) / CREDENTIAL_SLOT_GOOGLE_OAUTH_GRANT
+        grant_bytes_before = grant_file.read_bytes()
+
         default_lock = resolve_effective_lock_path(
             None,
             state_dir=state_dir,
@@ -2700,7 +2897,373 @@ def test_concurrent_invocation_stops_cleanly_when_default_exclusive_lock_is_held
             result = json.loads(result_file.read_text(encoding="utf-8"))
             assert result["failure_class"] == FailureClass.TRANSIENT.value
             assert result["retryable"] is True
+            assert fstate.page_calls == 0
+            assert gstate.oauth_calls == 0
             assert _active_events(cal) == []
+            assert state_file.read_bytes() == state_bytes_before
+            assert grant_file.read_bytes() == grant_bytes_before
+            assert not (updates_dir / CREDENTIAL_SLOT_GOOGLE_OAUTH_GRANT).exists()
         finally:
             fcntl.flock(fd, fcntl.LOCK_UN)
             os.close(fd)
+
+
+@pytest.mark.functional
+@pytest.mark.spec(SPEC_ID, "UC-CP14")
+def test_external_drift_with_injected_forbidden_fields_repairs_across_conditional_conflict(
+    tmp_path: Path,
+) -> None:
+    """Drifted managed event with injected links, attachments, and conferencing data repairs cleanly across HTTP 412 conflict while preserving unrelated events."""
+    fstate = FrappeEmulatorState(
+        site_fqdn="drift.erpnext.invalid",
+        users={"k:s": ("cal-sync@drift.invalid", {ERP_ROLE})},
+        bindings={
+            "cal-sync@drift.invalid": {
+                "company": "Drift Co",
+                "site_fqdn": "drift.erpnext.invalid",
+                "display_name_field": "first_name",
+            }
+        },
+        employees=[{"name": "EMP-1", "company": "Drift Co", "first_name": "Tara"}],
+        leave_applications=[
+            {
+                "name": "LAP-DRIFT-1",
+                "employee": "EMP-1",
+                "company": "Drift Co",
+                "docstatus": 1,
+                "status": "Approved",
+                "from_date": "2026-09-01",
+                "to_date": "2026-09-02",
+                "half_day": 0,
+                "half_day_date": None,
+            }
+        ],
+    )
+    gstate = GoogleEmulatorState()
+    gstate.register_grant(
+        refresh_token="rt-drift",
+        client_id="cid-drift",
+        client_secret="csec-drift",
+        account_email="pub@drift.invalid",
+        account_subject="sub-drift",
+        scopes=DEFAULT_ADOPTED_SCOPES,
+    )
+    cal = _seed_calendar(
+        gstate,
+        calendar_id="people-drift@group.calendar.google.com",
+        summary="People",
+        timezone="UTC",
+        data_owner="admin@drift.invalid",
+        publisher_email="pub@drift.invalid",
+        reader_group="team@drift.invalid",
+    )
+    cal.events["unrelated-meeting"] = {
+        "id": "unrelated-meeting",
+        "etag": '"u-etag-drift"',
+        "status": "confirmed",
+        "summary": "Board Review",
+        "start": {"date": "2026-09-05"},
+        "end": {"date": "2026-09-06"},
+    }
+
+    with run_frappe_emulator(fstate) as erp_url, run_google_emulator(gstate) as google_url:
+        env, _, _, _, _, _, ownership_key = _setup_company_fixture(
+            tmp_path,
+            company_key="drift-co",
+            site_fqdn="drift.erpnext.invalid",
+            accounting_company="Drift Co",
+            erp_url=erp_url,
+            google_url=google_url,
+            calendar_id=cal.calendar_id,
+            audience="people",
+            reader_group="team@drift.invalid",
+            publisher_email="pub@drift.invalid",
+            data_owner="admin@drift.invalid",
+            timezone="UTC",
+            erp_user="cal-sync@drift.invalid",
+            erp_token="k:s",
+            refresh_token="rt-drift",
+            client_id="cid-drift",
+            client_secret="csec-drift",
+            enabled=True,
+        )
+        assert cli.main([CommandName.RUN.value], env=env) == int(ExitCode.OK)
+        lkey = derive_logical_key(
+            ownership_key,
+            company_key="drift-co",
+            site_fqdn="drift.erpnext.invalid",
+            accounting_company="Drift Co",
+            mapping_id="people_absences",
+            calendar_id=cal.calendar_id,
+            source_name="LAP-DRIFT-1",
+            segment_role=SegmentRole.FULL,
+        )
+        first_id = derive_provider_event_id(ownership_key, logical_key=lkey, incarnation=0)
+        cal.events[first_id]["location"] = "Private Clinic"
+        cal.events[first_id]["source"] = {"url": "https://private.invalid/secret"}
+        cal.events[first_id]["attachments"] = [{"fileUrl": "https://private.invalid/doc.pdf"}]
+        cal.events[first_id]["conferenceData"] = {"conferenceId": "meet-secret-123"}
+        gstate.bump_etag_before_put.add(first_id)
+
+        assert cli.main([CommandName.RUN.value], env=env) == int(ExitCode.OK)
+        assert gstate.conflict_412_count == 1
+        repaired = cal.events[first_id]
+        assert repaired["summary"] == "Tara away"
+        assert repaired.get("location", "") == ""
+        assert "source" not in repaired
+        assert repaired.get("attachments", []) == []
+        assert "conferenceData" not in repaired
+        assert cal.events["unrelated-meeting"]["summary"] == "Board Review"
+
+
+@pytest.mark.functional
+@pytest.mark.spec(SPEC_ID, "UC-CP15")
+def test_reappearing_absence_advances_deterministically_past_deleted_tombstone(
+    tmp_path: Path,
+) -> None:
+    """Re-approving an absence whose prior event left a provider deleted tombstone publishes cleanly at the next incarnation."""
+    fstate = FrappeEmulatorState(
+        site_fqdn="tomb.erpnext.invalid",
+        users={"k:s": ("cal-sync@tomb.invalid", {ERP_ROLE})},
+        bindings={
+            "cal-sync@tomb.invalid": {
+                "company": "Tombstone Co",
+                "site_fqdn": "tomb.erpnext.invalid",
+                "display_name_field": "first_name",
+            }
+        },
+        employees=[{"name": "EMP-1", "company": "Tombstone Co", "first_name": "Tara"}],
+        leave_applications=[
+            {
+                "name": "LAP-TOMB-1",
+                "employee": "EMP-1",
+                "company": "Tombstone Co",
+                "docstatus": 1,
+                "status": "Approved",
+                "from_date": "2026-09-01",
+                "to_date": "2026-09-02",
+                "half_day": 0,
+                "half_day_date": None,
+            }
+        ],
+    )
+    gstate = GoogleEmulatorState()
+    gstate.register_grant(
+        refresh_token="rt-tomb",
+        client_id="cid-tomb",
+        client_secret="csec-tomb",
+        account_email="pub@tomb.invalid",
+        account_subject="sub-tomb",
+        scopes=DEFAULT_ADOPTED_SCOPES,
+    )
+    cal = _seed_calendar(
+        gstate,
+        calendar_id="people-tomb@group.calendar.google.com",
+        summary="People",
+        timezone="UTC",
+        data_owner="admin@tomb.invalid",
+        publisher_email="pub@tomb.invalid",
+        reader_group="team@tomb.invalid",
+    )
+    cal.events["unrelated-meeting"] = {
+        "id": "unrelated-meeting",
+        "etag": '"u-etag-tomb"',
+        "status": "confirmed",
+        "summary": "Board Review",
+        "start": {"date": "2026-09-05"},
+        "end": {"date": "2026-09-06"},
+    }
+
+    with run_frappe_emulator(fstate) as erp_url, run_google_emulator(gstate) as google_url:
+        env, _, _, _, _, _, ownership_key = _setup_company_fixture(
+            tmp_path,
+            company_key="tomb-co",
+            site_fqdn="tomb.erpnext.invalid",
+            accounting_company="Tombstone Co",
+            erp_url=erp_url,
+            google_url=google_url,
+            calendar_id=cal.calendar_id,
+            audience="people",
+            reader_group="team@tomb.invalid",
+            publisher_email="pub@tomb.invalid",
+            data_owner="admin@tomb.invalid",
+            timezone="UTC",
+            erp_user="cal-sync@tomb.invalid",
+            erp_token="k:s",
+            refresh_token="rt-tomb",
+            client_id="cid-tomb",
+            client_secret="csec-tomb",
+            enabled=True,
+        )
+        assert cli.main([CommandName.RUN.value], env=env) == int(ExitCode.OK)
+        lkey = derive_logical_key(
+            ownership_key,
+            company_key="tomb-co",
+            site_fqdn="tomb.erpnext.invalid",
+            accounting_company="Tombstone Co",
+            mapping_id="people_absences",
+            calendar_id=cal.calendar_id,
+            source_name="LAP-TOMB-1",
+            segment_role=SegmentRole.FULL,
+        )
+        first_id = derive_provider_event_id(ownership_key, logical_key=lkey, incarnation=0)
+        fstate.leave_applications[0]["docstatus"] = 2
+        assert cli.main([CommandName.RUN.value], env=env) == int(ExitCode.OK)
+        assert cal.events[first_id]["status"] == "cancelled"
+        assert len(_active_events(cal)) == 1
+
+        fstate.leave_applications[0]["docstatus"] = 1
+        assert cli.main([CommandName.RUN.value], env=env) == int(ExitCode.OK)
+        second_id = derive_provider_event_id(ownership_key, logical_key=lkey, incarnation=1)
+        assert second_id in cal.events
+        assert cal.events[second_id]["status"] == "confirmed"
+        assert len(_active_events(cal)) == 2
+        assert cal.events["unrelated-meeting"]["summary"] == "Board Review"
+
+
+@pytest.mark.functional
+@pytest.mark.spec(SPEC_ID, "UC-CP16")
+def test_revoked_runtime_oauth_grant_fails_closed_with_auth_error(
+    tmp_path: Path,
+) -> None:
+    """Revoked runtime Google OAuth grant stops reconciliation with non-retryable AUTH_ERROR (30) and zero mutations."""
+    fstate = FrappeEmulatorState(
+        site_fqdn="rev.erpnext.invalid",
+        users={"k:s": ("cal-sync@rev.invalid", {ERP_ROLE})},
+        bindings={
+            "cal-sync@rev.invalid": {
+                "company": "Revoke Co",
+                "site_fqdn": "rev.erpnext.invalid",
+                "display_name_field": "first_name",
+            }
+        },
+        employees=[{"name": "EMP-1", "company": "Revoke Co", "first_name": "Pia"}],
+        leave_applications=[
+            {
+                "name": "LAP-REV-1",
+                "employee": "EMP-1",
+                "company": "Revoke Co",
+                "docstatus": 1,
+                "status": "Approved",
+                "from_date": "2026-10-10",
+                "to_date": "2026-10-10",
+                "half_day": 0,
+                "half_day_date": None,
+            }
+        ],
+    )
+    gstate = GoogleEmulatorState()
+    gstate.register_grant(
+        refresh_token="rt-revoked",
+        client_id="cid-rev",
+        client_secret="csec-rev",
+        account_email="pub@rev.invalid",
+        account_subject="sub-rev",
+        scopes=DEFAULT_ADOPTED_SCOPES,
+    )
+    gstate.refresh_tokens["rt-revoked"]["revoked"] = True
+    cal = _seed_calendar(
+        gstate,
+        calendar_id="people-rev@group.calendar.google.com",
+        summary="People",
+        timezone="UTC",
+        data_owner="admin@rev.invalid",
+        publisher_email="pub@rev.invalid",
+        reader_group="team@rev.invalid",
+    )
+
+    with run_frappe_emulator(fstate) as erp_url, run_google_emulator(gstate) as google_url:
+        env, _, _, result_file, _, _, _ = _setup_company_fixture(
+            tmp_path,
+            company_key="rev-co",
+            site_fqdn="rev.erpnext.invalid",
+            accounting_company="Revoke Co",
+            erp_url=erp_url,
+            google_url=google_url,
+            calendar_id=cal.calendar_id,
+            audience="people",
+            reader_group="team@rev.invalid",
+            publisher_email="pub@rev.invalid",
+            data_owner="admin@rev.invalid",
+            timezone="UTC",
+            erp_user="cal-sync@rev.invalid",
+            erp_token="k:s",
+            refresh_token="rt-revoked",
+            client_id="cid-rev",
+            client_secret="csec-rev",
+            enabled=True,
+        )
+        assert cli.main([CommandName.RUN.value], env=env) == int(ExitCode.AUTH_ERROR)
+        result = json.loads(result_file.read_text(encoding="utf-8"))
+        assert result["failure_class"] == FailureClass.AUTH_ERROR.value
+        assert result["retryable"] is False
+        assert _active_events(cal) == []
+        assert fstate.write_attempts == 0
+
+
+@pytest.mark.functional
+@pytest.mark.spec(SPEC_ID, "UC-CP17")
+def test_hosted_tmpfs_rotation_writes_renewable_grant_to_protected_updates_dir(
+    tmp_path: Path,
+) -> None:
+    """Hosted guest supervision (INSTRUKT_APP_LOCK_HELD=1) writes rotated renewable OAuth grant to credential_updates_dir without leaking into state or result."""
+    fstate = FrappeEmulatorState(
+        site_fqdn="host.erpnext.invalid",
+        users={"k:s": ("cal-sync@host.invalid", {ERP_ROLE})},
+        bindings={
+            "cal-sync@host.invalid": {
+                "company": "Hosted Co",
+                "site_fqdn": "host.erpnext.invalid",
+                "display_name_field": "first_name",
+            }
+        },
+    )
+    gstate = GoogleEmulatorState()
+    gstate.register_grant(
+        refresh_token="rt-hosted-1",
+        client_id="cid-hosted",
+        client_secret="csec-hosted",
+        account_email="pub@host.invalid",
+        account_subject="sub-host",
+        scopes=DEFAULT_ADOPTED_SCOPES,
+    )
+    gstate.rotate_refresh_on_next["rt-hosted-1"] = "rt-hosted-2"
+    cal = _seed_calendar(
+        gstate,
+        calendar_id="people-host@group.calendar.google.com",
+        summary="People",
+        timezone="UTC",
+        data_owner="admin@host.invalid",
+        publisher_email="pub@host.invalid",
+        reader_group="team@host.invalid",
+    )
+
+    with run_frappe_emulator(fstate) as erp_url, run_google_emulator(gstate) as google_url:
+        env_host, _, state_dir, result_file, updates_host, _, _ = _setup_company_fixture(
+            tmp_path / "hosted",
+            company_key="host-co",
+            site_fqdn="host.erpnext.invalid",
+            accounting_company="Hosted Co",
+            erp_url=erp_url,
+            google_url=google_url,
+            calendar_id=cal.calendar_id,
+            audience="people",
+            reader_group="team@host.invalid",
+            publisher_email="pub@host.invalid",
+            data_owner="admin@host.invalid",
+            timezone="UTC",
+            erp_user="cal-sync@host.invalid",
+            erp_token="k:s",
+            refresh_token="rt-hosted-1",
+            client_id="cid-hosted",
+            client_secret="csec-hosted",
+            enabled=True,
+            encrypt_grant=False,
+            host_lock_held=True,
+        )
+        assert cli.main([CommandName.CHECK.value], env=env_host) == int(ExitCode.OK)
+        hosted_update = updates_host / CREDENTIAL_SLOT_GOOGLE_OAUTH_GRANT
+        assert hosted_update.exists()
+        assert json.loads(hosted_update.read_text(encoding="utf-8"))["refresh_token"] == "rt-hosted-2"
+        assert "rt-hosted-2" not in result_file.read_text(encoding="utf-8")
+        assert not (state_dir / STATE_FILENAME).exists()

@@ -14,6 +14,8 @@ dev = [
   "requests==2.34.2",
   "tenacity==9.2.1",
   "cryptography==51.0.1",
+  "flit-core==3.12.0",
+  "packaging==26.4",
   "google-auth==2.63.7",
   "google-auth-oauthlib==1.6.0",
   "google-api-python-client==2.204.1",
@@ -43,6 +45,8 @@ ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
 module = [
+  "flit_core",
+  "flit_core.*",
   "google",
   "google.*",
   "google_auth_httplib2",
@@ -52,6 +56,10 @@ module = [
   "googleapiclient",
   "googleapiclient.*",
   "httplib2",
+  "oauthlib",
+  "oauthlib.*",
+  "requests_oauthlib",
+  "requests_oauthlib.*",
 ]
 ignore_missing_imports = true
 follow_imports = "skip"

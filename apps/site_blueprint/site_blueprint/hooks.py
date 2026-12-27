@@ -13,9 +13,13 @@ required_apps: list[str] = ["erpnext", "hrms"]
 
 fixtures: list[dict[str, object]] = [
     {
+        "dt": "Role",
+        "filters": [["name", "=", "Calendar Publisher Read"]],
+    },
+    {
         "dt": "Role Profile",
         "filters": [["name", "in", ["Company Admin", "Worker"]]],
-    }
+    },
 ]
 
 welcome_email = "site_blueprint.welcome_email.subject"

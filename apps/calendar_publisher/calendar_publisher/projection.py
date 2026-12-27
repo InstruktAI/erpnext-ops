@@ -433,6 +433,11 @@ def plan_reconciliation(
                 )
             if allow_deletions:
                 for dup_event, dup_inc in matches[1:]:
+                    if dup_event.event_id == primary_event.event_id:
+                        raise ProviderUncertaintyError(
+                            "duplicate observation shared event_id with retained occurrence; halting mapping",
+                            mapping_id=mapping.mapping_id,
+                        )
                     actions.append(
                         PlannedAction(
                             kind=ActionKind.DELETE,

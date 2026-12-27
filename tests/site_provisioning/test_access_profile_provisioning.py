@@ -1,4 +1,4 @@
-"""Scenario-bound sandbox acceptance tests for site_blueprint (UC-APP1 through UC-APP10)."""
+"""Scenario-bound sandbox acceptance tests for site_blueprint (UC-APP1 through UC-APP11)."""
 
 import json
 import subprocess
@@ -8,7 +8,6 @@ from collections import defaultdict
 import pytest
 import requests
 
-from tests.calendar_publisher.emulators import FrappeEmulatorState, run_frappe_emulator
 from tests.conftest import CleanupTracker, FrappeSandboxClient, JsonObject
 
 SPEC_ID = "project/erpnext-ops/spec/feature/site-provisioning/access-profile-provisioning"
@@ -3479,256 +3478,358 @@ def test_timesheet_and_employee_contact_helpers_withhold_hidden_values_from_work
     assert _as_float(worker_amended_logs[0].get("billing_amount")) == 0.0
 
 
-@pytest.mark.functional
+@pytest.mark.integration
 @pytest.mark.spec(SPEC_ID, "UC-APP11")
-def test_dedicated_calendar_publisher_identity_reads_only_minimized_approved_absences_and_refuses_excluded_access() -> (
-    None
-):
-    """Dedicated non-Desk integration identity reads paginated minimized approved absences and is refused all other access."""
-    state = FrappeEmulatorState(
-        site_fqdn="bound.erpnext.invalid",
-        users={
-            "pubk:pubs": ("cal-publisher@bound.invalid", {"Calendar Publisher Read"}),
-            "overk:overs": ("overpriv@bound.invalid", {"Calendar Publisher Read", "Desk User"}),
-        },
-        bindings={
-            "cal-publisher@bound.invalid": {
-                "company": "Bound Co",
-                "site_fqdn": "bound.erpnext.invalid",
-                "display_name_field": "first_name",
-            },
-            "overpriv@bound.invalid": {
-                "company": "Bound Co",
-                "site_fqdn": "bound.erpnext.invalid",
-                "display_name_field": "first_name",
-            },
-        },
-        employees=[
-            {
-                "name": "EMP-1",
-                "company": "Bound Co",
-                "first_name": "Robin",
-                "employee_name": "Robin Secret Surname",
-                "personal_email": "robin@private.invalid",
-                "bank_ac_no": "IBAN-SECRET",
-            },
-            {
-                "name": "EMP-3",
-                "company": "Bound Co",
-                "first_name": "Sora",
-                "employee_name": "Sora Private Surname",
-            },
-            {"name": "EMP-2", "company": "Other Co", "first_name": "OtherPerson"},
-        ],
-        leave_applications=[
-            {
-                "name": "LAP-001",
-                "employee": "EMP-1",
-                "company": "Bound Co",
-                "docstatus": 1,
-                "status": "Approved",
-                "from_date": "2026-06-01",
-                "to_date": "2026-06-02",
-                "half_day": 0,
-                "half_day_date": None,
-                "description": "Private surgery",
-                "leave_type": "Medical Leave",
-            },
-            {
-                "name": "LAP-002",
-                "employee": "EMP-1",
-                "company": "Bound Co",
-                "docstatus": 0,
-                "status": "Open",
-                "from_date": "2026-06-05",
-                "to_date": "2026-06-05",
-                "half_day": 0,
-                "half_day_date": None,
-            },
-            {
-                "name": "LAP-003",
-                "employee": "EMP-1",
-                "company": "Bound Co",
-                "docstatus": 1,
-                "status": "Rejected",
-                "from_date": "2026-06-06",
-                "to_date": "2026-06-06",
-                "half_day": 0,
-                "half_day_date": None,
-            },
-            {
-                "name": "LAP-004",
-                "employee": "EMP-1",
-                "company": "Bound Co",
-                "docstatus": 2,
-                "status": "Cancelled",
-                "from_date": "2026-06-07",
-                "to_date": "2026-06-07",
-                "half_day": 0,
-                "half_day_date": None,
-            },
-            {
-                "name": "LAP-005",
-                "employee": "EMP-2",
-                "company": "Other Co",
-                "docstatus": 1,
-                "status": "Approved",
-                "from_date": "2026-06-08",
-                "to_date": "2026-06-09",
-                "half_day": 0,
-                "half_day_date": None,
-            },
-            {
-                "name": "LAP-006",
-                "employee": "EMP-3",
-                "company": "Bound Co",
-                "docstatus": 1,
-                "status": "Approved",
-                "from_date": "2026-06-10",
-                "to_date": "2026-06-10",
-                "half_day": 1,
-                "half_day_date": "2026-06-10",
-                "description": "Private clinic",
-                "leave_type": "Sick Leave",
-            },
-            {
-                "name": "LAP-007",
-                "employee": "EMP-1",
-                "company": "Bound Co",
-                "docstatus": 1,
-                "status": "Approved",
-                "from_date": "2026-06-12",
-                "to_date": "2026-06-13",
-                "half_day": 0,
-                "half_day_date": None,
-            },
-        ],
+def test_dedicated_calendar_publisher_identity_reads_only_minimized_approved_absences_and_refuses_excluded_access(
+    admin_client: FrappeSandboxClient,
+    cleanup: CleanupTracker,
+) -> None:
+    """UC-APP11: Dedicated non-Desk integration identity reads paginated minimized approved absences via real Frappe routing and is refused all excluded access."""
+    company, _ = _ensure_sandbox_company(admin_client)
+    token = _uid()
+    site_fqdn = admin_client.config.site.lower()
+
+    # Ensure site_blueprint Role fixture and auth_hooks are synced on the sandbox site.
+    installed_apps = admin_client.run_bench("list-apps")
+    if "site_blueprint" not in installed_apps:
+        admin_client.run_bench("install-app", "site_blueprint")
+    admin_client.run_bench("migrate")
+    assert admin_client.get_doc_response("Role", "Calendar Publisher Read").status_code == 200
+
+    prior_enable_mcp = _as_int(admin_client.get_doc("System Settings", "System Settings").get("enable_mcp"))
+    cleanup.track_restore(
+        lambda: admin_client.update_doc("System Settings", "System Settings", {"enable_mcp": prior_enable_mcp})
     )
-    with run_frappe_emulator(state) as base_url:
-        pub_headers = {"Authorization": "token pubk:pubs", "Accept": "application/json"}
-        endpoint = f"{base_url}/api/method/site_blueprint.calendar_source.list_approved_absences"
+    if prior_enable_mcp != 1:
+        admin_client.update_doc("System Settings", "System Settings", {"enable_mcp": 1})
 
-        # Positive minimized projection across 2 keyset pages via registered auth_hooks.
-        page1_resp = requests.get(
-            endpoint, params={"company": "Bound Co", "page_size": "2"}, headers=pub_headers, timeout=5
-        )
-        assert page1_resp.status_code == 200
-        page1 = page1_resp.json()["message"]
-        assert page1["contract_version"] == "1"
-        assert page1["site_fqdn"] == "bound.erpnext.invalid"
-        assert page1["company"] == "Bound Co"
-        assert page1["authenticated_user"] == "cal-publisher@bound.invalid"
-        assert page1["display_name_field"] == "first_name"
-        assert page1["total_count"] == 3
-        assert page1["has_more"] is True
-        assert page1["next_cursor"] == "LAP-006"
-        assert len(page1["items"]) == 2
+    # Create a dedicated Website User holding ONLY Calendar Publisher Read (no Desk User / Employee).
+    pub_email = f"cal-publisher-{token}@sandbox.invalid"
+    admin_client.create_doc(
+        "User",
+        {
+            "email": pub_email,
+            "first_name": f"CalPub{token}",
+            "user_type": "Website User",
+            "enabled": 1,
+            "send_welcome_email": 0,
+            "roles": [{"role": "Calendar Publisher Read"}],
+        },
+    )
+    cleanup.track_doc("User", pub_email)
+    pub_keys_resp = admin_client.call_method(
+        "frappe.core.doctype.user.user.generate_keys",
+        json_body={"user": pub_email},
+    )
+    assert pub_keys_resp.status_code == 200
+    pub_api_secret = _as_str(pub_keys_resp.json().get("message", {}).get("api_secret"))
+    pub_api_key = _as_str(admin_client.get_doc("User", pub_email).get("api_key"))
+    assert pub_api_key and pub_api_secret
 
-        page2_resp = requests.get(
+    # Also create an over-privileged user holding both Calendar Publisher Read and Desk User (must be refused).
+    over_email = f"cal-overpriv-{token}@sandbox.invalid"
+    admin_client.create_doc(
+        "User",
+        {
+            "email": over_email,
+            "first_name": f"CalOver{token}",
+            "user_type": "System User",
+            "enabled": 1,
+            "send_welcome_email": 0,
+            "roles": [{"role": "Calendar Publisher Read"}, {"role": "Desk User"}],
+        },
+    )
+    cleanup.track_doc("User", over_email)
+    over_keys_resp = admin_client.call_method(
+        "frappe.core.doctype.user.user.generate_keys",
+        json_body={"user": over_email},
+    )
+    assert over_keys_resp.status_code == 200
+    over_api_secret = _as_str(over_keys_resp.json().get("message", {}).get("api_secret"))
+    over_api_key = _as_str(admin_client.get_doc("User", over_email).get("api_key"))
+    assert over_api_key and over_api_secret
+
+    # Configure site_config.json calendar_publisher_bindings with guaranteed restore on teardown.
+    prior_bindings_raw = admin_client.run_bench(
+        "execute",
+        "frappe.conf.get",
+        "--args",
+        json.dumps(["calendar_publisher_bindings"]),
+    ).strip()
+    prior_bindings: object = (
+        json.loads(prior_bindings_raw) if prior_bindings_raw and prior_bindings_raw != "null" else {}
+    )
+
+    def _restore_bindings() -> None:
+        if isinstance(prior_bindings, dict) and prior_bindings:
+            admin_client.run_bench("set-config", "-p", "calendar_publisher_bindings", json.dumps(prior_bindings))
+        else:
+            admin_client.run_bench(
+                "execute",
+                "frappe.installer.update_site_config",
+                "--args",
+                json.dumps(["calendar_publisher_bindings", {}]),
+            )
+
+    cleanup.track_restore(_restore_bindings)
+    updated_bindings: dict[str, object] = dict(prior_bindings) if isinstance(prior_bindings, dict) else {}
+    updated_bindings[pub_email] = {
+        "company": company,
+        "site_fqdn": site_fqdn,
+        "display_name_field": "first_name",
+    }
+    updated_bindings[over_email] = {
+        "company": company,
+        "site_fqdn": site_fqdn,
+        "display_name_field": "first_name",
+    }
+    admin_client.run_bench("set-config", "-p", "calendar_publisher_bindings", json.dumps(updated_bindings))
+
+    # Seed Employees (with private personal details), Leave Type, Leave Applications (approved/open/rejected/cancelled), Event, and Timesheet.
+    gender = _first_doc_name(admin_client, "Gender")
+    emp1 = _as_str(
+        admin_client.create_doc(
+            "Employee",
+            {
+                "first_name": f"Robin{token}",
+                "last_name": "SecretSurname",
+                "gender": gender,
+                "date_of_birth": "1990-05-10",
+                "date_of_joining": "2025-01-10",
+                "company": company,
+                "status": "Active",
+                "personal_email": f"robin-{token}@private.invalid",
+            },
+        )["name"]
+    )
+    cleanup.track_doc("Employee", emp1)
+    emp2 = _as_str(
+        admin_client.create_doc(
+            "Employee",
+            {
+                "first_name": f"Sora{token}",
+                "last_name": "PrivateSurname",
+                "gender": gender,
+                "date_of_birth": "1992-07-14",
+                "date_of_joining": "2025-01-10",
+                "company": company,
+                "status": "Active",
+                "personal_email": f"sora-{token}@private.invalid",
+            },
+        )["name"]
+    )
+    cleanup.track_doc("Employee", emp2)
+
+    leave_type = _as_str(
+        admin_client.create_doc(
+            "Leave Type",
+            {"leave_type_name": f"PrivateMedical-{token}", "allow_negative": 1, "is_lwp": 1},
+        )["name"]
+    )
+    cleanup.track_doc("Leave Type", leave_type)
+
+    def _create_leave(
+        employee: str,
+        *,
+        from_date: str,
+        to_date: str,
+        status: str,
+        description: str,
+        half_day: int = 0,
+        half_day_date: str | None = None,
+        submit: bool = False,
+        cancel: bool = False,
+    ) -> str:
+        payload: JsonObject = {
+            "employee": employee,
+            "company": company,
+            "leave_type": leave_type,
+            "from_date": from_date,
+            "to_date": to_date,
+            "half_day": half_day,
+            "status": status,
+            "description": description,
+        }
+        if half_day_date is not None:
+            payload["half_day_date"] = half_day_date
+        name = _as_str(admin_client.create_doc("Leave Application", payload)["name"])
+        cleanup.track_doc("Leave Application", name)
+        if submit:
+            assert admin_client.submit_doc_response("Leave Application", name).status_code == 200
+        if cancel:
+            assert admin_client.cancel_doc_response("Leave Application", name).status_code == 200
+        return name
+
+    lap_app_1 = _create_leave(
+        emp1,
+        from_date="2026-06-01",
+        to_date="2026-06-02",
+        status="Approved",
+        description=f"Private surgery {token}",
+        submit=True,
+    )
+    lap_app_2 = _create_leave(
+        emp2,
+        from_date="2026-06-10",
+        to_date="2026-06-10",
+        status="Approved",
+        description=f"Private clinic {token}",
+        half_day=1,
+        half_day_date="2026-06-10",
+        submit=True,
+    )
+    lap_app_3 = _create_leave(
+        emp1,
+        from_date="2026-06-12",
+        to_date="2026-06-13",
+        status="Approved",
+        description=f"Private notes {token}",
+        submit=True,
+    )
+    lap_open = _create_leave(
+        emp1, from_date="2026-06-15", to_date="2026-06-15", status="Open", description="Open leave"
+    )
+    lap_rejected = _create_leave(
+        emp1,
+        from_date="2026-06-16",
+        to_date="2026-06-16",
+        status="Rejected",
+        description="Rejected leave",
+        submit=True,
+    )
+    lap_cancelled = _create_leave(
+        emp1,
+        from_date="2026-06-17",
+        to_date="2026-06-17",
+        status="Approved",
+        description="Cancelled leave",
+        submit=True,
+        cancel=True,
+    )
+
+    fallback_event = _as_str(
+        admin_client.create_doc(
+            "Event",
+            {
+                "subject": f"Fallback Away {token}",
+                "starts_on": "2026-06-20 09:00:00",
+                "event_type": "Public",
+            },
+        )["name"]
+    )
+    cleanup.track_doc("Event", fallback_event)
+
+    pub_client = cleanup.track_client(admin_client.new_anonymous_session())
+    pub_headers = {"Authorization": f"token {pub_api_key}:{pub_api_secret}"}
+    over_headers = {"Authorization": f"token {over_api_key}:{over_api_secret}"}
+    endpoint = "/api/method/site_blueprint.calendar_source.list_approved_absences"
+
+    # Positive paginated keyset read through real Frappe HTTP routing & auth_hooks.
+    all_items: list[JsonObject] = []
+    after_name: str | None = None
+    expected_gen: str | None = None
+    pages_seen = 0
+    for _ in range(50):
+        params: dict[str, str] = {"company": company, "page_size": "2"}
+        if after_name is not None:
+            params["after_name"] = after_name
+        if expected_gen is not None:
+            params["expected_generation"] = expected_gen
+        resp = pub_client.request("GET", endpoint, params=params, headers=pub_headers)
+        assert resp.status_code == 200, f"expected 200 from pinned Frappe projection endpoint: {resp.text[:300]}"
+        page = resp.json()["message"]
+        assert page["contract_version"] == "1"
+        assert page["site_fqdn"] == site_fqdn
+        assert page["company"] == company
+        assert page["authenticated_user"] == pub_email
+        assert page["display_name_field"] == "first_name"
+        if expected_gen is None:
+            expected_gen = _as_str(page["generation"])
+            assert len(expected_gen) == 64
+        else:
+            assert page["generation"] == expected_gen
+        pages_seen += 1
+        all_items.extend(_as_dict_list(page.get("items")))
+        if not page.get("has_more"):
+            break
+        after_name = _as_str(page.get("next_cursor"))
+        assert after_name
+    assert pages_seen >= 2
+
+    by_source = {_as_str(item.get("source_name")): item for item in all_items}
+    assert {lap_app_1, lap_app_2, lap_app_3}.issubset(by_source.keys())
+    for excluded_name in (lap_open, lap_rejected, lap_cancelled):
+        assert excluded_name not in by_source
+    assert by_source[lap_app_1] == {
+        "source_name": lap_app_1,
+        "employee_id": emp1,
+        "display_name": f"Robin{token}",
+        "from_date": "2026-06-01",
+        "to_date": "2026-06-02",
+        "half_day": False,
+        "half_day_date": None,
+    }
+    assert by_source[lap_app_2] == {
+        "source_name": lap_app_2,
+        "employee_id": emp2,
+        "display_name": f"Sora{token}",
+        "from_date": "2026-06-10",
+        "to_date": "2026-06-10",
+        "half_day": True,
+        "half_day_date": "2026-06-10",
+    }
+    raw_payload = json.dumps(all_items)
+    for forbidden in (
+        f"Private surgery {token}",
+        f"Private clinic {token}",
+        f"PrivateMedical-{token}",
+        "SecretSurname",
+        f"robin-{token}@private.invalid",
+        f"Fallback Away {token}",
+    ):
+        assert forbidden not in raw_payload
+
+    # Negative probes against real Frappe routes, params, cmd overrides, other company, MCP, writes, and Desk User.
+    assert pub_client.request("GET", "/api/resource/Leave%20Application", headers=pub_headers).status_code == 403
+    assert pub_client.request("GET", "/api/resource/Employee", headers=pub_headers).status_code == 403
+    assert pub_client.request("GET", "/api/resource/Event", headers=pub_headers).status_code == 403
+    assert pub_client.request("GET", "/api/resource/Timesheet", headers=pub_headers).status_code == 403
+    assert (
+        pub_client.request(
+            "GET", endpoint, params={"company": company, "fields": '["description"]'}, headers=pub_headers
+        ).status_code
+        == 403
+    )
+    assert (
+        pub_client.request("GET", endpoint, params={"cmd": "frappe.client.get_list"}, headers=pub_headers).status_code
+        == 403
+    )
+    assert (
+        pub_client.request(
+            "GET",
             endpoint,
-            params={
-                "company": "Bound Co",
-                "page_size": "2",
-                "after_name": page1["next_cursor"],
-                "expected_generation": page1["generation"],
-            },
+            params={"company": company},
+            json_body={"cmd": "frappe.client.get_list"},
             headers=pub_headers,
-            timeout=5,
-        )
-        assert page2_resp.status_code == 200
-        page2 = page2_resp.json()["message"]
-        assert page2["generation"] == page1["generation"]
-        assert page2["has_more"] is False
-        assert page2["next_cursor"] is None
-        all_items = [*page1["items"], *page2["items"]]
-        assert all_items == [
-            {
-                "source_name": "LAP-001",
-                "employee_id": "EMP-1",
-                "display_name": "Robin",
-                "from_date": "2026-06-01",
-                "to_date": "2026-06-02",
-                "half_day": False,
-                "half_day_date": None,
-            },
-            {
-                "source_name": "LAP-006",
-                "employee_id": "EMP-3",
-                "display_name": "Sora",
-                "from_date": "2026-06-10",
-                "to_date": "2026-06-10",
-                "half_day": True,
-                "half_day_date": "2026-06-10",
-            },
-            {
-                "source_name": "LAP-007",
-                "employee_id": "EMP-1",
-                "display_name": "Robin",
-                "from_date": "2026-06-12",
-                "to_date": "2026-06-13",
-                "half_day": False,
-                "half_day_date": None,
-            },
-        ]
-        raw_payload = json.dumps([page1, page2])
-        for forbidden in (
-            "Private surgery",
-            "Private clinic",
-            "Medical Leave",
-            "Sick Leave",
-            "IBAN-SECRET",
-            "robin@private.invalid",
-            "OtherPerson",
-        ):
-            assert forbidden not in raw_payload
-
-        # Negative probes: generic routes (which return 200 if auth_hooks is removed), excluded params, query & JSON-body cmd overrides, other company, MCP, writes, and over-privileged Desk User all refused.
-        assert (
-            requests.get(f"{base_url}/api/resource/Leave%20Application", headers=pub_headers, timeout=5).status_code
-            == 403
-        )
-        assert requests.get(f"{base_url}/api/resource/Employee", headers=pub_headers, timeout=5).status_code == 403
-        assert requests.get(f"{base_url}/api/resource/Event", headers=pub_headers, timeout=5).status_code == 403
-        assert requests.get(f"{base_url}/api/resource/Timesheet", headers=pub_headers, timeout=5).status_code == 403
-        assert (
-            requests.get(
-                endpoint, params={"company": "Bound Co", "fields": '["description"]'}, headers=pub_headers, timeout=5
-            ).status_code
-            == 403
-        )
-        assert (
-            requests.get(endpoint, params={"cmd": "frappe.client.get_list"}, headers=pub_headers, timeout=5).status_code
-            == 403
-        )
-        assert (
-            requests.get(
-                endpoint,
-                params={"company": "Bound Co"},
-                json={"cmd": "frappe.client.get_list"},
-                headers=pub_headers,
-                timeout=5,
-            ).status_code
-            == 403
-        )
-        assert requests.get(endpoint, params={"company": "Other Co"}, headers=pub_headers, timeout=5).status_code == 403
-        assert (
-            requests.post(
-                f"{base_url}/api/v2/mcp", json={"method": "tools/list"}, headers=pub_headers, timeout=5
-            ).status_code
-            == 403
-        )
-        assert (
-            requests.post(
-                f"{base_url}/api/resource/Event", json={"subject": "x"}, headers=pub_headers, timeout=5
-            ).status_code
-            == 403
-        )
-        assert (
-            requests.get(
-                endpoint,
-                params={"company": "Bound Co"},
-                headers={"Authorization": "token overk:overs", "Accept": "application/json"},
-                timeout=5,
-            ).status_code
-            == 403
-        )
+        ).status_code
+        == 403
+    )
+    assert (
+        pub_client.request(
+            "GET", endpoint, params={"company": f"Other Company {token}"}, headers=pub_headers
+        ).status_code
+        == 403
+    )
+    assert (
+        pub_client.request(
+            "POST", "/api/v2/mcp", json_body={"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, headers=pub_headers
+        ).status_code
+        == 403
+    )
+    assert (
+        pub_client.request(
+            "POST", "/api/resource/Event", json_body={"subject": "denied"}, headers=pub_headers
+        ).status_code
+        == 403
+    )
+    assert pub_client.request("GET", endpoint, params={"company": company}, headers=over_headers).status_code == 403

@@ -511,6 +511,7 @@ class GoogleCalendarRuntimeAdapter:
     def list_events(self, calendar_id: str, *, mapping_id: str) -> tuple[ObservedEvent, ...]:
         """Perform a complete paginated inventory of events (including deleted tombstones) with terminal nextSyncToken."""
         events: list[ObservedEvent] = []
+        seen_ids: set[str] = set()
         page_token: str | None = None
         seen_tokens: set[str] = set()
         for _ in range(_MAX_PROVIDER_PAGES):
@@ -546,7 +547,14 @@ class GoogleCalendarRuntimeAdapter:
             if not isinstance(raw_items, list):
                 raise ProviderUncertaintyError("Google Calendar events list missing items array", mapping_id=mapping_id)
             for item in raw_items:
-                events.append(_parse_observed_event(item, mapping_id=mapping_id))
+                observed = _parse_observed_event(item, mapping_id=mapping_id)
+                if observed.event_id in seen_ids:
+                    raise TransientOperationError(
+                        "Google Calendar event listing returned duplicate event ID across pages",
+                        mapping_id=mapping_id,
+                    )
+                seen_ids.add(observed.event_id)
+                events.append(observed)
 
             next_token = body.get("nextPageToken")
             if not next_token:

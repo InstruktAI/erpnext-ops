@@ -112,10 +112,10 @@ Scenario: Company organizer sees rescheduled, amended, cancelled, and unapproved
 ### UC-CP5:
 
 ```gherkin
-Scenario: Operator recovers published calendar integrity across ambiguous writes, external field drift with conflicts, and deleted-event tombstones while preserving unrelated events
-  Given a destination calendar containing unrelated manual events alongside managed absence entries
-  When an operator's reconciliation encounters an ambiguous insert failure, external drift including injected links, attachments, or conferencing data with a concurrent modification conflict, and a deleted-event tombstone on reappearance
-  Then ambiguous retries create zero duplicates, drifted managed entries repair and strip forbidden fields after conditional conflict re-read, and reappearing absences publish cleanly past tombstones
+Scenario: Operator recovers from an ambiguous event insert failure without creating duplicate calendar entries
+  Given an enabled absence mapping whose destination calendar holds unrelated manual events
+  When an event insert fails ambiguously after the provider already stored the entry and reconciliation retries
+  Then the retry locates the stored occurrence by deterministic ID and verified ownership metadata without creating duplicates
   And every unrelated calendar entry remains unmodified
 ```
 
@@ -181,19 +181,55 @@ Scenario: Operator performs cold recovery after losing local state without dupli
 ### UC-CP12:
 
 ```gherkin
-Scenario: Operator retains uninterrupted access across rotated refresh grants under encrypted standalone and hosted custody and fails closed on revoked authorization
-  Given a company publisher installation operating under encrypted standalone custody or hosted tmpfs custody
-  When Google rotates the offline refresh token during a run and a later grant is revoked
-  Then standalone custody re-encrypts the active grant in place so subsequent runs authenticate cleanly without writing plaintext, hosted custody writes the rotated payload to the protected update slot, and revoked authorization fails closed with exit status 30
+Scenario: Operator retains uninterrupted access across rotated refresh grants under encrypted standalone custody
+  Given a company publisher installation operating under encrypted standalone custody with its separate decryption key
+  When Google rotates the offline refresh token during a bounded run
+  Then standalone custody atomically re-encrypts the replacement grant in place without writing plaintext so subsequent runs authenticate cleanly with the rotated grant
 ```
 
 ### UC-CP13:
 
 ```gherkin
 Scenario: Operator's concurrent invocation stops cleanly when another run already holds the exclusive lock
-  Given a company publisher installation whose default standalone exclusive lock outside state_dir is already held by an active run
+  Given a company publisher installation with qualifying approved absences, a rotating refresh token, durable state, and an active run holding the default standalone exclusive lock outside state_dir
   When the operator starts a second overlapping invocation
-  Then the overlapping run exits immediately with retryable contention status without mutating credentials, state, or destination calendars
+  Then the overlapping run exits immediately with retryable contention status without performing ERP or Google calls or mutating credentials, state, or destination calendars
+```
+
+### UC-CP14:
+
+```gherkin
+Scenario: Operator repairs external managed-event drift including injected forbidden fields across conditional write conflicts
+  Given a destination calendar containing unrelated manual events alongside a published managed absence entry
+  When an external editor injects disallowed links, attachments, or conferencing data and updates the entry concurrently during repair
+  Then reconciliation re-reads after the conditional HTTP 412 conflict, strips all forbidden fields, confirms clean content on read-back, and preserves every unrelated event
+```
+
+### UC-CP15:
+
+```gherkin
+Scenario: Operator republishes a reappearing absence cleanly past a provider deleted-event tombstone
+  Given an approved absence whose earlier managed event was cancelled and left a provider deleted-event tombstone
+  When the same logical absence reappears as approved in ERPNext and reconciliation runs
+  Then the publisher deterministically advances past the tombstone incarnation and publishes a clean entry without touching unrelated events
+```
+
+### UC-CP16:
+
+```gherkin
+Scenario: Operator receives a non-retryable authorization failure when the runtime Google OAuth grant is revoked
+  Given a company publisher installation whose runtime Google OAuth grant has been revoked
+  When the operator runs bounded reconciliation
+  Then reconciliation stops with non-retryable exit status 30 and redacted auth_error output without mutating ERPNext or destination calendars
+```
+
+### UC-CP17:
+
+```gherkin
+Scenario: Operator persists rotated renewable Google OAuth grants to the protected hosted update slot without writing to durable state
+  Given a company publisher installation running under a guest supervisor with host-held lock and a writable tmpfs credential updates directory
+  When Google rotates the offline refresh token during a bounded run
+  Then the publisher atomically writes the rotated renewable grant payload to the protected credential updates directory without leaking credentials into state or result output
 ```
 
 ## Known caveats

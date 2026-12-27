@@ -386,10 +386,12 @@ source = { virtual = "." }
 [package.dev-dependencies]
 dev = [
     { name = "cryptography" },
+    { name = "flit-core" },
     { name = "google-api-python-client" },
     { name = "google-auth" },
     { name = "google-auth-oauthlib" },
     { name = "mypy" },
+    { name = "packaging" },
     { name = "pygithub" },
     { name = "pytest" },
     { name = "requests" },
@@ -404,10 +406,12 @@ dev = [
 [package.metadata.requires-dev]
 dev = [
     { name = "cryptography", specifier = "==51.0.1" },
+    { name = "flit-core", specifier = "==3.12.0" },
     { name = "google-api-python-client", specifier = "==2.204.1" },
     { name = "google-auth", specifier = "==2.63.7" },
     { name = "google-auth-oauthlib", specifier = "==1.6.0" },
     { name = "mypy", specifier = "==2.4.1" },
+    { name = "packaging", specifier = "==26.4" },
     { name = "pygithub", specifier = "==2.8.1" },
     { name = "pytest", specifier = "==9.2.0" },
     { name = "requests", specifier = "==2.34.2" },
@@ -415,6 +419,15 @@ dev = [
     { name = "syrupy", specifier = "==7.0.4" },
     { name = "tenacity", specifier = "==9.2.1" },
     { name = "types-requests", specifier = "==2.33.0.20261030" },
+]
+
+[[package]]
+name = "flit-core"
+version = "3.12.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/69/59/b6fc2188dfc7ea4f936cd12b49d707f66a1cb7a1d2c16172963534db741b/flit_core-3.12.0.tar.gz", hash = "sha256:18f63100d6f94385c6ed57a72073443e1a71a4acb4339491615d0f16d6ff01b2", size = 53690, upload-time = "2025-03-25T08:03:23.969Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/f2/65/b6ba90634c984a4fcc02c7e3afe523fef500c4980fec67cc27536ee50acf/flit_core-3.12.0-py3-none-any.whl", hash = "sha256:e7a0304069ea895172e3c7bb703292e992c5d1555dd1233ab7b5621b5b69e62c", size = 45594, upload-time = "2025-03-25T08:03:20.772Z" },
 ]
 
 [[package]]

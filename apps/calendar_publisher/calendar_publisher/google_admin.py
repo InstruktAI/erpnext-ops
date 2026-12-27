@@ -61,10 +61,18 @@ class ProvisionedCalendar:
 class _StaticBearerHttp:
     """httplib2 transport attaching a single member bearer token with follow_redirects=False."""
 
-    def __init__(self, *, bearer_token: str, timeout_seconds: float, ca_cert_path: str | None) -> None:
+    def __init__(
+        self,
+        *,
+        bearer_token: str,
+        timeout_seconds: float,
+        ca_cert_path: str | None,
+        on_call: Callable[[], None] | None = None,
+    ) -> None:
         self._bearer = bearer_token
         self._http = httplib2.Http(timeout=timeout_seconds, ca_certs=ca_cert_path)
         self._http.follow_redirects = False
+        self._on_call = on_call
         self.calls = 0
 
     def close(self) -> None:
@@ -83,6 +91,8 @@ class _StaticBearerHttp:
         req_headers = dict(headers) if headers is not None else {}
         req_headers["Authorization"] = f"Bearer {self._bearer}"
         self.calls += 1
+        if self._on_call is not None:
+            self._on_call()
         resp, content = self._http.request(
             uri,
             method=method,
@@ -102,6 +112,7 @@ def subscribe_member_calendar(
     timeout_seconds: float = 15.0,
     ca_cert_path: str | None = None,
     allow_synthetic_loopback: bool = False,
+    on_call: Callable[[], None] | None = None,
 ) -> tuple[Mapping[str, object], int]:
     """Subscribe a member's CalendarList to a shared calendar via google-api-python-client."""
     validated_base = validate_google_origin(
@@ -114,6 +125,7 @@ def subscribe_member_calendar(
         bearer_token=member_token,
         timeout_seconds=timeout_seconds,
         ca_cert_path=ca_cert_path,
+        on_call=on_call,
     )
     service: Any = build(
         "calendar",
