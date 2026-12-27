@@ -13,13 +13,24 @@ leaking private HR data, or disturbing unrelated calendars, events, or MCP conne
 
 ## Preconditions
 
+<!-- planned-change:erpnext-calendar-catalogue -->
 - The company's ERPNext site runs a `site_blueprint` release providing the GET-only
   approved-absence projection endpoint and authentication confinement
   (`project/erpnext-ops/spec/domain/site-provisioning`).
+<!-- change:erpnext-calendar-catalogue -->
+- The company's ERPNext site runs a `site_blueprint` release providing the GET-only
+  calendar source endpoints and authentication confinement
+  (`project/erpnext-ops/spec/domain/site-provisioning`).
+<!-- /planned-change:erpnext-calendar-catalogue -->
 - The target Linux company guest supports the verified Instrukt guest application hosting
   contract v1 and encrypted credential custody.
+<!-- planned-change:erpnext-calendar-catalogue -->
 - The company has approved calendar audiences, ownership choices (adopt vs create), and the
   permitted employee display-name field policy.
+<!-- change:erpnext-calendar-catalogue -->
+- The company has approved calendar audiences, ownership choices (adopt vs create), the
+  permitted employee display-name field policy, and each kind of business record to publish.
+<!-- /planned-change:erpnext-calendar-catalogue -->
 - No live operation proceeds until synthetic verification and company authorization are
   complete.
 
@@ -36,6 +47,14 @@ leaking private HR data, or disturbing unrelated calendars, events, or MCP conne
    - `site_fqdn`: canonical site FQDN matching `host_name` / `frappe.local.site`;
    - `display_name_field`: one allowlisted `Employee` field (`first_name`, `preferred_name`,
      `nickname`, or `calendar_display_name`).
+<!-- planned:erpnext-calendar-catalogue -->
+   - `sources`: one named grant for each kind of business record the company chose to publish,
+     in the form `apps/site_blueprint/README.md` gives. Take every choice from the company
+     (`erpnext/spec/calendar-projection`): which records, whether a listed date is a day it
+     closes, what may be shown, and who may read it. The site refuses a grant that leaves a
+     choice open;
+   - `absences`: `false` when this identity may not read approved absences.
+<!-- /planned:erpnext-calendar-catalogue -->
 3. Issue an API key/secret pair for that user and store it directly into the company guest's
    protected `erp_api_token` credential slot without printing secret values to logs or chat.
 4. Keep the identity isolated from human logins, `agent-admin`, and the broader site operator.
@@ -95,6 +114,13 @@ leaking private HR data, or disturbing unrelated calendars, events, or MCP conne
    `destination` with `calendar_id`, `audience`, `ownership_mode`, `expected_data_owner`,
    `expected_reader_groups`, `expected_writer_accounts`, `allowed_owner_accounts`, plus
    allowlisted `away_label` and `partial_day_label` enums).
+<!-- planned:erpnext-calendar-catalogue -->
+   A mapping of a granted source sets `kind` to the granted kind, `source` to the grant's name
+   and `label` to one of the wordings `LABELS_BY_KIND` lists for that kind
+   (`apps/calendar_publisher/calendar_publisher/models.py`). Its `expected_reader_groups` must
+   all appear in the grant. Give financial entries and assignments a calendar of their own unless every
+   reader of a shared one is authorised for them.
+<!-- /planned:erpnext-calendar-catalogue -->
 3. Run `erpnext-calendar-publisher check` under the guest supervisor (or standalone exclusive
    lock with encrypted envelope key) to prove:
    - ERPNext site/company/user/display-name-field binding and read-only negative-access
@@ -107,6 +133,17 @@ leaking private HR data, or disturbing unrelated calendars, events, or MCP conne
 5. Enable the approved mapping in company configuration, run initial backfill via
    `erpnext-calendar-publisher run`, and verify effective member subscription, reader-only
    visibility on real desktop/mobile clients, and absence of private fields.
+<!-- planned:erpnext-calendar-catalogue -->
+6. Add one kind at a time: grant it, add its mapping disabled, run `check` and `preview`, let the
+   company confirm the entries, then enable it.
+7. Before changing the calendar, kind or `mapping_id` of a published mapping, and after
+   withdrawing its grant, remove its entries with
+   `erpnext-calendar-publisher cleanup --mapping <mapping_id>`, first with `--dry-run`. The
+   publisher recognises its entries by these three values, so entries left behind stay on the
+   calendar. The mapping must still be in the configuration, with its old values. A mapping
+   whose grant is gone leaves the configuration after that, since `check` reads disabled
+   mappings too.
+<!-- /planned:erpnext-calendar-catalogue -->
 
 ### 5. Credential and ownership-key rotation
 
@@ -135,9 +172,17 @@ leaking private HR data, or disturbing unrelated calendars, events, or MCP conne
 1. **Upgrade:** Verify the new release SHA-256 and `min_rollback_state_version`; stage
    without activating; quiesce the running timer and acquire the exclusive lock; run `migrate`
    and `check`; switch active release and confirm one clean `run`.
+<!-- planned-change:erpnext-calendar-catalogue -->
 2. **Rollback:** If validation or post-switch reconciliation fails and state schema version
    remains compatible (`>= min_rollback_state_version`), quiesce under exclusive lock, switch
    back to the prior verified release, and confirm `check` + `run`.
+<!-- change:erpnext-calendar-catalogue -->
+2. **Rollback:** If validation or post-switch reconciliation fails and state schema version
+   remains compatible (`>= min_rollback_state_version`), quiesce under exclusive lock, switch
+   back to the prior verified release, and confirm `check` + `run`. A release refuses mapping
+   kinds it does not know: before switching back to one, clean up those mappings (Step 4.7) and
+   take them out of the configuration.
+<!-- /planned-change:erpnext-calendar-catalogue -->
 3. **Cold recovery:** Restore config, credentials, and `ownership_key` from encrypted backup
    into a clean state directory; run `check` then `run`. Normal reconciliation does not
    depend on local `state.json`; the publisher reconstructs ownership from authenticated
@@ -166,9 +211,15 @@ leaking private HR data, or disturbing unrelated calendars, events, or MCP conne
 
 ## Outputs
 
+<!-- planned-change:erpnext-calendar-catalogue -->
 - Verified, audience-isolated, one-way absence publication running under bounded exclusive
   supervision, or cleanly retired installation with preserved adopted calendars, pre-existing
   grants, and unrelated entries.
+<!-- change:erpnext-calendar-catalogue -->
+- Verified, audience-isolated, one-way publication running under bounded exclusive
+  supervision, or cleanly retired installation with preserved adopted calendars, pre-existing
+  grants, and unrelated entries.
+<!-- /planned-change:erpnext-calendar-catalogue -->
 
 ## Recovery
 
@@ -193,6 +244,9 @@ leaking private HR data, or disturbing unrelated calendars, events, or MCP conne
 
 ## See Also
 
+<!-- planned:erpnext-calendar-catalogue -->
+- [project/erpnext-ops/spec/feature/calendar-publisher/calendar-catalogue](../spec/feature/calendar-publisher/calendar-catalogue.md)
+<!-- /planned:erpnext-calendar-catalogue -->
 - [project/erpnext-ops/spec/domain/calendar-publisher](../spec/domain/calendar-publisher.md)
 - [project/erpnext-ops/spec/feature/calendar-publisher/absence-publication](../spec/feature/calendar-publisher/absence-publication.md)
 - [project/erpnext-ops/design/architecture/calendar-publisher](../design/architecture/calendar-publisher.md)

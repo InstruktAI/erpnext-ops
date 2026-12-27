@@ -33,9 +33,15 @@ onboarding (`ops/` and `company/` procedures in Instrukt).
   - Tenant binding linking company key, canonical ERPNext site FQDN, accounting `Company`,
     expected dedicated read-only integration identity, IANA timezone, and expected Google
     publisher account.
+<!-- planned-change:erpnext-calendar-catalogue -->
   - Audience-controlled calendar bindings (`owned` or `adopted` calendar ID, logical audience,
     expected reader groups) and disabled-by-default projection mappings with allowlisted
     sanitized summary templates.
+<!-- change:erpnext-calendar-catalogue -->
+  - Audience-controlled calendar bindings (`owned` or `adopted` calendar ID, logical audience,
+    expected reader groups) and disabled-by-default projection mappings, each naming one source
+    (approved absences or a source the company granted on its site) and one allowlisted label.
+<!-- /planned-change:erpnext-calendar-catalogue -->
   - Installation-scoped ownership HMAC key and encrypted offline provider authorization.
   - Minimal earned durable state (`state.json` storing only schema version and unresolved
     retirement cleanup mappings) alongside bounded redacted per-run results
@@ -48,6 +54,14 @@ onboarding (`ops/` and `company/` procedures in Instrukt).
   - **Disabled by default and fail-closed:** Every mapping defaults to disabled; any
     uncertainty in binding, source completeness, calendar ownership, audience ACLs, or event
     ownership halts affected publication without deleting or overwriting uncertain entries.
+<!-- planned:erpnext-calendar-catalogue -->
+  - **The site grants, the publisher follows:** Which records, details and links leave ERPNext,
+    and for which reader groups, is decided by the grant on the site. A mapping can only narrow
+    it, and a destination read by anyone the grant does not name is refused.
+  - **Failure stays with its source:** A source that is refused or changes while it is read
+    concerns only the mappings that publish it. An unreachable site or a rejected login stops
+    the whole run before any calendar is touched.
+<!-- /planned:erpnext-calendar-catalogue -->
   - **Strict administrative/runtime separation:** Calendar discovery, adoption/creation, and
     group ACL mutation live in a separate administrative entry point and credential context,
     isolated from unattended runtime event publication and independently authorized MCP
@@ -88,17 +102,29 @@ onboarding (`ops/` and `company/` procedures in Instrukt).
   and authenticated ownership metadata.
 - **Incarnation:** A deterministic provider event ID sequence derived for one logical
   occurrence when a previously deleted provider event leaves a permanent tombstone ID.
+<!-- planned:erpnext-calendar-catalogue -->
+- **Source grant:** The company's permission, recorded in the publisher identity's binding on the
+  site, to publish one selection of one kind of business record to named reader groups.
+<!-- /planned:erpnext-calendar-catalogue -->
 - **Pre-activation check:** The read-only verification proving source identity/company
   binding, negative-access denial of excluded records and fields, calendar ownership,
   audience ACLs, and credential health before enabling publication.
 
 ## Ownership boundary
 
+<!-- planned-change:erpnext-calendar-catalogue -->
 - **Owns:** `apps/calendar_publisher/` runtime and administrative CLI packages, release bundle
   and integrity verification tooling, ERPNext source projection client, provider-independent
   absence projection and reconciliation engine, Google Calendar v3 runtime and administrative
   adapters, encrypted offline OAuth envelope and PKCE flow helpers, bounded atomic health
   checkpoint, redacted alert formatting, and synthetic acceptance test suites.
+<!-- change:erpnext-calendar-catalogue -->
+- **Owns:** `apps/calendar_publisher/` runtime and administrative CLI packages, release bundle
+  and integrity verification tooling, ERPNext source projection client, provider-independent
+  projection and reconciliation engine, Google Calendar v3 runtime and administrative
+  adapters, encrypted offline OAuth envelope and PKCE flow helpers, bounded atomic health
+  checkpoint, redacted alert formatting, and synthetic acceptance test suites.
+<!-- /planned-change:erpnext-calendar-catalogue -->
 - **Does not own:** Server-side Frappe authentication hooks and the `site_blueprint`
   projection endpoint (`project/erpnext-ops/spec/domain/site-provisioning`); ERPNext absence
   recording doctrine (`erpnext/procedure/record-absence`); guest VM OS supervision, `age`/host
@@ -108,12 +134,23 @@ onboarding (`ops/` and `company/` procedures in Instrukt).
   - Versioned `app-package.json` (`schema_version: 1`) wheelhouse archive verified by SHA-256
     digest, implementing the guest application command, exit-code, credential-update, state,
     and bounded result-file contract.
+<!-- planned-change:erpnext-calendar-catalogue -->
   - Behavioral guarantees specified in
     `project/erpnext-ops/spec/feature/calendar-publisher/absence-publication`.
+<!-- change:erpnext-calendar-catalogue -->
+  - Behavioral guarantees specified in
+    `project/erpnext-ops/spec/feature/calendar-publisher/absence-publication` and
+    `project/erpnext-ops/spec/feature/calendar-publisher/calendar-catalogue`.
+<!-- /planned-change:erpnext-calendar-catalogue -->
   - Operational runbook in `project/erpnext-ops/procedure/calendar-publisher-operations`.
 - **Allowed dependencies:**
+<!-- planned-change:erpnext-calendar-catalogue -->
   - `project/erpnext-ops/spec/domain/site-provisioning` GET-only approved-absence source
     contract v1 (`customer-supplier`).
+<!-- change:erpnext-calendar-catalogue -->
+  - `project/erpnext-ops/spec/domain/site-provisioning` GET-only calendar source contract v1
+    (`customer-supplier`).
+<!-- /planned-change:erpnext-calendar-catalogue -->
   - `erpnext/spec/calendar-projection` provider-independent projection rules
     (`customer-supplier`).
   - Google Calendar API v3 and Google OAuth 2.0 HTTPS endpoints (`conformist`).
@@ -136,6 +173,13 @@ application execution boundary.
   isolation on an unchanged release, synthetic audience lifecycle acceptance, cold state
   recovery, grant rotation/revocation custody, and concurrent lock contention (`UC-CP1`
   through `UC-CP13`).
+<!-- planned:erpnext-calendar-catalogue -->
+- `project/erpnext-ops/spec/feature/calendar-publisher/calendar-catalogue`: Closures, project
+  timelines, tasks, to-dos, appointments, maintenance visits, expected deliveries, receivables
+  and payables from company-granted sources, their authorised audiences, isolation between
+  sources, cleanup of one mapping, and two companies on an unchanged release (`UC-CC1` through
+  `UC-CC13`).
+<!-- /planned:erpnext-calendar-catalogue -->
 
 ## Governing designs and decisions
 
@@ -149,8 +193,14 @@ application execution boundary.
 
 ## Context map position
 
+<!-- planned-change:erpnext-calendar-catalogue -->
 - `project/erpnext-ops/spec/domain/site-provisioning` — `customer-supplier`: supplies the
   server-enforced GET-only minimized approved-absence source boundary on the tenant site.
+<!-- change:erpnext-calendar-catalogue -->
+- `project/erpnext-ops/spec/domain/site-provisioning` — `customer-supplier`: supplies the
+  server-enforced GET-only minimized source boundary on the tenant site, for approved absences
+  and for the business records a company grants.
+<!-- /planned-change:erpnext-calendar-catalogue -->
 - `erpnext` domain doctrine (`erpnext/spec/calendar-projection`,
   `erpnext/spec/company-layout`, `erpnext/procedure/record-absence`) — `customer-supplier`:
   defines authoritative business semantics and privacy exclusions realized by the publisher.
@@ -162,6 +212,9 @@ application execution boundary.
 ## See Also
 
 - [project/erpnext-ops/spec/feature/calendar-publisher/absence-publication](../feature/calendar-publisher/absence-publication.md)
+<!-- planned:erpnext-calendar-catalogue -->
+- [project/erpnext-ops/spec/feature/calendar-publisher/calendar-catalogue](../feature/calendar-publisher/calendar-catalogue.md)
+<!-- /planned:erpnext-calendar-catalogue -->
 - [project/erpnext-ops/design/architecture/calendar-publisher](../../design/architecture/calendar-publisher.md)
 - [project/erpnext-ops/procedure/calendar-publisher-operations](../../procedure/calendar-publisher-operations.md)
 - [project/erpnext-ops/spec/domain/site-provisioning](site-provisioning.md)
