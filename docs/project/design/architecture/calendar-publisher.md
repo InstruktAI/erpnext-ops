@@ -111,7 +111,8 @@ enforcing provable server-side denial of excluded ERPNext records and fields.
    its exact endpoint HTTPS host (`www.googleapis.com`, `oauth2.googleapis.com`,
    `accounts.google.com`, `openidconnect.googleapis.com`) with redirects disabled. Loopback
    HTTP is forbidden in production and enabled only with explicit
-   `ERPNEXT_CALENDAR_PUBLISHER_SYNTHETIC_LOOPBACK=1` for RFC 2606 `.invalid` synthetic runs.
+   `ERPNEXT_CALENDAR_PUBLISHER_SYNTHETIC_LOOPBACK=1` for RFC 2606 `.invalid`/`.test`
+   synthetic runs.
    Standalone offline OAuth envelopes use `cryptography` `AESGCM` with a separately supplied
    256-bit key, fresh 96-bit nonce per write, and AAD binding envelope version, company key,
    app ID, account ID, and client ID.

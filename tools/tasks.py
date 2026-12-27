@@ -29,6 +29,7 @@ LINT_PATHS = (
     "image/install_local_app.py",
     "image/apply_frappe_patches.py",
     "tests",
+    "verification",
 )
 
 

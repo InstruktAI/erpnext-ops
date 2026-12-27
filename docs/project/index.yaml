@@ -5,3 +5,5 @@ expanded:
 listed:
   - project/erpnext-ops/policy/chart-before-booking
   - project/erpnext-ops/policy/model-floor
+  - project/erpnext-ops/spec/verification-substrate
+  - project/erpnext-ops/policy/reliability-checklist

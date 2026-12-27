@@ -1,0 +1,89 @@
+name: verify
+
+# Runs a candidate on a disposable ERPNext slot built from its own sources, and
+# prints what happened. A pull request runs the checked-in baseline mission at
+# its head commit; a dispatch runs the missions a verifier hands over, with this
+# branch's harness against the candidate's code. What a run does lives in
+# verification/.
+#
+# The run logs are public and are the raw evidence, so this workflow holds
+# nothing private: its token only reads the repository, it uses no secret, and
+# everything in a slot is synthetic. It gets no access to the Actions cache,
+# because candidate code runs here and the release workflow restores from it.
+
+on:
+  workflow_dispatch:
+    inputs:
+      candidate_ref:
+        description: Branch of this repository that carries the candidate
+        required: true
+        type: string
+      candidate_sha:
+        description: Full commit SHA of the candidate, on that branch
+        required: true
+        type: string
+      missions:
+        description: JSON list of missions, one slot each; "baseline" names the checked-in one
+        default: '["baseline"]'
+        type: string
+      runner:
+        description: Runner label; it must match the architecture the sites run on
+        default: ubuntu-26.04-arm
+        type: string
+  pull_request:
+    paths:
+      - .github/workflows/verify.yml
+      - apps/**
+      - image/**
+      - tests/**
+      - verification/**
+      - pyproject.toml
+      - uv.lock
+
+permissions:
+  contents: read
+
+cache-mode: none
+
+concurrency:
+  group: verify-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  mission:
+    name: mission (${{ matrix.mission.name || matrix.mission }})
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ${{ inputs.runner || 'ubuntu-26.04-arm' }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        mission: ${{ fromJSON(inputs.missions || '["baseline"]') }}
+    steps:
+      - name: Check out the harness
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          path: harness
+          persist-credentials: false
+
+      - name: Check out the candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.candidate_sha || github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          path: candidate
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
+        with:
+          enable-cache: false
+
+      - name: Run the mission
+        working-directory: harness
+        env:
+          VERIFY_CANDIDATE_REF: ${{ inputs.candidate_ref || github.event.pull_request.head.ref }}
+          VERIFY_CANDIDATE_SHA: ${{ inputs.candidate_sha || github.event.pull_request.head.sha }}
+          VERIFY_MISSION_JSON: ${{ toJSON(matrix.mission) }}
+        run: uv run --frozen python -m verification --subject ../candidate

@@ -36,19 +36,9 @@ from calendar_publisher.models import (
     ExitCode,
     GoogleEndpointRole,
     PublisherError,
+    is_synthetic_domain,
     validate_google_origin,
 )
-
-
-def _is_synthetic_identity(value: str | None) -> bool:
-    """Return True only when a principal or domain explicitly uses the RFC 2606 `.invalid` synthetic domain."""
-    if not value:
-        return False
-    cleaned = value.strip().lower()
-    if "@" in cleaned:
-        _, _, domain = cleaned.rpartition("@")
-        return domain.endswith(".invalid")
-    return cleaned.endswith(".invalid")
 
 
 def _resolve_synthetic_loopback(
@@ -56,8 +46,8 @@ def _resolve_synthetic_loopback(
     *,
     identities: Sequence[str | None],
 ) -> bool:
-    """Permit loopback endpoints only when BOTH the synthetic opt-in env flag AND an RFC 2606 `.invalid` identity hold."""
-    return env_flag and any(_is_synthetic_identity(item) for item in identities)
+    """Permit loopback endpoints only when BOTH the synthetic opt-in env flag AND an RFC 2606 synthetic domain hold."""
+    return env_flag and any(is_synthetic_domain(item) for item in identities)
 
 
 def _read_secret_file(path: Path, *, label: str) -> str:

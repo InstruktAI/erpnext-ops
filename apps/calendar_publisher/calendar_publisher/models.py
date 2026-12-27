@@ -27,6 +27,19 @@ SYNTHETIC_LOOPBACK_ENV = "ERPNEXT_CALENDAR_PUBLISHER_SYNTHETIC_LOOPBACK"
 
 APPROVED_DISPLAY_NAME_FIELDS = frozenset({"first_name", "preferred_name", "nickname", "calendar_display_name"})
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+SYNTHETIC_RESERVED_TLDS = (".invalid", ".test")
+
+
+def is_synthetic_domain(value: str | None) -> bool:
+    """Return True only when a host or email explicitly uses an RFC 2606 reserved synthetic TLD (.invalid or .test)."""
+    if not value:
+        return False
+    cleaned = value.strip().lower()
+    if "@" in cleaned:
+        _, _, domain = cleaned.rpartition("@")
+        return domain.endswith(SYNTHETIC_RESERVED_TLDS)
+    return cleaned.endswith(SYNTHETIC_RESERVED_TLDS)
+
 
 _COMPANY_KEY_RE = re.compile(r"^[a-z][a-z0-9-]*$")
 _MAPPING_ID_RE = re.compile(r"^[a-z][a-z0-9_-]*$")
@@ -537,16 +550,16 @@ def validate_erp_origin(
     """Restrict ERPNext credential-bearing URL to the bound HTTPS site FQDN.
 
     Loopback HTTP is rejected in production and permitted only when explicitly opted into for
-    synthetic `.invalid` (RFC 2606) domains.
+    RFC 2606 reserved synthetic (`.invalid` or `.test`) domains.
     """
     parsed = urlsplit(raw_url.strip())
     host = (parsed.hostname or "").lower()
     if not host or parsed.scheme not in {"https", "http"}:
         raise ConfigValidationError("erpnext_base_url must be a valid HTTP(S) URL")
     if host in LOOPBACK_HOSTS:
-        if not allow_synthetic_loopback or not expected_site_fqdn.lower().endswith(".invalid"):
+        if not allow_synthetic_loopback or not is_synthetic_domain(expected_site_fqdn):
             raise ConfigValidationError(
-                "loopback HTTP erpnext_base_url is forbidden outside explicit synthetic .invalid test runs"
+                "loopback HTTP erpnext_base_url is forbidden outside explicit synthetic .invalid/.test runs"
             )
         return raw_url.strip().rstrip("/")
     if parsed.scheme != "https":
@@ -608,7 +621,7 @@ def parse_config(
         raise ConfigValidationError("config: 'company_key' must be lowercase kebab-case")
 
     site_fqdn = _require_str(raw, "site_fqdn", context="config").lower()
-    effective_loopback = allow_synthetic_loopback and site_fqdn.endswith(".invalid")
+    effective_loopback = allow_synthetic_loopback and is_synthetic_domain(site_fqdn)
     erpnext_base_url = validate_erp_origin(
         _require_str(raw, "erpnext_base_url", context="config"),
         expected_site_fqdn=site_fqdn,

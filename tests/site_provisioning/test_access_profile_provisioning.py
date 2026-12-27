@@ -3582,12 +3582,14 @@ def test_dedicated_calendar_publisher_identity_reads_only_minimized_approved_abs
         "--args",
         json.dumps(["calendar_publisher_bindings"]),
     ).strip()
-    prior_bindings: object = (
-        json.loads(prior_bindings_raw) if prior_bindings_raw and prior_bindings_raw != "null" else {}
-    )
+    prior_bindings: dict[str, object] = {}
+    if prior_bindings_raw and prior_bindings_raw not in {"null", "None"}:
+        parsed_prior: object = json.loads(prior_bindings_raw)
+        if isinstance(parsed_prior, dict):
+            prior_bindings = {str(k): v for k, v in parsed_prior.items()}
 
     def _restore_bindings() -> None:
-        if isinstance(prior_bindings, dict) and prior_bindings:
+        if prior_bindings:
             admin_client.run_bench("set-config", "-p", "calendar_publisher_bindings", json.dumps(prior_bindings))
         else:
             admin_client.run_bench(
@@ -3598,7 +3600,7 @@ def test_dedicated_calendar_publisher_identity_reads_only_minimized_approved_abs
             )
 
     cleanup.track_restore(_restore_bindings)
-    updated_bindings: dict[str, object] = dict(prior_bindings) if isinstance(prior_bindings, dict) else {}
+    updated_bindings: dict[str, object] = dict(prior_bindings)
     updated_bindings[pub_email] = {
         "company": company,
         "site_fqdn": site_fqdn,
@@ -3627,8 +3629,9 @@ def test_dedicated_calendar_publisher_identity_reads_only_minimized_approved_abs
     )
     cleanup.track_doc("Company", other_company)
 
-    # Establish a Holiday List and submitted Holiday List Assignment for the new company so HRMS v16
-    # leave validation resolves holidays cleanly regardless of sandbox pre-seeding.
+    # Establish a Holiday List and submitted Holiday List Assignments for both the primary and
+    # second accounting companies when absent so HRMS v16 leave validation resolves holidays
+    # cleanly regardless of sandbox pre-seeding.
     holiday_list = _as_str(
         admin_client.create_doc(
             "Holiday List",
@@ -3640,6 +3643,25 @@ def test_dedicated_calendar_publisher_identity_reads_only_minimized_approved_abs
         )["name"]
     )
     cleanup.track_doc("Holiday List", holiday_list)
+    if not admin_client.list_docs(
+        "Holiday List Assignment",
+        fields=["name"],
+        filters={"applicable_for": "Company", "assigned_to": company, "docstatus": 1},
+        limit=1,
+    ):
+        primary_hla = _as_str(
+            admin_client.create_doc(
+                "Holiday List Assignment",
+                {
+                    "applicable_for": "Company",
+                    "assigned_to": company,
+                    "holiday_list": holiday_list,
+                    "from_date": "2025-01-01",
+                },
+            )["name"]
+        )
+        cleanup.track_doc("Holiday List Assignment", primary_hla)
+        assert admin_client.submit_doc_response("Holiday List Assignment", primary_hla).status_code == 200
     other_hla = _as_str(
         admin_client.create_doc(
             "Holiday List Assignment",
