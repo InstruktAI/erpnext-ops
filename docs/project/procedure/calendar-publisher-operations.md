@@ -1,8 +1,6 @@
 ---
 description: Operational runbook for provisioning, validating, rotating credentials, upgrading, rolling back, cold-recovering, and safely retiring the external ERPNext calendar publisher.
 visibility: local
-delivered_by:
-  - erpnext-calendar-publisher
 ---
 
 # Calendar Publisher Operations — Procedure

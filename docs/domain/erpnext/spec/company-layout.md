@@ -46,7 +46,6 @@ operates under their own ERPNext login matching their canonical email address
   for. Its API token is the company's own login on the company's declaration of the site,
   held in the company home's machine-local `instrukt` secrets and never in the company's
   repository.
-<!-- planned:erpnext-calendar-publisher -->
 - **Dedicated integration identity** — a non-human, non-Desk ERPNext API user provisioned for
   one narrow outward read-only projection contract, explicitly bound to the site and one
   accounting `Company`. Server-side authentication confinement limits the identity solely to
@@ -54,7 +53,6 @@ operates under their own ERPNext login matching their canonical email address
   MCP routes, alternate dispatch overrides, other accounting companies, and all writes. Its
   credentials stay isolated to the consuming external application and never substitute for a
   person's login or the broader site operator identity.
-<!-- /planned:erpnext-calendar-publisher -->
 - Both are distinct from human users and from the bootstrap `Administrator` identity, and
   neither is a shared-agent workaround for a person's requests.
 - **Business knowledge** — company-specific operating context (purpose, people and area

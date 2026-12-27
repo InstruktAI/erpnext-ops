@@ -1,8 +1,6 @@
 ---
 description: Structural design for the external ERPNext calendar publisher — site source boundary, provider-independent projection engine, maintained Google Calendar v3 and OAuth SDK adapters, separate administrative provisioner, encrypted offline custody, locking, minimal durable state, API call accounting, and guest package contract.
 visibility: internal
-delivered_by:
-  - erpnext-calendar-publisher
 ---
 
 # Calendar Publisher — Design

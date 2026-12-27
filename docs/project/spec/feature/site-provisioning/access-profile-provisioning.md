@@ -170,7 +170,6 @@ Scenario: Timesheet rate, billing, and employee contact helpers withhold hidden 
   Then ERPNext returns no billing rate, costing rate, billing amount, hidden billing hours, or private email address to the Worker login while keeping the Worker's own hour logging, submission, cancellation, and amendment usable
   And Company Admin, the permitted project, accounts, and HR roles, and System Manager logins receive the current billing and costing rates, timesheet billing data, and colleague contact email from those same helpers
 ```
-<!-- planned:erpnext-calendar-publisher -->
 
 ### UC-APP11:
 
@@ -183,7 +182,6 @@ Scenario: Dedicated calendar-publisher integration identity reads only minimized
   Then ERPNext returns only paginated, generation-bound minimized approved absences with approved display names and dates for the bound company
   And ERPNext refuses every generic record read, excluded field, alternate dispatch override, other-company request, MCP call, and write attempt
 ```
-<!-- /planned:erpnext-calendar-publisher -->
 
 ## Known caveats
 

@@ -1,8 +1,6 @@
 ---
 description: External approved-absence calendar publication — pre-activation checks, preview, sanitized projection, paginated reconciliation, idempotent recovery, outage isolation, administrative provisioning, retirement cleanup, multi-company isolation, and audience lifecycle acceptance.
 visibility: internal
-delivered_by:
-  - erpnext-calendar-publisher
 ---
 
 # Absence Publication — Spec

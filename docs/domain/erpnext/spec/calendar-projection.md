@@ -1,8 +1,6 @@
 ---
 description: Provider-independent ERPNext calendar projection contract — authoritative one-way outward publication of approved absences, disabled-by-default mappings, audience isolation, civil-date semantics, and privacy exclusions.
 visibility: internal
-delivered_by:
-  - erpnext-calendar-publisher
 ---
 
 # Calendar Projection — Spec

@@ -1,8 +1,6 @@
 ---
 description: Domain model, ownership boundary, and invariants for the calendar-publisher bounded context delivering the standalone external ERPNext calendar publisher and Google Calendar adapter.
 visibility: internal
-delivered_by:
-  - erpnext-calendar-publisher
 ---
 
 # Calendar Publisher — Spec
