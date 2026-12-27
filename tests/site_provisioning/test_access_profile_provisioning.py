@@ -3529,8 +3529,46 @@ def test_dedicated_calendar_publisher_identity_reads_only_minimized_approved_abs
     if prior_enable_mcp != 1:
         admin_client.update_doc("System Settings", "System Settings", {"enable_mcp": 1})
 
-    # Create a dedicated Website User holding ONLY Calendar Publisher Read (no Desk User / Employee).
     pub_email = f"cal-publisher-{token}@sandbox.invalid"
+    over_email = f"cal-overpriv-{token}@sandbox.invalid"
+
+    # Ensure site_config.json has a persisted encryption_key and calendar_publisher_bindings,
+    # and reload all Gunicorn workers BEFORE issuing API keys so every serving worker encrypts
+    # and decrypts api_secret and enforces bindings from the identical site configuration.
+    admin_client.run_bench("execute", "frappe.utils.password.get_encryption_key")
+    site_cfg = admin_client.read_site_config()
+    assert _as_str(site_cfg.get("encryption_key")), "expected persisted encryption_key in site_config.json"
+    had_prior_bindings = "calendar_publisher_bindings" in site_cfg
+    raw_prior_bindings = site_cfg.get("calendar_publisher_bindings")
+    prior_bindings: dict[str, object] = (
+        {str(k): v for k, v in raw_prior_bindings.items()} if isinstance(raw_prior_bindings, dict) else {}
+    )
+
+    def _restore_bindings() -> None:
+        latest_cfg = admin_client.read_site_config()
+        if had_prior_bindings:
+            latest_cfg["calendar_publisher_bindings"] = prior_bindings
+        else:
+            latest_cfg.pop("calendar_publisher_bindings", None)
+        admin_client.write_site_config_and_reload(latest_cfg)
+
+    cleanup.track_restore(_restore_bindings)
+    updated_bindings: dict[str, object] = dict(prior_bindings)
+    updated_bindings[pub_email] = {
+        "company": company,
+        "site_fqdn": site_fqdn,
+        "display_name_field": "first_name",
+    }
+    updated_bindings[over_email] = {
+        "company": company,
+        "site_fqdn": site_fqdn,
+        "display_name_field": "first_name",
+    }
+    updated_site_cfg = dict(site_cfg)
+    updated_site_cfg["calendar_publisher_bindings"] = updated_bindings
+    admin_client.write_site_config_and_reload(updated_site_cfg)
+
+    # Create a dedicated Website User holding ONLY Calendar Publisher Read (no Desk User / Employee).
     admin_client.create_doc(
         "User",
         {
@@ -3553,7 +3591,6 @@ def test_dedicated_calendar_publisher_identity_reads_only_minimized_approved_abs
     assert pub_api_key and pub_api_secret
 
     # Also create an over-privileged user holding both Calendar Publisher Read and Desk User (must be refused).
-    over_email = f"cal-overpriv-{token}@sandbox.invalid"
     admin_client.create_doc(
         "User",
         {
@@ -3575,44 +3612,6 @@ def test_dedicated_calendar_publisher_identity_reads_only_minimized_approved_abs
     over_api_key = _as_str(admin_client.get_doc("User", over_email).get("api_key"))
     assert over_api_key and over_api_secret
 
-    # Configure site_config.json calendar_publisher_bindings with guaranteed restore on teardown.
-    prior_bindings_raw = admin_client.run_bench(
-        "execute",
-        "frappe.conf.get",
-        "--args",
-        json.dumps(["calendar_publisher_bindings"]),
-    ).strip()
-    prior_bindings: dict[str, object] = {}
-    if prior_bindings_raw and prior_bindings_raw not in {"null", "None"}:
-        parsed_prior: object = json.loads(prior_bindings_raw)
-        if isinstance(parsed_prior, dict):
-            prior_bindings = {str(k): v for k, v in parsed_prior.items()}
-
-    def _restore_bindings() -> None:
-        if prior_bindings:
-            admin_client.run_bench("set-config", "-p", "calendar_publisher_bindings", json.dumps(prior_bindings))
-        else:
-            admin_client.run_bench(
-                "execute",
-                "frappe.installer.update_site_config",
-                "--args",
-                json.dumps(["calendar_publisher_bindings", {}]),
-            )
-
-    cleanup.track_restore(_restore_bindings)
-    updated_bindings: dict[str, object] = dict(prior_bindings)
-    updated_bindings[pub_email] = {
-        "company": company,
-        "site_fqdn": site_fqdn,
-        "display_name_field": "first_name",
-    }
-    updated_bindings[over_email] = {
-        "company": company,
-        "site_fqdn": site_fqdn,
-        "display_name_field": "first_name",
-    }
-    admin_client.run_bench("set-config", "-p", "calendar_publisher_bindings", json.dumps(updated_bindings))
-
     # Seed a second accounting Company on the same site to prove cross-company exclusion during ordinary reads.
     primary_company_doc = admin_client.get_doc("Company", company)
     company_currency = _as_str(primary_company_doc.get("default_currency")) or "EUR"
@@ -3628,6 +3627,23 @@ def test_dedicated_calendar_publisher_identity_reads_only_minimized_approved_abs
         },
     )
     cleanup.track_doc("Company", other_company)
+
+    def _cleanup_other_company_claim_accounts() -> None:
+        # HRMS v16's Company on_update hook appends an Expense Claim Account child row for
+        # the new company to each Expense Claim Type; strip only rows referencing this
+        # fixture's second company before CleanupTracker deletes it.
+        claim_types = admin_client.list_docs("Expense Claim Type", fields=["name"])
+        for row in claim_types:
+            ect_name = _as_str(row.get("name"))
+            if not ect_name:
+                continue
+            ect_doc = admin_client.get_doc("Expense Claim Type", ect_name)
+            accounts = _as_dict_list(ect_doc.get("accounts"))
+            filtered = [acct for acct in accounts if _as_str(acct.get("company")) != other_company]
+            if len(filtered) != len(accounts):
+                admin_client.update_doc("Expense Claim Type", ect_name, {"accounts": filtered})
+
+    cleanup.track_restore(_cleanup_other_company_claim_accounts)
 
     # Establish a Holiday List and submitted Holiday List Assignments for both the primary and
     # second accounting companies when absent so HRMS v16 leave validation resolves holidays
