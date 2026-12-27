@@ -183,6 +183,22 @@ Scenario: Dedicated calendar-publisher integration identity reads only minimized
   And ERPNext refuses every generic record read, excluded field, alternate dispatch override, other-company request, MCP call, and write attempt
 ```
 
+<!-- planned:erpnext-calendar-catalogue -->
+
+### UC-APP12:
+
+```gherkin
+Scenario: The calendar-publisher identity reads only the business records its company granted
+  Given a calendar-publisher identity bound to one accounting company with grants for closures, projects, tasks, to-dos, appointments, maintenance visits, deliveries, receivables and payables
+  And the site also holds records of another accounting company, unselected records, personnel projects and an absence recorded as a public event
+  When the identity requests each granted source and also requests an ungranted source, another company and generic records
+  Then ERPNext returns for each grant only the selected records of the bound company with the permitted details
+  And ERPNext refuses every other request
+  And removing a grant from the binding ends access to that source
+```
+
+<!-- /planned:erpnext-calendar-catalogue -->
+
 ## Known caveats
 
 - Company-specific setup (optional custom fields from company intake, company statements, and

@@ -1,9 +1,10 @@
-"""Scenario-bound sandbox acceptance tests for site_blueprint (UC-APP1 through UC-APP11)."""
+"""Scenario-bound sandbox acceptance tests for site_blueprint (UC-APP1 through UC-APP12)."""
 
 import json
 import subprocess
 import uuid
 from collections import defaultdict
+from datetime import date, timedelta
 
 import pytest
 import requests
@@ -3504,6 +3505,106 @@ def test_timesheet_and_employee_contact_helpers_withhold_hidden_values_from_work
     assert _as_float(worker_amended_logs[0].get("billing_amount")) == 0.0
 
 
+def _ensure_site_blueprint(admin: FrappeSandboxClient) -> None:
+    """Install and migrate site_blueprint so its Role fixture and auth_hooks are active."""
+    if "site_blueprint" not in admin.run_bench("list-apps"):
+        admin.run_bench("install-app", "site_blueprint")
+    admin.run_bench("migrate")
+    assert admin.get_doc_response("Role", "Calendar Publisher Read").status_code == 200
+
+
+def _bind_calendar_publishers(
+    admin: FrappeSandboxClient, cleanup: CleanupTracker, bindings: dict[str, JsonObject]
+) -> None:
+    """Add publisher bindings to site_config.json, reload every worker, and restore the prior ones afterwards.
+
+    The site's encryption key is persisted first, so bind before issuing API keys: every worker then
+    encrypts and decrypts api_secret from the identical site configuration.
+    """
+    admin.run_bench("execute", "frappe.utils.password.get_encryption_key")
+    site_cfg = admin.read_site_config()
+    assert _as_str(site_cfg.get("encryption_key")), "expected persisted encryption_key in site_config.json"
+    had_prior_bindings = "calendar_publisher_bindings" in site_cfg
+    raw_prior_bindings = site_cfg.get("calendar_publisher_bindings")
+    prior_bindings: dict[str, object] = (
+        {str(k): v for k, v in raw_prior_bindings.items()} if isinstance(raw_prior_bindings, dict) else {}
+    )
+
+    def _restore_bindings() -> None:
+        latest_cfg = admin.read_site_config()
+        if had_prior_bindings:
+            latest_cfg["calendar_publisher_bindings"] = prior_bindings
+        else:
+            latest_cfg.pop("calendar_publisher_bindings", None)
+        admin.write_site_config_and_reload(latest_cfg)
+
+    cleanup.track_restore(_restore_bindings)
+    admin.write_site_config_and_reload({**site_cfg, "calendar_publisher_bindings": {**prior_bindings, **bindings}})
+
+
+def _create_token_user(
+    admin: FrappeSandboxClient,
+    cleanup: CleanupTracker,
+    *,
+    email: str,
+    first_name: str,
+    user_type: str,
+    roles: tuple[str, ...],
+) -> dict[str, str]:
+    """Create a user holding exactly `roles` and return the headers that authenticate it by API token."""
+    admin.create_doc(
+        "User",
+        {
+            "email": email,
+            "first_name": first_name,
+            "user_type": user_type,
+            "enabled": 1,
+            "send_welcome_email": 0,
+            "roles": [{"role": role} for role in roles],
+        },
+    )
+    cleanup.track_doc("User", email)
+    keys_resp = admin.call_method("frappe.core.doctype.user.user.generate_keys", json_body={"user": email})
+    assert keys_resp.status_code == 200
+    api_secret = _as_str(keys_resp.json().get("message", {}).get("api_secret"))
+    api_key = _as_str(admin.get_doc("User", email).get("api_key"))
+    assert api_key and api_secret
+    return {"Authorization": f"token {api_key}:{api_secret}"}
+
+
+def _create_second_company(
+    admin: FrappeSandboxClient, cleanup: CleanupTracker, *, first_company: str, name: str, abbr: str
+) -> str:
+    """Create another accounting Company on the site, in the first one's currency and country."""
+    first = admin.get_doc("Company", first_company)
+    admin.create_doc(
+        "Company",
+        {
+            "company_name": name,
+            "abbr": abbr,
+            "default_currency": _as_str(first.get("default_currency")) or "EUR",
+            "country": _as_str(first.get("country")) or "Netherlands",
+        },
+    )
+    cleanup.track_doc("Company", name)
+
+    def _cleanup_claim_accounts() -> None:
+        # HRMS v16's Company on_update hook appends an Expense Claim Account child row for
+        # the new company to each Expense Claim Type; strip only rows referencing this
+        # company before CleanupTracker deletes it.
+        for row in admin.list_docs("Expense Claim Type", fields=["name"]):
+            ect_name = _as_str(row.get("name"))
+            if not ect_name:
+                continue
+            accounts = _as_dict_list(admin.get_doc("Expense Claim Type", ect_name).get("accounts"))
+            filtered = [acct for acct in accounts if _as_str(acct.get("company")) != name]
+            if len(filtered) != len(accounts):
+                admin.update_doc("Expense Claim Type", ect_name, {"accounts": filtered})
+
+    cleanup.track_restore(_cleanup_claim_accounts)
+    return name
+
+
 @pytest.mark.integration
 @pytest.mark.spec(SPEC_ID, "UC-APP11")
 def test_dedicated_calendar_publisher_identity_reads_only_minimized_approved_absences_and_refuses_excluded_access(
@@ -3515,12 +3616,7 @@ def test_dedicated_calendar_publisher_identity_reads_only_minimized_approved_abs
     token = _uid()
     site_fqdn = admin_client.config.site.lower()
 
-    # Ensure site_blueprint Role fixture and auth_hooks are synced on the sandbox site.
-    installed_apps = admin_client.run_bench("list-apps")
-    if "site_blueprint" not in installed_apps:
-        admin_client.run_bench("install-app", "site_blueprint")
-    admin_client.run_bench("migrate")
-    assert admin_client.get_doc_response("Role", "Calendar Publisher Read").status_code == 200
+    _ensure_site_blueprint(admin_client)
 
     prior_enable_mcp = _as_int(admin_client.get_doc("System Settings", "System Settings").get("enable_mcp"))
     cleanup.track_restore(
@@ -3532,118 +3628,33 @@ def test_dedicated_calendar_publisher_identity_reads_only_minimized_approved_abs
     pub_email = f"cal-publisher-{token}@sandbox.invalid"
     over_email = f"cal-overpriv-{token}@sandbox.invalid"
 
-    # Ensure site_config.json has a persisted encryption_key and calendar_publisher_bindings,
-    # and reload all Gunicorn workers BEFORE issuing API keys so every serving worker encrypts
-    # and decrypts api_secret and enforces bindings from the identical site configuration.
-    admin_client.run_bench("execute", "frappe.utils.password.get_encryption_key")
-    site_cfg = admin_client.read_site_config()
-    assert _as_str(site_cfg.get("encryption_key")), "expected persisted encryption_key in site_config.json"
-    had_prior_bindings = "calendar_publisher_bindings" in site_cfg
-    raw_prior_bindings = site_cfg.get("calendar_publisher_bindings")
-    prior_bindings: dict[str, object] = (
-        {str(k): v for k, v in raw_prior_bindings.items()} if isinstance(raw_prior_bindings, dict) else {}
-    )
-
-    def _restore_bindings() -> None:
-        latest_cfg = admin_client.read_site_config()
-        if had_prior_bindings:
-            latest_cfg["calendar_publisher_bindings"] = prior_bindings
-        else:
-            latest_cfg.pop("calendar_publisher_bindings", None)
-        admin_client.write_site_config_and_reload(latest_cfg)
-
-    cleanup.track_restore(_restore_bindings)
-    updated_bindings: dict[str, object] = dict(prior_bindings)
-    updated_bindings[pub_email] = {
-        "company": company,
-        "site_fqdn": site_fqdn,
-        "display_name_field": "first_name",
-    }
-    updated_bindings[over_email] = {
-        "company": company,
-        "site_fqdn": site_fqdn,
-        "display_name_field": "first_name",
-    }
-    updated_site_cfg = dict(site_cfg)
-    updated_site_cfg["calendar_publisher_bindings"] = updated_bindings
-    admin_client.write_site_config_and_reload(updated_site_cfg)
+    binding: JsonObject = {"company": company, "site_fqdn": site_fqdn, "display_name_field": "first_name"}
+    _bind_calendar_publishers(admin_client, cleanup, {pub_email: binding, over_email: binding})
 
     # Create a dedicated Website User holding ONLY Calendar Publisher Read (no Desk User / Employee).
-    admin_client.create_doc(
-        "User",
-        {
-            "email": pub_email,
-            "first_name": f"CalPub{token}",
-            "user_type": "Website User",
-            "enabled": 1,
-            "send_welcome_email": 0,
-            "roles": [{"role": "Calendar Publisher Read"}],
-        },
+    pub_headers = _create_token_user(
+        admin_client,
+        cleanup,
+        email=pub_email,
+        first_name=f"CalPub{token}",
+        user_type="Website User",
+        roles=("Calendar Publisher Read",),
     )
-    cleanup.track_doc("User", pub_email)
-    pub_keys_resp = admin_client.call_method(
-        "frappe.core.doctype.user.user.generate_keys",
-        json_body={"user": pub_email},
-    )
-    assert pub_keys_resp.status_code == 200
-    pub_api_secret = _as_str(pub_keys_resp.json().get("message", {}).get("api_secret"))
-    pub_api_key = _as_str(admin_client.get_doc("User", pub_email).get("api_key"))
-    assert pub_api_key and pub_api_secret
-
     # Also create an over-privileged user holding both Calendar Publisher Read and Desk User (must be refused).
-    admin_client.create_doc(
-        "User",
-        {
-            "email": over_email,
-            "first_name": f"CalOver{token}",
-            "user_type": "System User",
-            "enabled": 1,
-            "send_welcome_email": 0,
-            "roles": [{"role": "Calendar Publisher Read"}, {"role": "Desk User"}],
-        },
+    over_headers = _create_token_user(
+        admin_client,
+        cleanup,
+        email=over_email,
+        first_name=f"CalOver{token}",
+        user_type="System User",
+        roles=("Calendar Publisher Read", "Desk User"),
     )
-    cleanup.track_doc("User", over_email)
-    over_keys_resp = admin_client.call_method(
-        "frappe.core.doctype.user.user.generate_keys",
-        json_body={"user": over_email},
-    )
-    assert over_keys_resp.status_code == 200
-    over_api_secret = _as_str(over_keys_resp.json().get("message", {}).get("api_secret"))
-    over_api_key = _as_str(admin_client.get_doc("User", over_email).get("api_key"))
-    assert over_api_key and over_api_secret
 
     # Seed a second accounting Company on the same site to prove cross-company exclusion during ordinary reads.
-    primary_company_doc = admin_client.get_doc("Company", company)
-    company_currency = _as_str(primary_company_doc.get("default_currency")) or "EUR"
-    company_country = _as_str(primary_company_doc.get("country")) or "Netherlands"
-    other_company = f"Other Co {token}"
-    admin_client.create_doc(
-        "Company",
-        {
-            "company_name": other_company,
-            "abbr": f"O{token[:4].upper()}",
-            "default_currency": company_currency,
-            "country": company_country,
-        },
+    company_currency = _as_str(admin_client.get_doc("Company", company).get("default_currency")) or "EUR"
+    other_company = _create_second_company(
+        admin_client, cleanup, first_company=company, name=f"Other Co {token}", abbr=f"O{token[:4].upper()}"
     )
-    cleanup.track_doc("Company", other_company)
-
-    def _cleanup_other_company_claim_accounts() -> None:
-        # HRMS v16's Company on_update hook appends an Expense Claim Account child row for
-        # the new company to each Expense Claim Type; strip only rows referencing this
-        # fixture's second company before CleanupTracker deletes it.
-        claim_types = admin_client.list_docs("Expense Claim Type", fields=["name"])
-        for row in claim_types:
-            ect_name = _as_str(row.get("name"))
-            if not ect_name:
-                continue
-            ect_doc = admin_client.get_doc("Expense Claim Type", ect_name)
-            accounts = _as_dict_list(ect_doc.get("accounts"))
-            filtered = [acct for acct in accounts if _as_str(acct.get("company")) != other_company]
-            if len(filtered) != len(accounts):
-                admin_client.update_doc("Expense Claim Type", ect_name, {"accounts": filtered})
-
-    cleanup.track_restore(_cleanup_other_company_claim_accounts)
 
     # Establish a Holiday List and submitted Holiday List Assignments for both the primary and
     # second accounting companies when absent so HRMS v16 leave validation resolves holidays
@@ -3924,8 +3935,6 @@ def test_dedicated_calendar_publisher_identity_reads_only_minimized_approved_abs
     cleanup.track_doc("Timesheet", seeded_timesheet)
 
     pub_client = cleanup.track_client(admin_client.new_anonymous_session())
-    pub_headers = {"Authorization": f"token {pub_api_key}:{pub_api_secret}"}
-    over_headers = {"Authorization": f"token {over_api_key}:{over_api_secret}"}
     endpoint = "/api/method/site_blueprint.calendar_source.list_approved_absences"
 
     # Positive paginated keyset read through real Frappe HTTP routing & auth_hooks.
@@ -4040,3 +4049,505 @@ def test_dedicated_calendar_publisher_identity_reads_only_minimized_approved_abs
         == 403
     )
     assert pub_client.request("GET", endpoint, params={"company": company}, headers=over_headers).status_code == 403
+
+
+def _read_calendar_source(
+    client: FrappeSandboxClient, headers: dict[str, str], *, company: str, source: str
+) -> tuple[JsonObject, list[JsonObject]]:
+    """Read every page of one granted source; return the last page's header and all entries."""
+    params = {"company": company, "source": source, "page_size": "1"}
+    entries: list[JsonObject] = []
+    for _ in range(50):
+        resp = client.request(
+            "GET", "/api/method/site_blueprint.calendar_entries.list_calendar_entries", params=params, headers=headers
+        )
+        assert resp.status_code == 200, f"source {source} refused: {resp.text[:400]}"
+        page = resp.json()["message"]
+        entries.extend(_as_dict_list(page.pop("items")))
+        if not page["has_more"]:
+            return page, entries
+        params |= {"after_name": page["next_cursor"], "expected_generation": page["generation"]}
+    raise AssertionError(f"source {source} never reached its last page")
+
+
+@pytest.mark.integration
+@pytest.mark.spec(SPEC_ID, "UC-APP12")
+def test_calendar_publisher_identity_reads_only_the_business_records_its_company_granted(
+    admin_client: FrappeSandboxClient,
+    cleanup: CleanupTracker,
+) -> None:
+    """UC-APP12: The identity reads exactly the granted records of its own company and nothing else."""
+    foreign_company, _ = _ensure_sandbox_company(admin_client)
+    token = _uid()
+    _ensure_site_blueprint(admin_client)
+    # The bound company starts empty, so a source must return exactly what this test granted.
+    company = _create_second_company(
+        admin_client,
+        cleanup,
+        first_company=foreign_company,
+        name=f"Granted Co {token}",
+        abbr=f"G{token[:4].upper()}",
+    )
+    currency = _as_str(admin_client.get_doc("Company", company).get("default_currency"))
+
+    records = CleanupTracker(admin_client)
+
+    def _delete_records() -> None:
+        # Deleting a voucher removes its ledger rows only while this setting is on.
+        settings = admin_client.get_doc("Accounts Settings", "Accounts Settings")
+        prior = _as_int(settings.get("delete_linked_ledger_entries"))
+        admin_client.update_doc("Accounts Settings", "Accounts Settings", {"delete_linked_ledger_entries": 1})
+        try:
+            records.cleanup()
+        finally:
+            admin_client.update_doc("Accounts Settings", "Accounts Settings", {"delete_linked_ledger_entries": prior})
+
+    cleanup.track_restore(_delete_records)
+
+    def _make(doctype: str, payload: JsonObject, *, submit: bool = False) -> str:
+        name = _as_str(admin_client.create_doc(doctype, payload)["name"])
+        records.track_doc(doctype, name)
+        if submit:
+            resp = admin_client.submit_doc_response(doctype, name)
+            assert resp.status_code == 200, f"submitting {doctype} failed: {resp.text[:600]}"
+        return name
+
+    def _child_names(doctype: str, name: str, table: str) -> list[str]:
+        return [_as_str(row["name"]) for row in _as_dict_list(admin_client.get_doc(doctype, name)[table])]
+
+    today = date.today()
+
+    def _in(days: int) -> str:
+        return (today + timedelta(days=days)).isoformat()
+
+    # Masters both companies share.
+    customer = _make("Customer", {"customer_name": f"Customer {token}", "customer_type": "Company"})
+    supplier = _make("Supplier", {"supplier_name": f"Supplier {token}", "supplier_type": "Company"})
+    item = _make(
+        "Item",
+        {
+            "item_code": f"CAL-{token}",
+            "item_name": f"Service {token}",
+            "item_group": _first_doc_name(admin_client, "Item Group", filters={"is_group": 0}),
+            "stock_uom": _first_doc_name(admin_client, "UOM"),
+            "is_stock_item": 0,
+        },
+    )
+    shared_type = _make("Project Type", {"project_type": f"Shared {token}"})
+    internal_type = _make("Project Type", {"project_type": f"Internal {token}"})
+    field_task = _make("Task Type", {"__newname": f"Field {token}"})
+    office_task = _make("Task Type", {"__newname": f"Office {token}"})
+
+    def _holiday_list(label: str, holidays: list[JsonObject]) -> str:
+        return _make(
+            "Holiday List",
+            {
+                "holiday_list_name": f"{label} {token}",
+                "from_date": _in(-1),
+                "to_date": _in(90),
+                "holidays": list(holidays),
+            },
+        )
+
+    closures = _holiday_list(
+        "Closures",
+        [
+            {"holiday_date": _in(20), "description": "Yearly closure"},
+            {"holiday_date": _in(21), "description": "Holiday the company works"},
+        ],
+    )
+    _holiday_list("Unselected", [{"holiday_date": _in(22), "description": "Unselected list"}])
+
+    # Work: one granted project with its task and to-do, beside unselected, foreign and personnel ones.
+    def _project(label: str, project_type: str, owner: str = company) -> str:
+        return _make(
+            "Project",
+            {
+                "project_name": f"{label} {token}",
+                "company": owner,
+                "project_type": project_type,
+                "customer": customer,
+                "expected_start_date": _in(5),
+                "expected_end_date": _in(40),
+            },
+        )
+
+    def _task(label: str, task_type: str, project: str, owner: str = company) -> str:
+        return _make(
+            "Task",
+            {
+                "subject": f"{label} {token}",
+                "type": task_type,
+                "project": project,
+                "company": owner,
+                "exp_start_date": f"{_in(6)} 09:00:00",
+                "exp_end_date": f"{_in(6)} 16:30:00",
+            },
+        )
+
+    project = _project("Shared project", shared_type)
+    internal_project = _project("Internal project", internal_type)
+    foreign_project = _project("Foreign project", shared_type, foreign_company)
+    task = _task("Survey", field_task, project)
+    _task("Office work", office_task, internal_project)
+    _task("Foreign work", field_task, foreign_project, foreign_company)
+
+    assignee = f"cal-assignee-{token}@sandbox.invalid"
+    _create_token_user(
+        admin_client,
+        cleanup,
+        email=assignee,
+        first_name=f"Robin{token}",
+        user_type="System User",
+        roles=("Employee",),
+    )
+    employee = _make(
+        "Employee",
+        {
+            "first_name": f"Robin{token}",
+            "last_name": "PrivateSurname",
+            "gender": _first_doc_name(admin_client, "Gender"),
+            "date_of_birth": "1990-05-10",
+            "date_of_joining": "2026-01-10",
+            "company": company,
+            "status": "Active",
+            "user_id": assignee,
+            "create_user_permission": 0,
+        },
+    )
+    _make(
+        "Holiday List Assignment",
+        {"applicable_for": "Employee", "assigned_to": employee, "holiday_list": closures, "from_date": _in(0)},
+        submit=True,
+    )
+    separation = _make(
+        "Employee Separation",
+        {
+            "employee": employee,
+            "company": company,
+            "boarding_begins_on": _in(5),
+            "activities": [{"activity_name": "Return keys", "begin_on": 1, "duration": 1}],
+        },
+        submit=True,
+    )
+    # HRMS named this project and task after the person. Selected types leave only that origin to exclude them.
+    personnel_project = _as_str(admin_client.get_doc("Employee Separation", separation).get("project"))
+    personnel_task = _first_doc_name(admin_client, "Task", filters={"project": personnel_project})
+    admin_client.update_doc(
+        "Project",
+        personnel_project,
+        {"project_type": shared_type, "expected_start_date": _in(5), "expected_end_date": _in(40)},
+    )
+    admin_client.update_doc("Task", personnel_task, {"type": field_task})
+
+    def _todo(reference_type: str, reference_name: str) -> str:
+        return _make(
+            "ToDo",
+            {
+                "description": f"Private instruction {token}",
+                "allocated_to": assignee,
+                "date": _in(8),
+                "reference_type": reference_type,
+                "reference_name": reference_name,
+            },
+        )
+
+    todo = _todo("Task", task)
+    _todo("Task", personnel_task)
+    _todo("Project", foreign_project)
+    _todo("Customer", customer)
+
+    def _event(label: str, category: str, reference: tuple[str, str] | None) -> str:
+        payload: JsonObject = {
+            "subject": f"{label} {token}",
+            "description": f"Private agenda {token}",
+            "event_type": "Public",
+            "event_category": category,
+            "starts_on": f"{_in(9)} 13:00:00",
+            "ends_on": f"{_in(9)} 14:00:00",
+        }
+        if reference is not None:
+            payload["event_participants"] = [{"reference_doctype": reference[0], "reference_docname": reference[1]}]
+        return _make("Event", payload)
+
+    appointment = _event("Site meeting", "Meeting", ("Project", project))
+    _event("Foreign meeting", "Meeting", ("Project", foreign_project))
+    _event("Unlinked meeting", "Meeting", None)
+    _event("Personnel meeting", "Meeting", ("Project", personnel_project))
+    _event("Robin away", "Other", None)
+    _event("Robin away with staff link", "Meeting", ("Employee", employee))
+
+    def _maintenance_schedule(owner: str) -> str:
+        return _make(
+            "Maintenance Schedule",
+            {
+                "company": owner,
+                "customer": customer,
+                "customer_name": f"Customer {token}",
+                "transaction_date": _in(0),
+                "items": [{"item_code": item, "start_date": _in(1), "end_date": _in(31), "no_of_visits": 2}],
+            },
+            submit=True,
+        )
+
+    maintenance = _maintenance_schedule(company)
+    _maintenance_schedule(foreign_company)
+
+    def _purchase_order(owner: str) -> str:
+        return _make(
+            "Purchase Order",
+            {
+                "company": owner,
+                "supplier": supplier,
+                "transaction_date": _in(0),
+                "schedule_date": _in(10),
+                "items": [
+                    {
+                        "item_code": item,
+                        "qty": 1,
+                        "rate": 10,
+                        "schedule_date": _in(10),
+                        "expected_delivery_date": _in(12),
+                    },
+                    {"item_code": item, "qty": 1, "rate": 10, "schedule_date": _in(10)},
+                ],
+            },
+            submit=True,
+        )
+
+    order = _purchase_order(company)
+    _purchase_order(foreign_company)
+
+    def _sales_invoice(owner: str) -> str:
+        return _make(
+            "Sales Invoice",
+            {
+                "company": owner,
+                "customer": customer,
+                "items": [{"item_code": item, "qty": 1, "rate": 100}],
+                "payment_schedule": [
+                    {"due_date": _in(14), "invoice_portion": 30},
+                    {"due_date": _in(28), "invoice_portion": 70},
+                ],
+            },
+            submit=True,
+        )
+
+    receivable = _sales_invoice(company)
+    _sales_invoice(foreign_company)
+    # A payment that names no payment term settles the first instalment only through the invoice balance.
+    company_doc = admin_client.get_doc("Company", company)
+    _make(
+        "Payment Entry",
+        {
+            "payment_type": "Receive",
+            "company": company,
+            "party_type": "Customer",
+            "party": customer,
+            "paid_from": _as_str(company_doc["default_receivable_account"]),
+            "paid_to": _as_str(company_doc["default_cash_account"]),
+            "paid_amount": 30,
+            "received_amount": 30,
+            "reference_no": f"PAY-{token}",
+            "reference_date": _in(0),
+            "references": [
+                {"reference_doctype": "Sales Invoice", "reference_name": receivable, "allocated_amount": 30}
+            ],
+        },
+        submit=True,
+    )
+
+    def _purchase_invoice(owner: str) -> str:
+        return _make(
+            "Purchase Invoice",
+            {
+                "company": owner,
+                "supplier": supplier,
+                "due_date": _in(15),
+                "items": [{"item_code": item, "qty": 1, "rate": 250}],
+            },
+            submit=True,
+        )
+
+    payable = _purchase_invoice(company)
+    held = admin_client.call_method(
+        "run_doc_method",
+        json_body={
+            "dt": "Purchase Invoice",
+            "dn": payable,
+            "method": "block_invoice",
+            "args": {"release_date": _in(11), "hold_comment": f"Private dispute {token}"},
+        },
+    )
+    assert held.status_code == 200, held.text[:400]
+    _purchase_invoice(foreign_company)
+
+    readers = ["planning@sandbox.invalid"]
+
+    def _grant(kind: str, details: list[str], select: JsonObject, *, links: bool = False) -> JsonObject:
+        return {
+            "kind": kind,
+            "reader_groups": list(readers),
+            "select": select,
+            "details": list(details),
+            "links": links,
+        }
+
+    grants: JsonObject = {
+        "closures": _grant(
+            "company_closure", ["title"], {"holiday_lists": [closures], "closed_on": [_in(20)]}, links=True
+        ),
+        "projects": _grant("project_timeline", ["title", "party"], {"project_types": [shared_type]}, links=True),
+        "tasks": _grant(
+            "task", ["title", "project"], {"task_types": [field_task], "parts": ["work", "deadline"]}, links=True
+        ),
+        "todos": _grant("todo_assignment", ["assignee"], {"reference_doctypes": ["Task", "Project"]}),
+        "events": _grant("event_appointment", ["title"], {"event_categories": ["Meeting"], "unlinked": "exclude"}),
+        "visits": _grant("maintenance_visit", ["party", "item"], {}),
+        "deliveries": _grant("expected_delivery", ["party", "reference"], {"unconfirmed": "required_by"}),
+        "receivables": _grant("receivable", ["party", "reference", "amount"], {}, links=True),
+        "payables": _grant("payable", ["amount"], {}),
+    }
+    publisher = f"cal-entries-{token}@sandbox.invalid"
+    site_fqdn = admin_client.config.site.lower()
+    _bind_calendar_publishers(
+        admin_client,
+        cleanup,
+        {
+            publisher: {
+                "company": company,
+                "site_fqdn": site_fqdn,
+                "display_name_field": "first_name",
+                "sources": grants,
+            }
+        },
+    )
+    headers = _create_token_user(
+        admin_client,
+        cleanup,
+        email=publisher,
+        first_name=f"CalEntries{token}",
+        user_type="Website User",
+        roles=("Calendar Publisher Read",),
+    )
+    client = cleanup.track_client(admin_client.new_anonymous_session())
+
+    def _entry(
+        key: str,
+        start: str,
+        end: str | None = None,
+        *,
+        details: JsonObject,
+        segment: str | None = None,
+        link_path: str | None = None,
+    ) -> JsonObject:
+        return {
+            "entry_key": key,
+            "segment": segment,
+            "timed": "T" in start,
+            "start": start,
+            "end": end or start,
+            "details": details,
+            "link_path": link_path,
+        }
+
+    task_details: JsonObject = {"title": f"Survey {token}", "project": f"Shared project {token}"}
+    task_link = f"/desk/task/{task}"
+    first_visit, second_visit = _child_names("Maintenance Schedule", maintenance, "schedules")
+    confirmed_row, unconfirmed_row = _child_names("Purchase Order", order, "items")
+    _, second_instalment = _child_names("Sales Invoice", receivable, "payment_schedule")
+    (payable_instalment,) = _child_names("Purchase Invoice", payable, "payment_schedule")
+    visit_details: JsonObject = {"party": f"Customer {token}", "item": f"Service {token}"}
+    order_details: JsonObject = {"party": f"Supplier {token}", "reference": order}
+    expected: dict[str, list[JsonObject]] = {
+        "closures": [
+            _entry(
+                _in(20),
+                _in(20),
+                details={"title": "Yearly closure"},
+                link_path=f"/desk/holiday-list/{closures.replace(' ', '%20')}",
+            )
+        ],
+        "projects": [
+            _entry(
+                project,
+                _in(5),
+                _in(40),
+                details={"title": f"Shared project {token}", "party": f"Customer {token}"},
+                link_path=f"/desk/project/{project}",
+            )
+        ],
+        "tasks": [
+            _entry(f"{task}:deadline", _in(6), details=task_details, segment="deadline", link_path=task_link),
+            _entry(
+                f"{task}:work",
+                f"{_in(6)}T09:00:00",
+                f"{_in(6)}T16:30:00",
+                details=task_details,
+                link_path=task_link,
+            ),
+        ],
+        "todos": [_entry(todo, _in(8), details={"assignee": f"Robin{token}"})],
+        "events": [
+            _entry(
+                appointment,
+                f"{_in(9)}T13:00:00",
+                f"{_in(9)}T14:00:00",
+                details={"title": f"Site meeting {token}"},
+            )
+        ],
+        "visits": [
+            _entry(first_visit, _in(16), details=visit_details),
+            _entry(second_visit, _in(31), details=visit_details),
+        ],
+        "deliveries": [
+            _entry(confirmed_row, _in(12), details=order_details),
+            _entry(unconfirmed_row, _in(10), details=order_details, segment="required_by"),
+        ],
+        "receivables": [
+            _entry(
+                second_instalment,
+                _in(28),
+                details={"party": f"Customer {token}", "reference": receivable, "amount": f"70.00 {currency}"},
+                link_path=f"/desk/sales-invoice/{receivable}",
+            )
+        ],
+        "payables": [_entry(payable_instalment, _in(15), details={"amount": f"250.00 {currency}"}, segment="on_hold")],
+    }
+    time_zone = _as_str(admin_client.get_doc("System Settings", "System Settings").get("time_zone"))
+    for source, entries in expected.items():
+        header, returned = _read_calendar_source(client, headers, company=company, source=source)
+        assert returned == sorted(entries, key=lambda entry: _as_str(entry["entry_key"])), source
+        assert (header["site_fqdn"], header["company"], header["authenticated_user"]) == (site_fqdn, company, publisher)
+        assert (header["source"], header["reader_groups"], header["time_zone"]) == (source, readers, time_zone)
+
+    endpoint = "/api/method/site_blueprint.calendar_entries.list_calendar_entries"
+
+    def _status(method: str, path: str, params: dict[str, str] | None = None) -> int:
+        return client.request(method, path, params=params, headers=headers).status_code
+
+    assert _status("GET", endpoint, {"company": company, "source": "payroll"}) == 403
+    assert _status("GET", endpoint, {"company": company}) == 403
+    assert _status("GET", endpoint, {"company": foreign_company, "source": "projects"}) == 403
+    assert _status("POST", endpoint, {"company": company, "source": "projects"}) == 403
+    for doctype in (
+        "Holiday List",
+        "Project",
+        "Task",
+        "ToDo",
+        "Event",
+        "Maintenance Schedule",
+        "Purchase Order",
+        "Sales Invoice",
+        "Purchase Invoice",
+    ):
+        assert _status("GET", f"/api/resource/{doctype}") == 403, doctype
+
+    # The company withdraws one grant; the other sources stay readable.
+    site_cfg = admin_client.read_site_config()
+    bindings = site_cfg["calendar_publisher_bindings"]
+    assert isinstance(bindings, dict)
+    del bindings[publisher]["sources"]["receivables"]
+    admin_client.write_site_config_and_reload(site_cfg)
+    assert _status("GET", endpoint, {"company": company, "source": "receivables"}) == 403
+    assert _status("GET", endpoint, {"company": company, "source": "payables"}) == 200

@@ -26,6 +26,52 @@ Re-converge access configuration idempotently on upgrades or maintenance:
 bench --site <site> migrate
 ```
 
+## Calendar source
+
+The app serves two GET-only endpoints to one kind of caller: a dedicated user whose only role is
+`Calendar Publisher Read` and who has a binding in the site's `site_config.json`. Everything else
+is refused to that user. A binding without `sources` gives approved absences only.
+
+```json
+{
+  "calendar_publisher_bindings": {
+    "calendar-publisher@example.invalid": {
+      "company": "Example Co",
+      "site_fqdn": "erp.example.invalid",
+      "display_name_field": "first_name",
+      "absences": true,
+      "sources": {
+        "closures": {
+          "kind": "company_closure",
+          "reader_groups": ["everyone@example.invalid"],
+          "select": {"holiday_lists": ["Example 2027"], "closed_on": ["2027-05-05", "2027-12-27"]},
+          "details": ["title"],
+          "links": false
+        }
+      }
+    }
+  }
+}
+```
+
+The name of a source is free. `kind`, `reader_groups` and the selections of the kind are required;
+`details` defaults to none and `links` to `false`. An unknown or missing setting refuses the
+source.
+
+| `kind` | `select` | `details` |
+|---|---|---|
+| `company_closure` | `holiday_lists`: names; `closed_on`: dates, or `"every_listed_date"` | `title` |
+| `project_timeline` | `project_types`: names | `title`, `party` |
+| `task` | `task_types`: names; `parts`: `work`, `deadline` or both | `title`, `project` |
+| `todo_assignment` | `reference_doctypes`: record types with a company of their own | `assignee`, `reference` |
+| `event_appointment` | `event_categories`: names, except `Other`; `unlinked`: `"exclude"`, or `"sole_company"` for events without a company record | `title` |
+| `maintenance_visit` | none | `party`, `item`, `assignee` |
+| `expected_delivery` | `unconfirmed`: `"skip"`, or `"required_by"` to use the order's own date | `party`, `reference` |
+| `receivable`, `payable` | none | `party`, `reference`, `amount` |
+
+Frappe keeps the site configuration in memory for up to a minute, so a changed or removed grant
+takes effect within a minute.
+
 ## License
 
 GPL-3.0-or-later
