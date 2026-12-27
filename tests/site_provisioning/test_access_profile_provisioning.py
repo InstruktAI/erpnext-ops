@@ -3740,6 +3740,47 @@ def test_dedicated_calendar_publisher_identity_reads_only_minimized_approved_abs
     )
     cleanup.track_doc("Leave Type", leave_type)
 
+    created_leaves: list[str] = []
+
+    def _cleanup_leave_dependents() -> None:
+        if not created_leaves:
+            return
+        for leave_name in reversed(created_leaves):
+            resp = admin_client.get_doc_response("Leave Application", leave_name)
+            if resp.status_code == 200:
+                data = resp.json().get("data")
+                if isinstance(data, dict) and _as_int(data.get("docstatus")) == 1:
+                    cancel_resp = admin_client.cancel_doc_response("Leave Application", leave_name)
+                    assert cancel_resp.status_code == 200, (
+                        f"failed to cancel Leave Application {leave_name}: {cancel_resp.text[:300]}"
+                    )
+        linked_attendance = admin_client.list_docs(
+            "Attendance",
+            fields=["name", "docstatus"],
+            filters={"leave_application": ["in", created_leaves]},
+        )
+        for att in linked_attendance:
+            att_name = _as_str(att.get("name"))
+            if not att_name:
+                continue
+            if _as_int(att.get("docstatus")) == 1:
+                admin_client.cancel_doc_response("Attendance", att_name)
+            admin_client.delete_doc("Attendance", att_name)
+        linked_ledger = admin_client.list_docs(
+            "Leave Ledger Entry",
+            fields=["name", "docstatus"],
+            filters={"transaction_type": "Leave Application", "transaction_name": ["in", created_leaves]},
+        )
+        for entry in linked_ledger:
+            entry_name = _as_str(entry.get("name"))
+            if not entry_name:
+                continue
+            if _as_int(entry.get("docstatus")) == 1:
+                admin_client.cancel_doc_response("Leave Ledger Entry", entry_name)
+            admin_client.delete_doc("Leave Ledger Entry", entry_name)
+
+    cleanup.track_restore(_cleanup_leave_dependents)
+
     def _create_leave(
         employee: str,
         *,
@@ -3766,6 +3807,7 @@ def test_dedicated_calendar_publisher_identity_reads_only_minimized_approved_abs
         if half_day_date is not None:
             payload["half_day_date"] = half_day_date
         name = _as_str(admin_client.create_doc("Leave Application", payload)["name"])
+        created_leaves.append(name)
         cleanup.track_doc("Leave Application", name)
         if submit:
             assert admin_client.submit_doc_response("Leave Application", name).status_code == 200
