@@ -8,6 +8,7 @@ from collections import defaultdict
 import pytest
 import requests
 
+from tests.calendar_publisher.emulators import FrappeEmulatorState, run_frappe_emulator
 from tests.conftest import CleanupTracker, FrappeSandboxClient, JsonObject
 
 SPEC_ID = "project/erpnext-ops/spec/feature/site-provisioning/access-profile-provisioning"
@@ -3476,3 +3477,171 @@ def test_timesheet_and_employee_contact_helpers_withhold_hidden_values_from_work
     assert len(worker_amended_logs) == 1 and _as_float(worker_amended_view.get("total_billable_amount")) == 0.0
     assert _as_float(worker_amended_logs[0].get("billing_rate")) == 0.0
     assert _as_float(worker_amended_logs[0].get("billing_amount")) == 0.0
+
+
+@pytest.mark.functional
+@pytest.mark.spec(SPEC_ID, "UC-APP11")
+def test_dedicated_calendar_publisher_identity_reads_only_minimized_approved_absences_and_refuses_excluded_access() -> (
+    None
+):
+    """Dedicated non-Desk integration identity reads minimized bound-company approved absences and is refused all other access."""
+    state = FrappeEmulatorState(
+        site_fqdn="bound.erpnext.invalid",
+        users={
+            "pubk:pubs": ("cal-publisher@bound.invalid", {"Calendar Publisher Read"}),
+            "overk:overs": ("overpriv@bound.invalid", {"Calendar Publisher Read", "Desk User"}),
+        },
+        bindings={
+            "cal-publisher@bound.invalid": {
+                "company": "Bound Co",
+                "site_fqdn": "bound.erpnext.invalid",
+                "display_name_field": "first_name",
+            },
+            "overpriv@bound.invalid": {
+                "company": "Bound Co",
+                "site_fqdn": "bound.erpnext.invalid",
+                "display_name_field": "first_name",
+            },
+        },
+        employees=[
+            {
+                "name": "EMP-1",
+                "company": "Bound Co",
+                "first_name": "Robin",
+                "employee_name": "Robin Secret Surname",
+                "personal_email": "robin@private.invalid",
+                "bank_ac_no": "IBAN-SECRET",
+            },
+            {"name": "EMP-2", "company": "Other Co", "first_name": "OtherPerson"},
+        ],
+        leave_applications=[
+            {
+                "name": "LAP-001",
+                "employee": "EMP-1",
+                "company": "Bound Co",
+                "docstatus": 1,
+                "status": "Approved",
+                "from_date": "2026-06-01",
+                "to_date": "2026-06-02",
+                "half_day": 0,
+                "half_day_date": None,
+                "description": "Private surgery",
+                "leave_type": "Medical Leave",
+            },
+            {
+                "name": "LAP-002",
+                "employee": "EMP-1",
+                "company": "Bound Co",
+                "docstatus": 0,
+                "status": "Open",
+                "from_date": "2026-06-05",
+                "to_date": "2026-06-05",
+                "half_day": 0,
+                "half_day_date": None,
+            },
+            {
+                "name": "LAP-003",
+                "employee": "EMP-1",
+                "company": "Bound Co",
+                "docstatus": 1,
+                "status": "Rejected",
+                "from_date": "2026-06-06",
+                "to_date": "2026-06-06",
+                "half_day": 0,
+                "half_day_date": None,
+            },
+            {
+                "name": "LAP-004",
+                "employee": "EMP-1",
+                "company": "Bound Co",
+                "docstatus": 2,
+                "status": "Cancelled",
+                "from_date": "2026-06-07",
+                "to_date": "2026-06-07",
+                "half_day": 0,
+                "half_day_date": None,
+            },
+            {
+                "name": "LAP-005",
+                "employee": "EMP-2",
+                "company": "Other Co",
+                "docstatus": 1,
+                "status": "Approved",
+                "from_date": "2026-06-08",
+                "to_date": "2026-06-09",
+                "half_day": 0,
+                "half_day_date": None,
+            },
+        ],
+    )
+    with run_frappe_emulator(state) as base_url:
+        pub_headers = {"Authorization": "token pubk:pubs", "Accept": "application/json"}
+        endpoint = f"{base_url}/api/method/site_blueprint.calendar_source.list_approved_absences"
+
+        # Positive minimized projection succeeds with generation digest and only allowlisted fields.
+        ok_resp = requests.get(
+            endpoint, params={"company": "Bound Co", "page_size": "50"}, headers=pub_headers, timeout=5
+        )
+        assert ok_resp.status_code == 200
+        payload = ok_resp.json()["message"]
+        assert payload["contract_version"] == "1"
+        assert payload["site_fqdn"] == "bound.erpnext.invalid"
+        assert payload["company"] == "Bound Co"
+        assert payload["authenticated_user"] == "cal-publisher@bound.invalid"
+        assert payload["total_count"] == 1
+        assert payload["has_more"] is False
+        assert payload["items"] == [
+            {
+                "source_name": "LAP-001",
+                "employee_id": "EMP-1",
+                "display_name": "Robin",
+                "from_date": "2026-06-01",
+                "to_date": "2026-06-02",
+                "half_day": False,
+                "half_day_date": None,
+            }
+        ]
+        raw_payload = json.dumps(payload)
+        for forbidden in ("Private surgery", "Medical Leave", "IBAN-SECRET", "robin@private.invalid", "OtherPerson"):
+            assert forbidden not in raw_payload
+
+        # Negative probes: generic routes, excluded parameters, cmd override, other company, MCP, writes, and over-privileged Desk User all refused.
+        assert (
+            requests.get(f"{base_url}/api/resource/Leave%20Application", headers=pub_headers, timeout=5).status_code
+            == 403
+        )
+        assert requests.get(f"{base_url}/api/resource/Employee", headers=pub_headers, timeout=5).status_code == 403
+        assert requests.get(f"{base_url}/api/resource/Event", headers=pub_headers, timeout=5).status_code == 403
+        assert requests.get(f"{base_url}/api/resource/Timesheet", headers=pub_headers, timeout=5).status_code == 403
+        assert (
+            requests.get(
+                endpoint, params={"company": "Bound Co", "fields": '["description"]'}, headers=pub_headers, timeout=5
+            ).status_code
+            == 403
+        )
+        assert (
+            requests.get(endpoint, params={"cmd": "frappe.client.get_list"}, headers=pub_headers, timeout=5).status_code
+            == 403
+        )
+        assert requests.get(endpoint, params={"company": "Other Co"}, headers=pub_headers, timeout=5).status_code == 403
+        assert (
+            requests.post(
+                f"{base_url}/api/v2/mcp", json={"method": "tools/list"}, headers=pub_headers, timeout=5
+            ).status_code
+            == 403
+        )
+        assert (
+            requests.post(
+                f"{base_url}/api/resource/Event", json={"subject": "x"}, headers=pub_headers, timeout=5
+            ).status_code
+            == 403
+        )
+        assert (
+            requests.get(
+                endpoint,
+                params={"company": "Bound Co"},
+                headers={"Authorization": "token overk:overs", "Accept": "application/json"},
+                timeout=5,
+            ).status_code
+            == 403
+        )

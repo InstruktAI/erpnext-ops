@@ -54,6 +54,15 @@ days someone is away by these fields (`erpnext/procedure/invite-to-automatic-hou
 Colleagues read the record (`erpnext/spec/access-profiles`). The period and the leave type
 say what they need. Write a reason only when the person wants it there, and never ask for
 one, above all where someone is ill.
+<!-- planned:erpnext-calendar-publisher -->
+
+When the company enables external absence calendar publication, only submitted and approved
+leave requests appear on the configured absence calendar. Published entries show only the
+person's approved display name, a generic away label, and dates (with partial days marked
+without inventing clock hours). Leave type, reason, open or rejected leave requests, and
+fallback public calendar entries stay out of external calendar publication, and existing
+absence recording and automatic-hours workflows remain unchanged.
+<!-- /planned:erpnext-calendar-publisher -->
 
 ### 5. Confirm
 

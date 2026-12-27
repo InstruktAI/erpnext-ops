@@ -31,13 +31,14 @@ extend-select = ["PLC0415"]
 strict = true
 python_version = "3.12"
 explicit_package_bases = true
+mypy_path = ["apps/calendar_publisher"]
 
 [[tool.mypy.overrides]]
 module = ["frappe", "frappe.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
-pythonpath = ["."]
+pythonpath = [".", "apps/calendar_publisher"]
 testpaths = ["tests"]
 addopts = "--strict-markers"
 markers = [

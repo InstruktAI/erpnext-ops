@@ -1,0 +1,14 @@
+# serializer version: 1
+# name: test_preview_reports_destination_audience_sanitized_entries_and_diff_without_mutations
+  '''
+  Company: acme
+  Mapping: people_absences (enabled=false)
+  Destination: people-acme@group.calendar.google.com (ownership=owned)
+  Audience: people (groups=all-staff@acme.invalid)
+  Planned: create=3 update=0 delete=0 unchanged=0 unrelated_preserved=1
+    + [2026-07-01..2026-07-02) Elena away
+    + [2026-07-02..2026-07-03) Elena away (half day)
+    + [2026-07-03..2026-07-04) Elena away
+  
+  '''
+# ---

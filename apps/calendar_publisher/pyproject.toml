@@ -1,0 +1,21 @@
+[project]
+name = "erpnext-calendar-publisher"
+version = "0.1.0"
+description = "Standalone one-way ERPNext calendar publisher and Google Calendar adapter"
+requires-python = ">=3.12"
+license = { text = "GPL-3.0-or-later" }
+dependencies = [
+    "cryptography>=44.0.0",
+    "requests>=2.32.0",
+]
+
+[project.scripts]
+erpnext-calendar-publisher = "calendar_publisher.cli:main"
+erpnext-calendar-provision = "calendar_publisher.admin_cli:main"
+
+[build-system]
+requires = ["flit_core>=3.4,<4"]
+build-backend = "flit_core.buildapi"
+
+[tool.flit.module]
+name = "calendar_publisher"
