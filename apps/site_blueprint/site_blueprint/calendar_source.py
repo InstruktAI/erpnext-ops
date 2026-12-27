@@ -88,6 +88,13 @@ def _resolve_site_fqdn() -> str:
     return ""
 
 
+def _has_binding(user: str) -> bool:
+    """Return True if `user` has an explicit site-side calendar_publisher_bindings entry."""
+    conf = getattr(frappe, "conf", None)
+    bindings = conf.get("calendar_publisher_bindings") if isinstance(conf, Mapping) else None
+    return isinstance(bindings, Mapping) and isinstance(bindings.get(user), Mapping)
+
+
 def _read_binding(user: str) -> tuple[str, str, str]:
     """Return validated (company, site_fqdn, display_name_field) for the integration user."""
     conf = getattr(frappe, "conf", None)
@@ -176,7 +183,13 @@ def restrict_calendar_publisher_request() -> None:
     if not user or user in {"Guest", "Administrator"}:
         return
     roles = _get_user_roles(user)
-    if CALENDAR_PUBLISHER_ROLE not in roles:
+    is_bound = _has_binding(user)
+    if CALENDAR_PUBLISHER_ROLE not in roles and not is_bound:
+        return
+    # Preserve unbound System Manager logins (for example, a site's dedicated system administrator
+    # that received every enabled role before excluding integration-only roles); bound publisher
+    # identities and unbound non-admin holders remain strictly confined.
+    if not is_bound and "System Manager" in roles:
         return
     if roles & FORBIDDEN_PUBLISHER_ROLES:
         _throw("Calendar publisher identity must not hold Desk or administrative roles", frappe.PermissionError)

@@ -29,6 +29,7 @@ PERM_ACTIONS = (
 )
 SYSTEM_ASSIGNED_ROLES = frozenset({"Administrator", "All", "Desk User", "Guest"})
 STAFF_ONLY_ROLES = frozenset({"Employee", "Employee Self Service"})
+INTEGRATION_ONLY_ROLES = frozenset({"Calendar Publisher Read"})
 
 
 def _uid() -> str:
@@ -2126,10 +2127,11 @@ def test_system_administrator_reach_and_controlled_profile_assignment(
         for row in admin_client.list_docs("Role", fields=["name"], filters={"disabled": 0})
         if _as_str(row.get("name"))
     }
-    assignable_roles = enabled_roles - SYSTEM_ASSIGNED_ROLES - STAFF_ONLY_ROLES
+    assignable_roles = enabled_roles - SYSTEM_ASSIGNED_ROLES - STAFF_ONLY_ROLES - INTEGRATION_ONLY_ROLES
     sysadmin_effective_roles = assignable_roles | {"All", "Desk User"}
 
     sysadmin_email = f"sysadmin-{token}@sandbox.invalid"
+    sysadmin_password = f"SysAdminPw!{token}"
     admin_client.create_doc(
         "User",
         {
@@ -2138,13 +2140,37 @@ def test_system_administrator_reach_and_controlled_profile_assignment(
             "send_welcome_email": 0,
             "enabled": 1,
             "user_type": "System User",
-            "new_password": f"SysAdminPw!{token}",
+            "new_password": sysadmin_password,
             "roles": [{"role": role} for role in sorted(assignable_roles)],
         },
     )
     cleanup.track_doc("User", sysadmin_email)
     created_sysadmin = admin_client.get_doc("User", sysadmin_email)
     assert assignable_roles.issubset(_extract_roles(created_sysadmin))
+
+    # Prove actual authenticated login reach for the dedicated System Administrator (and confirm
+    # an unbound System Manager carrying Calendar Publisher Read is never locked out of ordinary
+    # administration while still being refused the dedicated publisher endpoint).
+    sysadmin_client = cleanup.track_client(admin_client.new_session_for(sysadmin_email, sysadmin_password))
+    assert sysadmin_client.list_docs("Company", fields=["name"], limit=1)
+    if "Calendar Publisher Read" in enabled_roles:
+        sysadmin_with_pub_email, sysadmin_with_pub_client = _create_sandbox_user(
+            admin_client,
+            cleanup,
+            prefix="sysadmin-pubrole",
+            password=f"SysAdminPubPw!{token}",
+            roles=["System Manager", "Calendar Publisher Read"],
+        )
+        assert sysadmin_with_pub_email
+        assert sysadmin_with_pub_client.list_docs("Company", fields=["name"], limit=1)
+        assert (
+            sysadmin_with_pub_client.request(
+                "GET",
+                "/api/method/site_blueprint.calendar_source.list_approved_absences",
+                params={"company": company},
+            ).status_code
+            == 403
+        )
 
     # Effective-reach diff across every DocType on the site (Custom DocPerm overrides standard DocPerm per DocType).
     all_doctypes = {
@@ -3585,7 +3611,23 @@ def test_dedicated_calendar_publisher_identity_reads_only_minimized_approved_abs
     }
     admin_client.run_bench("set-config", "-p", "calendar_publisher_bindings", json.dumps(updated_bindings))
 
-    # Seed Employees (with private personal details), Leave Type, Leave Applications (approved/open/rejected/cancelled), Event, and Timesheet.
+    # Seed a second accounting Company on the same site to prove cross-company exclusion during ordinary reads.
+    primary_company_doc = admin_client.get_doc("Company", company)
+    company_currency = _as_str(primary_company_doc.get("default_currency")) or "EUR"
+    company_country = _as_str(primary_company_doc.get("country")) or "Netherlands"
+    other_company = f"Other Co {token}"
+    admin_client.create_doc(
+        "Company",
+        {
+            "company_name": other_company,
+            "abbr": f"O{token[:4].upper()}",
+            "default_currency": company_currency,
+            "country": company_country,
+        },
+    )
+    cleanup.track_doc("Company", other_company)
+
+    # Seed Employees (with private personal details), Leave Type, Leave Applications (bound + other company), Event, and Timesheet.
     gender = _first_doc_name(admin_client, "Gender")
     emp1 = _as_str(
         admin_client.create_doc(
@@ -3619,6 +3661,22 @@ def test_dedicated_calendar_publisher_identity_reads_only_minimized_approved_abs
         )["name"]
     )
     cleanup.track_doc("Employee", emp2)
+    emp_other = _as_str(
+        admin_client.create_doc(
+            "Employee",
+            {
+                "first_name": f"ForeignEmp{token}",
+                "last_name": "OtherCompanySurname",
+                "gender": gender,
+                "date_of_birth": "1993-08-20",
+                "date_of_joining": "2025-01-10",
+                "company": other_company,
+                "status": "Active",
+                "personal_email": f"foreign-{token}@private.invalid",
+            },
+        )["name"]
+    )
+    cleanup.track_doc("Employee", emp_other)
 
     leave_type = _as_str(
         admin_client.create_doc(
@@ -3631,6 +3689,7 @@ def test_dedicated_calendar_publisher_identity_reads_only_minimized_approved_abs
     def _create_leave(
         employee: str,
         *,
+        leave_company: str = company,
         from_date: str,
         to_date: str,
         status: str,
@@ -3642,7 +3701,7 @@ def test_dedicated_calendar_publisher_identity_reads_only_minimized_approved_abs
     ) -> str:
         payload: JsonObject = {
             "employee": employee,
-            "company": company,
+            "company": leave_company,
             "leave_type": leave_type,
             "from_date": from_date,
             "to_date": to_date,
@@ -3686,6 +3745,15 @@ def test_dedicated_calendar_publisher_identity_reads_only_minimized_approved_abs
         description=f"Private notes {token}",
         submit=True,
     )
+    lap_other_company = _create_leave(
+        emp_other,
+        leave_company=other_company,
+        from_date="2026-06-08",
+        to_date="2026-06-09",
+        status="Approved",
+        description=f"Foreign company leave {token}",
+        submit=True,
+    )
     lap_open = _create_leave(
         emp1, from_date="2026-06-15", to_date="2026-06-15", status="Open", description="Open leave"
     )
@@ -3718,6 +3786,30 @@ def test_dedicated_calendar_publisher_identity_reads_only_minimized_approved_abs
         )["name"]
     )
     cleanup.track_doc("Event", fallback_event)
+
+    activity_type = _as_str(
+        admin_client.create_doc("Activity Type", {"activity_type": f"CalPub Activity {token}"})["name"]
+    )
+    cleanup.track_doc("Activity Type", activity_type)
+    seeded_timesheet = _as_str(
+        admin_client.create_doc(
+            "Timesheet",
+            {
+                "company": company,
+                "employee": emp1,
+                "currency": company_currency,
+                "time_logs": [
+                    {
+                        "activity_type": activity_type,
+                        "from_time": "2026-06-03 08:00:00",
+                        "hours": 2.0,
+                        "is_billable": 0,
+                    }
+                ],
+            },
+        )["name"]
+    )
+    cleanup.track_doc("Timesheet", seeded_timesheet)
 
     pub_client = cleanup.track_client(admin_client.new_anonymous_session())
     pub_headers = {"Authorization": f"token {pub_api_key}:{pub_api_secret}"}
@@ -3758,8 +3850,12 @@ def test_dedicated_calendar_publisher_identity_reads_only_minimized_approved_abs
 
     by_source = {_as_str(item.get("source_name")): item for item in all_items}
     assert {lap_app_1, lap_app_2, lap_app_3}.issubset(by_source.keys())
-    for excluded_name in (lap_open, lap_rejected, lap_cancelled):
+    for excluded_name in (lap_open, lap_rejected, lap_cancelled, lap_other_company):
         assert excluded_name not in by_source
+    # Prove every single returned leave belongs strictly to the bound accounting company.
+    for returned_source in by_source:
+        leave_doc = admin_client.get_doc("Leave Application", returned_source)
+        assert _as_str(leave_doc.get("company")) == company
     assert by_source[lap_app_1] == {
         "source_name": lap_app_1,
         "employee_id": emp1,
@@ -3786,6 +3882,8 @@ def test_dedicated_calendar_publisher_identity_reads_only_minimized_approved_abs
         "SecretSurname",
         f"robin-{token}@private.invalid",
         f"Fallback Away {token}",
+        f"ForeignEmp{token}",
+        f"Foreign company leave {token}",
     ):
         assert forbidden not in raw_payload
 
@@ -3815,10 +3913,7 @@ def test_dedicated_calendar_publisher_identity_reads_only_minimized_approved_abs
         == 403
     )
     assert (
-        pub_client.request(
-            "GET", endpoint, params={"company": f"Other Company {token}"}, headers=pub_headers
-        ).status_code
-        == 403
+        pub_client.request("GET", endpoint, params={"company": other_company}, headers=pub_headers).status_code == 403
     )
     assert (
         pub_client.request(

@@ -34,7 +34,9 @@ from calendar_publisher.models import (
     SYNTHETIC_LOOPBACK_ENV,
     ConfigValidationError,
     ExitCode,
+    GoogleEndpointRole,
     PublisherError,
+    validate_google_origin,
 )
 
 
@@ -73,6 +75,18 @@ def _load_admin_client(
     *,
     allow_synthetic_loopback: bool,
 ) -> tuple[OfflineTokenManager, GoogleCalendarAdminClient]:
+    validate_google_origin(
+        args.token_url,
+        role=GoogleEndpointRole.OAUTH_TOKEN,
+        label="token_url",
+        allow_synthetic_loopback=allow_synthetic_loopback,
+    )
+    validate_google_origin(
+        args.api_base_url,
+        role=GoogleEndpointRole.CALENDAR_API,
+        label="api_base_url",
+        allow_synthetic_loopback=allow_synthetic_loopback,
+    )
     key = read_key_file(Path(args.envelope_key_file)) if args.envelope_key_file else None
     grant, _ = load_oauth_grant_file(
         Path(args.admin_grant_file),
@@ -419,9 +433,7 @@ def main(
             return int(ExitCode.OK)
 
         if args.action == "adopt":
-            allow_loopback = _resolve_synthetic_loopback(
-                env_loopback, identities=(args.expected_admin_account, args.expected_data_owner)
-            )
+            allow_loopback = _resolve_synthetic_loopback(env_loopback, identities=(args.expected_admin_account,))
             tokens, admin = _load_admin_client(args, allow_synthetic_loopback=allow_loopback)
             try:
                 cal = admin.adopt_calendar(

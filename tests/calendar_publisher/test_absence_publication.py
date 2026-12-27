@@ -1341,7 +1341,35 @@ def test_administrative_provisioning_separate_oauth_rotation_and_key_reencryptio
         assert discovered_out["api_calls"]["admin"] >= 1
         assert discovered_out["api_calls"]["oauth"] == 1
 
-        # 2. Adopt existing calendar via admin CLI.
+        # 2a. Mixed-identity adoption (non-synthetic admin credential holder with synthetic destination owner) MUST refuse loopback before credential use.
+        assert admin_cli.main(
+            [
+                "adopt",
+                "--admin-grant-file",
+                str(admin_grant_file),
+                "--company-key",
+                "adm",
+                "--expected-admin-account",
+                "real-admin@example.com",
+                "--api-base-url",
+                f"{google_url}/calendar/v3",
+                "--token-url",
+                f"{google_url}/oauth2/token",
+                "--envelope-key-file",
+                str(admin_key_file),
+                "--calendar-id",
+                existing_cal.calendar_id,
+                "--expected-data-owner",
+                "admin@adm.invalid",
+                "--expected-timezone",
+                "Europe/Amsterdam",
+            ],
+            env=SYNTHETIC_ADMIN_ENV,
+        ) == int(ExitCode.CONFIG_ERROR)
+        mixed_err = json.loads(capsys.readouterr().err)
+        assert mixed_err["api_calls"] == {"admin": 0, "oauth": 0}
+
+        # 2b. Adopt existing calendar via admin CLI with synthetic admin identity.
         assert admin_cli.main(
             [
                 "adopt",
