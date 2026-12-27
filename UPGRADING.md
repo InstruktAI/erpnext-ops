@@ -3,6 +3,16 @@
 Steps required when upgrading running ERPNext installations to a new image release where
 `bench --site all migrate` alone cannot prepare or repair the site.
 
+## Image `v16.55.0-hrms16.53.2-blueprint0.2.6-signin1`
+
+The mail that welcomes a new person can tell them what happens after their password: an
+invitation to the company's team chat, where the company's assistant writes to them. Migration
+adds the setting for it without values, and the mail stays as it was until they are filled in.
+
+After the migration, on each site whose company has both a team chat and an assistant in it,
+fill in `Welcome Mail Settings` as a system administrator: the app the team chat runs on, and
+the name people address the assistant by.
+
 ## Image `v16.55.0-hrms16.53.2-blueprint0.1.0-signin1`
 
 Every site served by this image enforces canonical HTTPS issuer verification on all OAuth

@@ -1,0 +1,44 @@
+{
+ "actions": [],
+ "creation": "2026-12-27 20:00:00.000000",
+ "description": "The mail that welcomes a new person tells them what happens next: a second email invites them to the team chat, and the company's assistant writes to them there. It does so only when both names are filled in.",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "team_chat",
+  "assistant"
+ ],
+ "fields": [
+  {
+   "description": "The app the company's team chat runs on, as its invitation email names it, such as Slack.",
+   "fieldname": "team_chat",
+   "fieldtype": "Data",
+   "label": "Team Chat"
+  },
+  {
+   "description": "The name people address the company's assistant by in the team chat, such as @office.",
+   "fieldname": "assistant",
+   "fieldtype": "Data",
+   "label": "Assistant"
+  }
+ ],
+ "issingle": 1,
+ "links": [],
+ "modified": "2026-12-27 20:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Site Blueprint",
+ "name": "Welcome Mail Settings",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "read": 1,
+   "role": "System Manager",
+   "write": 1
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}

@@ -1,4 +1,6 @@
 {%- set address = site_url | replace("https://", "") | replace("http://", "") -%}
+{%- set team_chat = frappe.db.get_single_value("Welcome Mail Settings", "team_chat") -%}
+{%- set assistant = frappe.db.get_single_value("Welcome Mail Settings", "assistant") -%}
 <div style="margin-bottom: 24px; font-size: 22px; line-height: 30px; font-weight: 600; color: #1f2422;">{{ _("Hi {0},").format(first_name | e) }}</div>
 <div style="margin-bottom: 20px; color: #1f2422;">{{ _("We've made an account for you. It's where you find your jobs and your hours.") }}</div>
 <div style="margin-bottom: 32px; color: #1f2422;">{{ _("Choose a password to get in.") }}</div>
@@ -11,8 +13,20 @@
 </table>
 <div style="margin-bottom: 20px; color: #1f2422;">{{ _("Your login is {0}").format(user | e) }}</div>
 {%- set site_link = '<a href="' ~ site_url ~ '" style="color: #1f6f5c; text-decoration: underline;">' ~ address ~ "</a>" %}
-<div style="margin-bottom: 72px; color: #1f2422;">
+<div style="margin-bottom: {{ 48 if team_chat and assistant else 72 }}px; color: #1f2422;">
 	{{ _("The button works for one day.") }}
 	{{ _('If it no longer works, go to {0} and tap "Forgot Password?".').format(site_link) }}
 </div>
+{%- if team_chat and assistant %}
+<div style="margin-bottom: 20px; font-size: 20px; line-height: 26px; font-weight: 600; color: #1f2422;">{{ _("What happens next") }}</div>
+<ol style="margin: 0 0 20px; padding: 0 0 0 24px; color: #1f2422;">
+	<li style="margin-bottom: 12px;">{{ _("You'll get a second email: an invitation to {0}, our team chat. Open it and accept.").format(team_chat | e) }}</li>
+	<li style="margin-bottom: 12px;">{{ _("Our company assistant ({0}) sends you a message there. Just reply to it.").format(assistant | e) }}</li>
+	<li>{{ _("It takes you through the rest, one step at a time.") }}</li>
+</ol>
+<div style="margin-bottom: 72px; color: #1f2422;">
+	{{ _("You don't have to work anything out yourself.") }}
+	{{ _("If something isn't clear, ask the assistant.") }}
+</div>
+{%- endif %}
 <div style="font-size: 15px; line-height: 22px; color: #5c6661;">{{ _("If you didn't expect this email, you can ignore it.") }}</div>

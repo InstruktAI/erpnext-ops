@@ -89,6 +89,15 @@ already provides the predefined `Company Admin` and `Worker` Role Profiles, thei
 and field permission fixtures, and `User.allow_rename = 0`
 (`project/erpnext-ops/adr/0003-site-blueprint-app`, `erpnext/spec/access-profiles`).
 
+<!-- planned:welcome-mail-next-steps -->
+Before the first login is created, fill in the site's `Welcome Mail Settings` as
+`agent-admin`: the app the company's team chat runs on, and the name people address the
+company's agent by there. The mail each person receives then also tells them what happens
+after the password (`project/erpnext-ops/spec/feature/site-provisioning/new-person-welcome`).
+Leave them empty while the company has no team chat or no agent that welcomes people in it,
+and fill them in once it has both.
+
+<!-- /planned:welcome-mail-next-steps -->
 Onboard the confirmed `Company Admin` recipient(s) from step 1 and assign them the
 `Company Admin` Role Profile (`erpnext/procedure/person-onboarding`,
 `erpnext/spec/access-profiles`). Do not create per-person `User Permission` records.
@@ -256,6 +265,9 @@ their own login and read it back as another.
 - [project/erpnext-ops/adr/0001-frappe-mcp-server-is-the-erp-agent-surface](../adr/0001-frappe-mcp-server-is-the-erp-agent-surface.md)
 - [project/erpnext-ops/adr/0002-plugin-reaches-an-organization-through-its-own-private-catalog](../adr/0002-plugin-reaches-an-organization-through-its-own-private-catalog.md)
 - [project/erpnext-ops/adr/0003-site-blueprint-app](../adr/0003-site-blueprint-app.md)
+<!-- planned:welcome-mail-next-steps -->
+- [project/erpnext-ops/spec/feature/site-provisioning/new-person-welcome](../spec/feature/site-provisioning/new-person-welcome.md)
+<!-- /planned:welcome-mail-next-steps -->
 - [project/erpnext-ops/procedure/create-site](create-site.md)
 - [project/erpnext-ops/procedure/company-site-setup](company-site-setup.md)
 - ops/procedure/onboarding
