@@ -18,6 +18,7 @@ operating knowledge in this repository.
 | `plugins/erpnext/` | The released plugin, built by CI. Not edited by hand. |
 | `apps/site_blueprint/` | The Frappe site blueprint application delivering uniform `Company Admin` and `Worker` access profiles, field permission rules, automatic `Worker` profile assignment on staff-login creation, and login-rename protection. |
 | `image/` | The ERPNext image the sites run, with the staff-administration and site blueprint applications added. |
+| `verification/` | The live check: it builds a disposable ERPNext with two invented companies from this checkout, uses it as a person would, and removes it again. |
 
 ## How it fits together
 
@@ -52,6 +53,11 @@ make lint      # lint and type-check the repository Python code
 make test      # build the plugin and validate it
 make e2e       # run sandbox integration acceptance tests
 ```
+
+`uv run --frozen python -m verification` runs the live check on a computer with Docker. A
+pull request that changes the site applications, the image, the tests or the check itself
+runs it on CI.
+`docs/project/spec/verification-substrate.md` describes it.
 
 A release is cut by running the `release` workflow with a version such as `v1.2.3`.
 

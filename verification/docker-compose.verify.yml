@@ -1,0 +1,158 @@
+# One verification slot: a bench with two synthetic companies, each on its own
+# site, behind an https edge. `python -m verification` supplies the variables
+# and owns the slot's life from boot to teardown.
+#
+# Both networks are internal: nothing in a slot can reach the internet, and no
+# port is published on the host. Every slot therefore serves the same origins,
+# and slots cannot meet each other or a live system.
+
+x-bench: &bench
+  image: ${VERIFY_BENCH_IMAGE:?}
+  networks: [bench]
+  volumes:
+    - sites:/home/frappe/frappe-bench/sites
+    - ./seed:/verify/seed:ro
+  environment: &bench-environment
+    FRAPPE_REDIS_CACHE: redis://redis-cache:6379
+    FRAPPE_REDIS_QUEUE: redis://redis-queue:6379
+
+x-client: &client
+  image: ${VERIFY_DRIVER_IMAGE:?}
+  profiles: [client]
+  networks: [edge]
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  volumes: &client-volumes
+    - ${VERIFY_SUBJECT:?}:/workspace:ro
+    - ${VERIFY_MISSION:?}:/mission:ro
+    - ./seed:/verify/seed:ro
+    - edge-ca:/ca:ro
+  environment: &client-environment
+    ERPNEXT_SANDBOX_URL: https://alpha.sandbox.test
+    ERPNEXT_SANDBOX_SITE: alpha.sandbox.test
+    ERPNEXT_SANDBOX_COMPANY: Sandbox Co
+    ERPNEXT_SANDBOX_ADMIN_PASSWORD: ${VERIFY_PASSWORD:?}
+    ERPNEXT_SANDBOX_CA_CERT: &ca /ca/caddy/pki/authorities/local/root.crt
+    REQUESTS_CA_BUNDLE: *ca
+    SSL_CERT_FILE: *ca
+    VERIFY_ALPHA_URL: https://alpha.sandbox.test
+    VERIFY_BETA_URL: https://beta.sandbox.test
+    VERIFY_MAIL_URL: http://mail:8025
+    VERIFY_PASSWORD: ${VERIFY_PASSWORD:?}
+
+services:
+  db:
+    image: mariadb:11.8.10@sha256:2b25eed044d8a905fc485627cd479a424b44561ae5f5a39b63cc3e89edbb20d8
+    networks: [bench]
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --skip-character-set-client-handshake
+      - --innodb-snapshot-isolation=OFF
+    environment:
+      MARIADB_ROOT_PASSWORD: ${VERIFY_PASSWORD:?}
+    volumes: ["db:/var/lib/mysql"]
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 2s
+      timeout: 5s
+      retries: 60
+
+  redis-cache:
+    image: &redis redis:6.2.24-alpine@sha256:3f9c6e23ed6bea3b41d0ef709fc164c1a0b7c00d5a21a60e0e9c33ada5496881
+    networks: [bench]
+    healthcheck: &redis-answers
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 1s
+      retries: 60
+
+  redis-queue:
+    image: *redis
+    networks: [bench]
+    healthcheck: *redis-answers
+
+  mail:
+    image: axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
+    networks: [bench, edge]
+    environment:
+      MP_DISABLE_VERSION_CHECK: "true"
+
+  configure:
+    <<: *bench
+    command: ["bash", "/verify/seed/configure_bench.sh"]
+    depends_on:
+      db: {condition: service_healthy}
+      redis-cache: {condition: service_healthy}
+      redis-queue: {condition: service_healthy}
+
+  backend:
+    <<: *bench
+    environment:
+      <<: *bench-environment
+      # Set-up steps such as the wizard outlast the serving defaults.
+      GUNICORN_TIMEOUT: "600"
+      # Take https from the edge's forwarded header; only this slot can reach the bench.
+      FORWARDED_ALLOW_IPS: "*"
+      VERIFY_PASSWORD: ${VERIFY_PASSWORD:?}
+    depends_on: &configured
+      configure: {condition: service_completed_successfully}
+
+  worker:
+    <<: *bench
+    command: ["bench", "worker", "--queue", "long,default,short"]
+    depends_on: *configured
+
+  frontend:
+    <<: *bench
+    command: ["nginx-entrypoint.sh"]
+    environment:
+      BACKEND: backend:8000
+      # Unused by any mission; nginx only needs the name to resolve.
+      SOCKETIO: backend:9000
+      PROXY_READ_TIMEOUT: "600"
+    depends_on:
+      backend: {condition: service_started}
+
+  proxy:
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    networks:
+      bench: {}
+      edge:
+        aliases: [alpha.sandbox.test, beta.sandbox.test]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - edge-ca:/data
+    healthcheck:
+      test: ["CMD", "test", "-f", "/data/caddy/pki/authorities/local/root.crt"]
+      interval: 1s
+      retries: 60
+    depends_on:
+      frontend: {condition: service_started}
+
+  # Acts on the slot as a person or client would: the https origins and the
+  # mailbox, nothing else.
+  driver:
+    <<: *client
+
+  # Runs the candidate's own integration suite, which edits site configuration
+  # and reloads the bench through `docker exec`. That needs the Docker socket,
+  # so what it reports is the candidate's evidence, not an outside observation.
+  suite:
+    <<: *client
+    volumes:
+      - ${VERIFY_SUBJECT:?}:/workspace:ro
+      - edge-ca:/ca:ro
+      - /var/run/docker.sock:/var/run/docker.sock
+    cap_drop: []
+    environment:
+      <<: *client-environment
+      ERPNEXT_SANDBOX_BENCH_CONTAINER: ${COMPOSE_PROJECT_NAME}-backend-1
+
+networks:
+  bench: {internal: true}
+  edge: {internal: true}
+
+volumes:
+  db:
+  sites:
+  edge-ca:

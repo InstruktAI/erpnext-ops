@@ -1,0 +1,12 @@
+# The slot's public edge: one https origin per site, signed by a certificate
+# authority that exists only for this slot.
+{
+	admin off
+	skip_install_trust
+	auto_https disable_redirects
+}
+
+alpha.sandbox.test, beta.sandbox.test {
+	tls internal
+	reverse_proxy frontend:8080
+}
