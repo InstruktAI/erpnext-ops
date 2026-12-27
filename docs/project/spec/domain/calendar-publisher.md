@@ -39,9 +39,10 @@ onboarding (`ops/` and `company/` procedures in Instrukt).
     expected reader groups) and disabled-by-default projection mappings with allowlisted
     sanitized summary templates.
   - Installation-scoped ownership HMAC key and encrypted offline provider authorization.
-  - Bounded atomic health checkpoint tracking scan freshness, discrepancies, failures,
-    authorization standing, cleanup backlog, and provider API call counts without business
-    identifiers or secrets.
+  - Minimal earned durable state (`state.json` storing only schema version and unresolved
+    retirement cleanup mappings) alongside bounded redacted per-run results
+    (`INSTRUKT_APP_RESULT_FILE`) and redacted operator alerts without business identifiers or
+    secrets.
 - **Identifier:** Company key paired with mapping and destination calendar binding.
 - **Invariants:**
   - **One-way ERPNext authority:** Publication never writes to ERPNext and never creates
@@ -104,7 +105,7 @@ onboarding (`ops/` and `company/` procedures in Instrukt).
   projection endpoint (`project/erpnext-ops/spec/domain/site-provisioning`); ERPNext absence
   recording doctrine (`erpnext/procedure/record-absence`); guest VM OS supervision, `age`/host
   credential encryption, guest backup/restore, fleet stale-run monitoring, or shared company
-  onboarding (`company-guest-application-lifecycle` in Instrukt).
+  onboarding (owned by the Instrukt guest application hosting contract v1).
 - **Published contracts:**
   - Versioned `app-package.json` (`schema_version: 1`) wheelhouse archive verified by SHA-256
     digest, implementing the guest application command, exit-code, credential-update, state,
@@ -141,8 +142,10 @@ application execution boundary.
 
 - `project/erpnext-ops/design/architecture/calendar-publisher`: Package layout, source/provider
   adapters, civil-date and half-day splitting, HMAC-SHA256 logical identity and tombstone
-  incarnations, `AESGCM` encrypted offline OAuth envelope, locking, state, alerts, and guest
-  interface integration.
+  incarnations, `AESGCM` encrypted offline OAuth envelope, locking, minimal state, alerts,
+  and guest interface integration.
+- `project/erpnext-ops/adr/0006-direct-google-rest-adapter-over-discovery-client`: Rationale
+  for direct `requests` + `tenacity` Google REST adapters over `google-api-python-client`.
 - `project/erpnext-ops/procedure/calendar-publisher-operations`: Provisioning, rotation,
   rollback, cold recovery, and retirement operational runbook.
 
@@ -153,15 +156,16 @@ application execution boundary.
 - `erpnext` domain doctrine (`erpnext/spec/calendar-projection`,
   `erpnext/spec/company-layout`, `erpnext/procedure/record-absence`) — `customer-supplier`:
   defines authoritative business semantics and privacy exclusions realized by the publisher.
-- Instrukt guest application hosting (`company-guest-application-lifecycle`) —
-  `customer-supplier`: supplies guest installation, exclusive host locking, `age` credential
-  custody/write-back, backup/restore, and supervisor alerting; the publisher remains
-  independently testable and runnable via the exact same CLI and environment seam.
+- Instrukt guest application hosting contract v1 — `customer-supplier`: supplies guest
+  installation, exclusive host locking, `age` credential custody/write-back, backup/restore,
+  and supervisor alerting; the publisher remains independently testable and runnable via the
+  exact same CLI and environment seam.
 
 ## See Also
 
 - [project/erpnext-ops/spec/feature/calendar-publisher/absence-publication](../feature/calendar-publisher/absence-publication.md)
 - [project/erpnext-ops/design/architecture/calendar-publisher](../../design/architecture/calendar-publisher.md)
+- [project/erpnext-ops/adr/0006-direct-google-rest-adapter-over-discovery-client](../../adr/0006-direct-google-rest-adapter-over-discovery-client.md)
 - [project/erpnext-ops/procedure/calendar-publisher-operations](../../procedure/calendar-publisher-operations.md)
 - [project/erpnext-ops/spec/domain/site-provisioning](site-provisioning.md)
 - [erpnext/spec/calendar-projection](../../../domain/erpnext/spec/calendar-projection.md)

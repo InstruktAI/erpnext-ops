@@ -5,10 +5,54 @@
   Mapping: people_absences (enabled=false)
   Destination: people-acme@group.calendar.google.com (ownership=owned)
   Audience: people (groups=all-staff@acme.invalid)
-  Planned: create=3 update=0 delete=0 unchanged=0 unrelated_preserved=1
+  Planned: create=3 update=1 delete=1 unchanged=1 unrelated_preserved=1
     + [2026-07-01..2026-07-02) Elena away
     + [2026-07-02..2026-07-03) Elena away (half day)
     + [2026-07-03..2026-07-04) Elena away
-  
+    = [2026-07-08..2026-07-09) Bram away
+    ~ [2026-07-10..2026-07-12) Bram away
+    - [2026-07-12..2026-07-13) managed absence entry (id=<deleted-event-id>)
   '''
+# ---
+# name: test_synthetic_audience_lifecycle_enrollment_visibility_role_change_and_offboarding
+  dict({
+    'desktop': list([
+      dict({
+        'attendees': list([
+        ]),
+        'description': '',
+        'end': dict({
+          'date': '2026-12-03',
+        }),
+        'reminders': dict({
+          'overrides': list([
+          ]),
+          'useDefault': False,
+        }),
+        'start': dict({
+          'date': '2026-12-01',
+        }),
+        'summary': 'Clara away',
+      }),
+    ]),
+    'mobile': list([
+      dict({
+        'attendees': list([
+        ]),
+        'description': '',
+        'end': dict({
+          'date': '2026-12-03',
+        }),
+        'reminders': dict({
+          'overrides': list([
+          ]),
+          'useDefault': False,
+        }),
+        'start': dict({
+          'date': '2026-12-01',
+        }),
+        'summary': 'Clara away',
+      }),
+    ]),
+  })
 # ---

@@ -24,7 +24,7 @@ from calendar_publisher.models import (
     STATE_SCHEMA_VERSION,
     AbsenceMappingConfig,
     ActionKind,
-    AuthHealth,
+    ApiCallCounts,
     BoundedResult,
     CommandName,
     CommandOutcome,
@@ -45,6 +45,7 @@ from calendar_publisher.state_and_alerts import (
     AlertSink,
     CollectingAlertSink,
     build_redacted_alert,
+    ensure_state_dir_clean,
     load_state,
     save_state,
     write_result_file,
@@ -97,6 +98,7 @@ def _load_runtime_credentials(
     paths: RuntimePaths,
     *,
     now_fn: Callable[[], datetime],
+    sleep_fn: Callable[[float], None] | None,
 ) -> tuple[ErpNextSourceClient, OfflineTokenManager, bytes]:
     erp_creds = load_erp_api_credentials(paths.credentials_dir / CREDENTIAL_SLOT_ERP_API_TOKEN)
     ownership_key = read_key_file(paths.credentials_dir / CREDENTIAL_SLOT_OWNERSHIP_KEY)
@@ -106,8 +108,10 @@ def _load_runtime_credentials(
         grant_path,
         company_key=config.company_key,
         expected_account=config.expected_google_account,
-        default_token_uri=config.google_oauth_token_url,
+        expected_token_uri=config.google_oauth_token_url,
         envelope_key=envelope_key,
+        require_encrypted=not paths.host_lock_held,
+        require_runtime_scopes=True,
         app_id=paths.app_id,
     )
     update_path: Path | None = None
@@ -126,7 +130,7 @@ def _load_runtime_credentials(
         ca_cert_path=config.ca_cert_path,
         now_fn=now_fn,
     )
-    source_client = ErpNextSourceClient(config, erp_creds)
+    source_client = ErpNextSourceClient(config, erp_creds, sleep_fn=sleep_fn)
     return source_client, token_manager, ownership_key
 
 
@@ -138,7 +142,7 @@ def _emit_alert(
     failure_class: FailureClass,
     freshness: str,
     retryable: bool,
-) -> RedactedAlert:
+) -> tuple[RedactedAlert, bool]:
     alert = build_redacted_alert(
         company_key=company_key,
         mapping_id=mapping_id,
@@ -146,8 +150,11 @@ def _emit_alert(
         freshness=freshness,
         retryable=retryable,
     )
-    sink.emit(alert)
-    return alert
+    try:
+        delivered = bool(sink.emit(alert))
+    except (OSError, ValueError, RuntimeError):
+        delivered = False
+    return alert, delivered
 
 
 def execute_command(
@@ -176,7 +183,7 @@ def execute_command(
             metrics=RunMetrics(errors=1),
         )
         write_result_file(paths.result_file, result)
-        alert = _emit_alert(
+        alert, delivered = _emit_alert(
             sink,
             company_key="unknown",
             mapping_id=exc.mapping_id or "global",
@@ -184,12 +191,24 @@ def execute_command(
             freshness=now_iso,
             retryable=exc.retryable,
         )
-        return CommandOutcome(exit_code=exc.exit_code, result=result, alerts=(alert,), detail=str(exc))
+        return CommandOutcome(
+            exit_code=exc.exit_code,
+            result=result,
+            alerts=(alert,),
+            alert_delivery_errors=0 if delivered else 1,
+            detail=str(exc),
+        )
 
     try:
-        with exclusive_run_lock(paths.lock_file, host_lock_held=paths.host_lock_held):
+        with exclusive_run_lock(
+            paths.lock_file,
+            state_dir=paths.state_dir,
+            company_key=config.company_key,
+            app_id=paths.app_id,
+            host_lock_held=paths.host_lock_held,
+        ):
             if command is CommandName.MIGRATE:
-                outcome = _run_migrate(config, paths, now_iso=now_iso)
+                outcome = _run_migrate(paths)
             elif command is CommandName.ROTATE_KEY:
                 outcome = _run_rotate_key(config, paths, new_envelope_key_file=new_envelope_key_file)
             elif command is CommandName.CHECK:
@@ -218,7 +237,7 @@ def execute_command(
             state_dirty=False,
             metrics=RunMetrics(errors=1),
         )
-        alert = _emit_alert(
+        alert, delivered = _emit_alert(
             sink,
             company_key=config.company_key,
             mapping_id=exc.mapping_id or "global",
@@ -226,27 +245,46 @@ def execute_command(
             freshness=now_iso,
             retryable=exc.retryable,
         )
-        outcome = CommandOutcome(exit_code=exc.exit_code, result=result, alerts=(alert,), detail=str(exc))
+        outcome = CommandOutcome(
+            exit_code=exc.exit_code,
+            result=result,
+            alerts=(alert,),
+            alert_delivery_errors=0 if delivered else 1,
+            detail=str(exc),
+        )
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
+        result = BoundedResult(
+            status=ResultStatus.FAILED,
+            failure_class=FailureClass.RUNTIME_ERROR,
+            retryable=False,
+            state_dirty=False,
+            metrics=RunMetrics(errors=1),
+        )
+        alert, delivered = _emit_alert(
+            sink,
+            company_key=config.company_key,
+            mapping_id="global",
+            failure_class=FailureClass.RUNTIME_ERROR,
+            freshness=now_iso,
+            retryable=False,
+        )
+        outcome = CommandOutcome(
+            exit_code=ExitCode.RUNTIME_ERROR,
+            result=result,
+            alerts=(alert,),
+            alert_delivery_errors=0 if delivered else 1,
+            detail=f"unexpected runtime error ({type(exc).__name__})",
+        )
 
     write_result_file(paths.result_file, outcome.result)
     return outcome
 
 
-def _run_migrate(config: PublisherConfig, paths: RuntimePaths, *, now_iso: str) -> CommandOutcome:
+def _run_migrate(paths: RuntimePaths) -> CommandOutcome:
     state = load_state(paths.state_dir)
     migrated = PublisherState(
         schema_version=STATE_SCHEMA_VERSION,
-        last_run_at=state.last_run_at or now_iso,
-        last_successful_scan_at=state.last_successful_scan_at,
-        last_status=state.last_status,
-        last_failure_class=state.last_failure_class,
-        consecutive_failures=state.consecutive_failures,
-        oldest_discrepancy_at=state.oldest_discrepancy_at,
-        outstanding_work=state.outstanding_work,
-        cleanup_backlog=state.cleanup_backlog,
-        auth_health=state.auth_health,
-        api_calls_last_run=state.api_calls_last_run,
-        active_mappings=tuple(m.mapping_id for m in config.mappings if m.enabled),
+        unresolved_cleanup=state.unresolved_cleanup,
     )
     save_state(paths.state_dir, migrated)
     return CommandOutcome(
@@ -277,8 +315,10 @@ def _run_rotate_key(
         grant_path,
         company_key=config.company_key,
         expected_account=config.expected_google_account,
-        default_token_uri=config.google_oauth_token_url,
+        expected_token_uri=config.google_oauth_token_url,
         envelope_key=old_key,
+        require_encrypted=True,
+        require_runtime_scopes=True,
         app_id=paths.app_id,
     )
     if not was_encrypted:
@@ -312,8 +352,10 @@ def _run_check(
     now_iso: str,
     sleep_fn: Callable[[float], None] | None,
 ) -> CommandOutcome:
-    _ = load_state(paths.state_dir)
-    source_client, token_manager, ownership_key = _load_runtime_credentials(config, paths, now_fn=now_fn)
+    ensure_state_dir_clean(paths.state_dir)
+    source_client, token_manager, ownership_key = _load_runtime_credentials(
+        config, paths, now_fn=now_fn, sleep_fn=sleep_fn
+    )
     provider = GoogleCalendarRuntimeAdapter(
         config,
         token_manager,
@@ -333,7 +375,7 @@ def _run_check(
                 mapping=mapping,
             )
     except PublisherError as exc:
-        alert = _emit_alert(
+        alert, delivered = _emit_alert(
             sink,
             company_key=config.company_key,
             mapping_id=exc.mapping_id or "global",
@@ -351,6 +393,13 @@ def _run_check(
                 metrics=RunMetrics(errors=1),
             ),
             alerts=(alert,),
+            auth_health=token_manager.auth_health,
+            api_calls=ApiCallCounts(
+                source=source_client.api_calls,
+                oauth=token_manager.api_calls,
+                calendar=provider.api_calls,
+            ),
+            alert_delivery_errors=0 if delivered else 1,
             detail=str(exc),
         )
     finally:
@@ -367,6 +416,12 @@ def _run_check(
             state_dirty=False,
             metrics=RunMetrics(),
         ),
+        auth_health=token_manager.auth_health,
+        api_calls=ApiCallCounts(
+            source=source_client.api_calls,
+            oauth=token_manager.api_calls,
+            calendar=provider.api_calls,
+        ),
         detail="pre-activation checks passed",
     )
 
@@ -380,8 +435,10 @@ def _run_preview(
     now_iso: str,
     sleep_fn: Callable[[float], None] | None,
 ) -> CommandOutcome:
-    _ = load_state(paths.state_dir)
-    source_client, token_manager, ownership_key = _load_runtime_credentials(config, paths, now_fn=now_fn)
+    ensure_state_dir_clean(paths.state_dir)
+    source_client, token_manager, ownership_key = _load_runtime_credentials(
+        config, paths, now_fn=now_fn, sleep_fn=sleep_fn
+    )
     provider = GoogleCalendarRuntimeAdapter(
         config,
         token_manager,
@@ -430,8 +487,10 @@ def _run_preview(
                     )
                 elif action.kind is ActionKind.DELETE and action.observed is not None:
                     m_deleted += 1
+                    # Never echo uncontrolled provider text in deletion previews; emit sanitized metadata only.
                     entry_lines.append(
-                        f"  - [{action.observed.start_date}..{action.observed.end_date}) {action.observed.summary}"
+                        f"  - [{action.observed.start_date}..{action.observed.end_date}) "
+                        f"managed absence entry (id={action.observed.event_id})"
                     )
                 elif action.kind is ActionKind.UNCHANGED and action.desired is not None:
                     m_unchanged += 1
@@ -456,7 +515,7 @@ def _run_preview(
                 )
             )
     except PublisherError as exc:
-        alert = _emit_alert(
+        alert, delivered = _emit_alert(
             sink,
             company_key=config.company_key,
             mapping_id=exc.mapping_id or "global",
@@ -474,6 +533,13 @@ def _run_preview(
                 metrics=RunMetrics(errors=1),
             ),
             alerts=(alert,),
+            auth_health=token_manager.auth_health,
+            api_calls=ApiCallCounts(
+                source=source_client.api_calls,
+                oauth=token_manager.api_calls,
+                calendar=provider.api_calls,
+            ),
+            alert_delivery_errors=0 if delivered else 1,
             detail=str(exc),
         )
     finally:
@@ -491,6 +557,12 @@ def _run_preview(
             metrics=RunMetrics(created=created, updated=updated, deleted=deleted, unchanged=unchanged, errors=0),
         ),
         preview_lines=tuple(preview_lines),
+        auth_health=token_manager.auth_health,
+        api_calls=ApiCallCounts(
+            source=source_client.api_calls,
+            oauth=token_manager.api_calls,
+            calendar=provider.api_calls,
+        ),
         detail="preview completed with zero provider mutations",
     )
 
@@ -504,37 +576,24 @@ def _run_sync(
     now_iso: str,
     sleep_fn: Callable[[float], None] | None,
 ) -> CommandOutcome:
-    prior_state = load_state(paths.state_dir)
+    ensure_state_dir_clean(paths.state_dir)
     enabled_mappings = tuple(m for m in config.mappings if m.enabled)
     if not enabled_mappings:
-        updated_state = PublisherState(
-            schema_version=STATE_SCHEMA_VERSION,
-            last_run_at=now_iso,
-            last_successful_scan_at=prior_state.last_successful_scan_at,
-            last_status=ResultStatus.OK,
-            last_failure_class=FailureClass.NONE,
-            consecutive_failures=0,
-            oldest_discrepancy_at=None,
-            outstanding_work=0,
-            cleanup_backlog=prior_state.cleanup_backlog,
-            auth_health=prior_state.auth_health,
-            api_calls_last_run=0,
-            active_mappings=(),
-        )
-        save_state(paths.state_dir, updated_state)
         return CommandOutcome(
             exit_code=ExitCode.OK,
             result=BoundedResult(
                 status=ResultStatus.OK,
                 failure_class=FailureClass.NONE,
                 retryable=False,
-                state_dirty=True,
+                state_dirty=False,
                 metrics=RunMetrics(),
             ),
             detail="all mappings disabled; zero external calls made",
         )
 
-    source_client, token_manager, ownership_key = _load_runtime_credentials(config, paths, now_fn=now_fn)
+    source_client, token_manager, ownership_key = _load_runtime_credentials(
+        config, paths, now_fn=now_fn, sleep_fn=sleep_fn
+    )
     provider = GoogleCalendarRuntimeAdapter(
         config,
         token_manager,
@@ -542,6 +601,7 @@ def _run_sync(
         sleep_fn=sleep_fn,
     )
     created = updated = deleted = unchanged = errors = 0
+    alert_delivery_errors = 0
     alerts: list[RedactedAlert] = []
     worst_failure: PublisherError | None = None
     succeeded_mappings = 0
@@ -550,7 +610,7 @@ def _run_sync(
         try:
             snapshot = source_client.fetch_approved_absences()
         except PublisherError as exc:
-            alert = _emit_alert(
+            alert, delivered = _emit_alert(
                 sink,
                 company_key=config.company_key,
                 mapping_id="source",
@@ -558,31 +618,23 @@ def _run_sync(
                 freshness=now_iso,
                 retryable=exc.retryable,
             )
-            failed_state = PublisherState(
-                schema_version=STATE_SCHEMA_VERSION,
-                last_run_at=now_iso,
-                last_successful_scan_at=prior_state.last_successful_scan_at,
-                last_status=ResultStatus.FAILED,
-                last_failure_class=exc.failure_class,
-                consecutive_failures=prior_state.consecutive_failures + 1,
-                oldest_discrepancy_at=prior_state.oldest_discrepancy_at or now_iso,
-                outstanding_work=prior_state.outstanding_work + 1,
-                cleanup_backlog=prior_state.cleanup_backlog,
-                auth_health=token_manager.auth_health,
-                api_calls_last_run=source_client.api_calls + token_manager.api_calls + provider.api_calls,
-                active_mappings=tuple(m.mapping_id for m in enabled_mappings),
-            )
-            save_state(paths.state_dir, failed_state)
             return CommandOutcome(
                 exit_code=exc.exit_code,
                 result=BoundedResult(
                     status=ResultStatus.FAILED,
                     failure_class=exc.failure_class,
                     retryable=exc.retryable,
-                    state_dirty=True,
+                    state_dirty=False,
                     metrics=RunMetrics(errors=1),
                 ),
                 alerts=(alert,),
+                auth_health=token_manager.auth_health,
+                api_calls=ApiCallCounts(
+                    source=source_client.api_calls,
+                    oauth=token_manager.api_calls,
+                    calendar=provider.api_calls,
+                ),
+                alert_delivery_errors=0 if delivered else 1,
                 detail=str(exc),
             )
 
@@ -638,66 +690,60 @@ def _run_sync(
                 succeeded_mappings += 1
             except PublisherError as exc:
                 errors += 1
-                alerts.append(
-                    _emit_alert(
-                        sink,
-                        company_key=config.company_key,
-                        mapping_id=mapping.mapping_id,
-                        failure_class=exc.failure_class,
-                        freshness=now_iso,
-                        retryable=exc.retryable,
-                    )
+                alert, delivered = _emit_alert(
+                    sink,
+                    company_key=config.company_key,
+                    mapping_id=mapping.mapping_id,
+                    failure_class=exc.failure_class,
+                    freshness=now_iso,
+                    retryable=exc.retryable,
                 )
+                alerts.append(alert)
+                if not delivered:
+                    alert_delivery_errors += 1
                 if worst_failure is None or exc.exit_code > worst_failure.exit_code:
                     worst_failure = exc
+            except (OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
+                errors += 1
+                wrapped = PublisherError(
+                    f"unexpected mapping error ({type(exc).__name__})",
+                    failure_class=FailureClass.RUNTIME_ERROR,
+                    exit_code=ExitCode.RUNTIME_ERROR,
+                    retryable=False,
+                    mapping_id=mapping.mapping_id,
+                )
+                alert, delivered = _emit_alert(
+                    sink,
+                    company_key=config.company_key,
+                    mapping_id=mapping.mapping_id,
+                    failure_class=FailureClass.RUNTIME_ERROR,
+                    freshness=now_iso,
+                    retryable=False,
+                )
+                alerts.append(alert)
+                if not delivered:
+                    alert_delivery_errors += 1
+                if worst_failure is None or wrapped.exit_code > worst_failure.exit_code:
+                    worst_failure = wrapped
 
-        total_calls = source_client.api_calls + token_manager.api_calls + provider.api_calls
         if worst_failure is None:
             status = ResultStatus.OK
             failure_class = FailureClass.NONE
             retryable = False
             exit_code = ExitCode.OK
-            new_state = PublisherState(
-                schema_version=STATE_SCHEMA_VERSION,
-                last_run_at=now_iso,
-                last_successful_scan_at=now_iso,
-                last_status=status,
-                last_failure_class=failure_class,
-                consecutive_failures=0,
-                oldest_discrepancy_at=None,
-                outstanding_work=0,
-                cleanup_backlog=prior_state.cleanup_backlog,
-                auth_health=token_manager.auth_health,
-                api_calls_last_run=total_calls,
-                active_mappings=tuple(m.mapping_id for m in enabled_mappings),
-            )
         else:
             status = ResultStatus.PARTIAL if succeeded_mappings > 0 else ResultStatus.FAILED
             failure_class = worst_failure.failure_class
             retryable = worst_failure.retryable
             exit_code = worst_failure.exit_code
-            new_state = PublisherState(
-                schema_version=STATE_SCHEMA_VERSION,
-                last_run_at=now_iso,
-                last_successful_scan_at=prior_state.last_successful_scan_at,
-                last_status=status,
-                last_failure_class=failure_class,
-                consecutive_failures=prior_state.consecutive_failures + 1,
-                oldest_discrepancy_at=prior_state.oldest_discrepancy_at or now_iso,
-                outstanding_work=errors,
-                cleanup_backlog=prior_state.cleanup_backlog,
-                auth_health=token_manager.auth_health,
-                api_calls_last_run=total_calls,
-                active_mappings=tuple(m.mapping_id for m in enabled_mappings),
-            )
-        save_state(paths.state_dir, new_state)
+
         return CommandOutcome(
             exit_code=exit_code,
             result=BoundedResult(
                 status=status,
                 failure_class=failure_class,
                 retryable=retryable,
-                state_dirty=True,
+                state_dirty=False,
                 metrics=RunMetrics(
                     created=created,
                     updated=updated,
@@ -707,6 +753,13 @@ def _run_sync(
                 ),
             ),
             alerts=tuple(alerts),
+            auth_health=token_manager.auth_health,
+            api_calls=ApiCallCounts(
+                source=source_client.api_calls,
+                oauth=token_manager.api_calls,
+                calendar=provider.api_calls,
+            ),
+            alert_delivery_errors=alert_delivery_errors,
             detail="reconciliation completed" if worst_failure is None else str(worst_failure),
         )
     finally:
@@ -733,8 +786,10 @@ def _run_cleanup(
         grant_path,
         company_key=config.company_key,
         expected_account=config.expected_google_account,
-        default_token_uri=config.google_oauth_token_url,
+        expected_token_uri=config.google_oauth_token_url,
         envelope_key=envelope_key,
+        require_encrypted=not paths.host_lock_held,
+        require_runtime_scopes=True,
         app_id=paths.app_id,
     )
     update_path = (
@@ -758,7 +813,10 @@ def _run_cleanup(
         ownership_key=ownership_key,
         sleep_fn=sleep_fn,
     )
-    deleted = errors = backlog = 0
+    deleted = errors = 0
+    alert_delivery_errors = 0
+    succeeded_mappings = 0
+    unresolved_mappings = set(prior_state.unresolved_cleanup)
     preview_lines: list[str] = []
     alerts: list[RedactedAlert] = []
     worst_failure: PublisherError | None = None
@@ -782,7 +840,8 @@ def _run_cleanup(
                         if dry_run:
                             m_deleted += 1
                             entry_lines.append(
-                                f"  - [{action.observed.start_date}..{action.observed.end_date}) {action.observed.summary}"
+                                f"  - [{action.observed.start_date}..{action.observed.end_date}) "
+                                f"managed absence entry (id={action.observed.event_id})"
                             )
                         else:
                             provider.delete_event_conditional(
@@ -791,8 +850,9 @@ def _run_cleanup(
                                 mapping_id=mapping.mapping_id,
                             )
                             m_deleted += 1
-                deleted += m_deleted
+                            deleted += 1
                 if dry_run:
+                    deleted += m_deleted
                     preview_lines.extend(
                         _format_preview_lines(
                             company_key=config.company_key,
@@ -805,50 +865,86 @@ def _run_cleanup(
                             entries=entry_lines,
                         )
                     )
+                else:
+                    unresolved_mappings.discard(mapping.mapping_id)
+                succeeded_mappings += 1
             except PublisherError as exc:
                 errors += 1
-                backlog += 1
-                alerts.append(
-                    _emit_alert(
-                        sink,
-                        company_key=config.company_key,
-                        mapping_id=mapping.mapping_id,
-                        failure_class=exc.failure_class,
-                        freshness=now_iso,
-                        retryable=exc.retryable,
-                    )
+                unresolved_mappings.add(mapping.mapping_id)
+                alert, delivered = _emit_alert(
+                    sink,
+                    company_key=config.company_key,
+                    mapping_id=mapping.mapping_id,
+                    failure_class=exc.failure_class,
+                    freshness=now_iso,
+                    retryable=exc.retryable,
                 )
+                alerts.append(alert)
+                if not delivered:
+                    alert_delivery_errors += 1
                 if worst_failure is None or exc.exit_code > worst_failure.exit_code:
                     worst_failure = exc
+            except (OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
+                errors += 1
+                unresolved_mappings.add(mapping.mapping_id)
+                wrapped = PublisherError(
+                    f"unexpected cleanup error ({type(exc).__name__})",
+                    failure_class=FailureClass.RUNTIME_ERROR,
+                    exit_code=ExitCode.RUNTIME_ERROR,
+                    retryable=False,
+                    mapping_id=mapping.mapping_id,
+                )
+                alert, delivered = _emit_alert(
+                    sink,
+                    company_key=config.company_key,
+                    mapping_id=mapping.mapping_id,
+                    failure_class=FailureClass.RUNTIME_ERROR,
+                    freshness=now_iso,
+                    retryable=False,
+                )
+                alerts.append(alert)
+                if not delivered:
+                    alert_delivery_errors += 1
+                if worst_failure is None or wrapped.exit_code > worst_failure.exit_code:
+                    worst_failure = wrapped
 
+        state_dirty = False
         if not dry_run:
             new_state = PublisherState(
                 schema_version=STATE_SCHEMA_VERSION,
-                last_run_at=now_iso,
-                last_successful_scan_at=prior_state.last_successful_scan_at,
-                last_status=ResultStatus.OK if worst_failure is None else ResultStatus.FAILED,
-                last_failure_class=FailureClass.NONE if worst_failure is None else worst_failure.failure_class,
-                consecutive_failures=0 if worst_failure is None else prior_state.consecutive_failures + 1,
-                oldest_discrepancy_at=None if worst_failure is None else (prior_state.oldest_discrepancy_at or now_iso),
-                outstanding_work=errors,
-                cleanup_backlog=backlog,
-                auth_health=token_manager.auth_health if worst_failure is None else AuthHealth.REVOKED,
-                api_calls_last_run=token_manager.api_calls + provider.api_calls,
-                active_mappings=(),
+                unresolved_cleanup=tuple(sorted(unresolved_mappings)),
             )
             save_state(paths.state_dir, new_state)
+            state_dirty = True
+
+        if worst_failure is None:
+            status = ResultStatus.OK
+            failure_class = FailureClass.NONE
+            retryable = False
+            exit_code = ExitCode.OK
+        else:
+            status = ResultStatus.PARTIAL if succeeded_mappings > 0 else ResultStatus.FAILED
+            failure_class = worst_failure.failure_class
+            retryable = worst_failure.retryable
+            exit_code = worst_failure.exit_code
 
         return CommandOutcome(
-            exit_code=ExitCode.OK if worst_failure is None else worst_failure.exit_code,
+            exit_code=exit_code,
             result=BoundedResult(
-                status=ResultStatus.OK if worst_failure is None else ResultStatus.FAILED,
-                failure_class=FailureClass.NONE if worst_failure is None else worst_failure.failure_class,
-                retryable=False if worst_failure is None else worst_failure.retryable,
-                state_dirty=not dry_run,
+                status=status,
+                failure_class=failure_class,
+                retryable=retryable,
+                state_dirty=state_dirty,
                 metrics=RunMetrics(deleted=deleted, errors=errors),
             ),
             preview_lines=tuple(preview_lines),
             alerts=tuple(alerts),
+            auth_health=token_manager.auth_health,
+            api_calls=ApiCallCounts(
+                oauth=token_manager.api_calls,
+                calendar=provider.api_calls,
+            ),
+            alert_delivery_errors=alert_delivery_errors,
             detail="cleanup completed" if worst_failure is None else str(worst_failure),
         )
     finally:

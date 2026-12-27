@@ -92,9 +92,9 @@ Scenario: Operator previews destination, audience, sanitized absence content, an
 ### UC-CP3:
 
 ```gherkin
-Scenario: Publisher projects submitted approved full-day and partial-day absences with exclusive end dates while excluding private fields and fallback events
+Scenario: Company organizer sees submitted approved full-day and partial-day absences with exclusive end dates while private fields and fallback events stay excluded
   Given submitted approved single-day, multi-day, leap-day, daylight-saving-spanning, and partial-day leave applications carrying private reasons and leave types alongside open leave, rejected leave, and fallback public events
-  When the publisher reconciles the enabled absence mapping
+  When the operator reconciles the enabled absence mapping
   Then only submitted approved leave applications appear as ordinary all-day entries with approved display names, generic away wording, exclusive end dates, and split partial-day markers without invented hours
   And reasons, leave types, participants, default reminders, links, invitations, open or rejected leave, and fallback events are excluded while ERPNext records remain untouched
 ```
@@ -102,9 +102,9 @@ Scenario: Publisher projects submitted approved full-day and partial-day absence
 ### UC-CP4:
 
 ```gherkin
-Scenario: Publisher reconciles backfill, rescheduling, amendments, cancellation, and lost approval across paginated scans without deleting on incomplete scans
+Scenario: Company organizer sees rescheduled, amended, cancelled, and unapproved absences reconciled across paginated scans without deletions on incomplete scans
   Given approved absences spanning multiple source and provider pages alongside an existing projected absence that is rescheduled, amended, cancelled, or loses approval
-  When the publisher runs complete paginated reconciliation and later encounters an incomplete or concurrently changing source scan
+  When the operator runs complete paginated reconciliation and later encounters an incomplete or concurrently changing source scan
   Then complete scans backfill new absences, update rescheduled entries, replace amended entries, and remove cancelled or unapproved absences
   And an incomplete or invalidated scan refuses all deletions and reports a retryable incomplete-scan failure
 ```
@@ -112,21 +112,21 @@ Scenario: Publisher reconciles backfill, rescheduling, amendments, cancellation,
 ### UC-CP5:
 
 ```gherkin
-Scenario: Publisher recovers idempotently from ambiguous writes, deleted-event tombstones, drift, conditional conflicts, and cold state loss while preserving unrelated events
-  Given a destination calendar containing unrelated manual events alongside publisher-managed absences
-  When the publisher encounters an ambiguous insert timeout, a deleted-event tombstone on reappearance, external drift with a concurrent modification conflict, and a cold run after local state loss
-  Then ambiguous retries create zero duplicates, reappearing absences publish cleanly past tombstones, drifted managed entries are repaired after conflict re-read, and cold recovery reconstructs ownership without duplicating entries
+Scenario: Operator recovers published calendar integrity across ambiguous writes, tombstones, external drift, conditional conflicts, and cold state loss while preserving unrelated events
+  Given a destination calendar containing unrelated manual events alongside managed absence entries
+  When an operator's reconciliation encounters an ambiguous insert timeout, a deleted-event tombstone on reappearance, external field drift with a concurrent modification conflict, and a cold restart after state loss
+  Then ambiguous retries create zero duplicates, reappearing absences publish past tombstones, drifted managed entries repair after conditional conflict re-read, and cold recovery reconstructs ownership without duplicating entries
   And every unrelated calendar entry remains unmodified
 ```
 
 ### UC-CP6:
 
 ```gherkin
-Scenario: Publisher isolates provider outages, revoked authorization, and lock contention while emitting redacted alerts and persisting rotated grants
-  Given an active company publisher installation with encrypted offline authorization and an exclusive run lock
-  When a run encounters a transient provider outage, a rotated refresh grant, revoked authorization, or an already-held exclusive lock
-  Then transient outages isolate without affecting ERPNext or unrelated mappings, rotated grants persist atomically through the protected update boundary, revoked grants and lock contention stop cleanly with typed exit status
-  And emitted health records and alerts contain only redacted operational metadata without names, titles, raw payloads, or credentials
+Scenario: Operator receives redacted failure alerts and mapping isolation across provider outages, rotated grants, revoked authorization, and concurrent lock contention
+  Given an active company publisher installation with encrypted offline authorization, multiple mappings, and exclusive run locking
+  When a bounded run encounters a failing destination ahead of a healthy mapping, a rotated refresh grant, revoked authorization, or an already-held exclusive lock
+  Then transient outages isolate without affecting ERPNext or subsequent healthy mappings, rotated grants persist atomically through the protected update boundary, and revoked grants or lock contention stop cleanly with typed exit status
+  And emitted results and alerts contain only redacted operational metadata without names, titles, raw payloads, or credentials
 ```
 
 ### UC-CP7:

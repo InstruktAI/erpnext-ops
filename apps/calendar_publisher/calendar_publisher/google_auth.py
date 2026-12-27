@@ -2,6 +2,7 @@
 
 import base64
 import hashlib
+import hmac
 import json
 import os
 import secrets
@@ -24,15 +25,29 @@ from calendar_publisher.models import (
     AuthHealth,
     AuthorizationError,
     ConfigValidationError,
+    PermissionCheckError,
     TransientOperationError,
+    validate_google_origin,
 )
 
 GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
+GOOGLE_OPENID_SCOPE = "openid"
+GOOGLE_EMAIL_SCOPE = "email"
 GOOGLE_RUNTIME_OWNED_SCOPE = "https://www.googleapis.com/auth/calendar.events.owned"
 GOOGLE_RUNTIME_ADOPTED_SCOPE = "https://www.googleapis.com/auth/calendar.events"
 GOOGLE_RUNTIME_ACL_READ_SCOPE = "https://www.googleapis.com/auth/calendar.acls.readonly"
 GOOGLE_RUNTIME_CALENDAR_READ_SCOPE = "https://www.googleapis.com/auth/calendar.calendars.readonly"
 GOOGLE_ADMIN_CALENDAR_SCOPE = "https://www.googleapis.com/auth/calendar"
+GOOGLE_CALENDARLIST_SCOPE = "https://www.googleapis.com/auth/calendar.calendarlist"
+GOOGLE_EVENTS_READONLY_SCOPE = "https://www.googleapis.com/auth/calendar.events.readonly"
+
+FORBIDDEN_RUNTIME_SCOPES = frozenset(
+    {
+        GOOGLE_ADMIN_CALENDAR_SCOPE,
+        "https://www.googleapis.com/auth/calendar.acls",
+        "https://www.googleapis.com/auth/calendar.calendars",
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -55,8 +70,6 @@ class OAuthGrant:
     account_subject: str
     scopes: tuple[str, ...]
     token_uri: str
-    access_token: str = ""
-    access_token_expires_at: str | None = None
 
     def to_payload(self) -> dict[str, object]:
         # Access tokens remain transient; only offline refresh grant metadata persists.
@@ -89,14 +102,16 @@ def build_authorization_url(
     login_hint: str | None = None,
     auth_endpoint: str = GOOGLE_AUTH_URL,
 ) -> str:
-    """Build an offline Google OAuth 2.0 authorization URL with PKCE S256 and explicit consent."""
+    """Build an offline Google OAuth 2.0 authorization URL with PKCE S256, openid+email identity scopes, and consent."""
+    validated_endpoint = validate_google_origin(auth_endpoint, label="auth_endpoint")
     if not redirect_uri.startswith(("http://127.0.0.1:", "http://localhost:", "https://")):
         raise ConfigValidationError("OAuth redirect_uri must use loopback HTTP or HTTPS")
+    scope_list = list(dict.fromkeys([GOOGLE_OPENID_SCOPE, GOOGLE_EMAIL_SCOPE, *scopes]))
     params: dict[str, str] = {
         "client_id": client_id,
         "redirect_uri": redirect_uri,
         "response_type": "code",
-        "scope": " ".join(scopes),
+        "scope": " ".join(scope_list),
         "access_type": "offline",
         "prompt": "consent",
         "code_challenge": pkce.code_challenge,
@@ -105,25 +120,35 @@ def build_authorization_url(
     }
     if login_hint:
         params["login_hint"] = login_hint
-    return f"{auth_endpoint}?{urlencode(params)}"
+    return f"{validated_endpoint}?{urlencode(params)}"
 
 
 def parse_oauth_grant(
     raw: Mapping[str, object],
     *,
     expected_account: str,
-    default_token_uri: str,
+    expected_token_uri: str,
+    require_runtime_scopes: bool = False,
 ) -> OAuthGrant:
-    """Validate and parse an OAuthGrant mapping against the expected dedicated account."""
+    """Validate and parse an OAuthGrant mapping against expected account, approved token origin, and scope rules."""
     client_id = str(raw.get("client_id") or "").strip()
     client_secret = str(raw.get("client_secret") or "").strip()
     refresh_token = str(raw.get("refresh_token") or "").strip()
     account_email = str(raw.get("account_email") or "").strip().lower()
     account_subject = str(raw.get("account_subject") or "").strip()
-    token_uri = str(raw.get("token_uri") or default_token_uri).strip()
+    raw_token_uri = str(raw.get("token_uri") or expected_token_uri).strip()
+    validated_token_uri = validate_google_origin(raw_token_uri, label="grant.token_uri")
+    expected_validated_uri = validate_google_origin(expected_token_uri, label="google_oauth_token_url")
+    if validated_token_uri != expected_validated_uri:
+        raise AuthorizationError("OAuth grant token_uri does not match configured Google OAuth token endpoint")
+
     raw_scopes = raw.get("scopes", [])
-    if not isinstance(raw_scopes, list) or not all(isinstance(s, str) and s.strip() for s in raw_scopes):
-        raise AuthorizationError("OAuth grant scopes must be a list of non-empty strings")
+    if (
+        not isinstance(raw_scopes, list)
+        or not raw_scopes
+        or not all(isinstance(s, str) and s.strip() for s in raw_scopes)
+    ):
+        raise AuthorizationError("OAuth grant scopes must be a non-empty list of strings")
     scopes = tuple(s.strip() for s in raw_scopes)
 
     if not client_id or not client_secret or not refresh_token:
@@ -132,6 +157,12 @@ def parse_oauth_grant(
         raise AuthorizationError("OAuth grant is missing verified Google account identity")
     if account_email != expected_account.lower():
         raise AuthorizationError("OAuth grant account identity does not match expected dedicated Google account")
+    if require_runtime_scopes:
+        forbidden = set(scopes) & FORBIDDEN_RUNTIME_SCOPES
+        if forbidden:
+            raise PermissionCheckError(
+                "runtime publisher OAuth grant must not hold administrative Google Calendar scopes"
+            )
     return OAuthGrant(
         client_id=client_id,
         client_secret=client_secret,
@@ -139,7 +170,7 @@ def parse_oauth_grant(
         account_email=account_email,
         account_subject=account_subject,
         scopes=scopes,
-        token_uri=token_uri,
+        token_uri=validated_token_uri,
     )
 
 
@@ -148,14 +179,13 @@ def load_oauth_grant_file(
     *,
     company_key: str,
     expected_account: str,
-    default_token_uri: str,
+    expected_token_uri: str,
     envelope_key: bytes | None = None,
+    require_encrypted: bool = False,
+    require_runtime_scopes: bool = False,
     app_id: str = PACKAGE_NAME,
 ) -> tuple[OAuthGrant, bool]:
-    """Load an OAuth grant from either a decrypted host tmpfs slot or an AES-GCM encrypted envelope.
-
-    Returns (grant, was_encrypted_envelope).
-    """
+    """Load an OAuth grant from a protected host tmpfs slot or AES-GCM encrypted envelope."""
     try:
         raw_obj: object = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
@@ -175,12 +205,25 @@ def load_oauth_grant_file(
         )
         decrypted = decrypt_grant_envelope(raw_obj, key=envelope_key, expected_context=context)
         return (
-            parse_oauth_grant(decrypted, expected_account=expected_account, default_token_uri=default_token_uri),
+            parse_oauth_grant(
+                decrypted,
+                expected_account=expected_account,
+                expected_token_uri=expected_token_uri,
+                require_runtime_scopes=require_runtime_scopes,
+            ),
             True,
         )
 
+    if require_encrypted:
+        raise AuthorizationError("plaintext OAuth grant is forbidden outside protected guest tmpfs custody")
+
     return (
-        parse_oauth_grant(raw_obj, expected_account=expected_account, default_token_uri=default_token_uri),
+        parse_oauth_grant(
+            raw_obj,
+            expected_account=expected_account,
+            expected_token_uri=expected_token_uri,
+            require_runtime_scopes=require_runtime_scopes,
+        ),
         False,
     )
 
@@ -194,7 +237,7 @@ def persist_oauth_grant_file(
     envelope_key: bytes | None = None,
     app_id: str = PACKAGE_NAME,
 ) -> None:
-    """Atomically persist an updated offline OAuth grant (plaintext to tmpfs update dir or AES-GCM envelope)."""
+    """Atomically persist an updated offline OAuth grant (tmpfs update slot or AES-GCM encrypted envelope)."""
     payload: dict[str, object]
     if encrypted:
         if envelope_key is None:
@@ -221,18 +264,24 @@ def exchange_authorization_code(
     code: str,
     redirect_uri: str,
     code_verifier: str,
+    expected_state: str,
+    received_state: str,
     expected_account: str,
-    expected_scopes: tuple[str, ...],
     timeout_seconds: float = 15.0,
     ca_cert_path: str | None = None,
 ) -> OAuthGrant:
-    """Exchange a PKCE authorization code for an offline refresh grant and verify account identity."""
+    """Exchange a PKCE code after state verification, verify email/sub identity, and require explicit granted scopes."""
+    validated_token_url = validate_google_origin(token_url, label="token_url")
+    validated_userinfo_url = validate_google_origin(userinfo_url, label="userinfo_url")
+    if not expected_state or not hmac.compare_digest(expected_state, received_state):
+        raise AuthorizationError("OAuth callback state mismatch")
+
     session = requests.Session()
     if ca_cert_path:
         session.verify = ca_cert_path
     try:
         token_resp = session.post(
-            token_url,
+            validated_token_url,
             data={
                 "grant_type": "authorization_code",
                 "code": code,
@@ -242,36 +291,46 @@ def exchange_authorization_code(
                 "code_verifier": code_verifier,
             },
             timeout=timeout_seconds,
+            allow_redirects=False,
         )
         if token_resp.status_code != 200:
             raise AuthorizationError(f"OAuth code exchange failed (HTTP {token_resp.status_code})")
-        token_body: object = token_resp.json()
+        try:
+            token_body: object = token_resp.json()
+        except ValueError as exc:
+            raise TransientOperationError("OAuth token endpoint returned non-JSON response") from exc
         if not isinstance(token_body, Mapping):
             raise AuthorizationError("OAuth token response must be a JSON object")
         access_token = str(token_body.get("access_token") or "").strip()
         refresh_token = str(token_body.get("refresh_token") or "").strip()
+        raw_scope = str(token_body.get("scope") or "").strip()
         if not access_token or not refresh_token:
             raise AuthorizationError("OAuth exchange did not return an offline refresh_token")
+        if not raw_scope:
+            raise AuthorizationError("OAuth exchange did not return explicit granted scopes")
+        granted_scopes = tuple(raw_scope.split())
 
         info_resp = session.get(
-            userinfo_url,
+            validated_userinfo_url,
             headers={"Authorization": f"Bearer {access_token}"},
             timeout=timeout_seconds,
+            allow_redirects=False,
         )
         if info_resp.status_code != 200:
             raise AuthorizationError(f"Google account identity verification failed (HTTP {info_resp.status_code})")
-        info_body: object = info_resp.json()
+        try:
+            info_body: object = info_resp.json()
+        except ValueError as exc:
+            raise TransientOperationError("Google userinfo endpoint returned non-JSON response") from exc
         if not isinstance(info_body, Mapping):
             raise AuthorizationError("Google userinfo response must be a JSON object")
         email = str(info_body.get("email") or "").strip().lower()
         subject = str(info_body.get("sub") or "").strip()
-        email_verified = info_body.get("email_verified", True)
+        email_verified = info_body.get("email_verified", False)
         if not email or not subject or email_verified is not True:
             raise AuthorizationError("Google account identity response is incomplete or unverified")
         if email != expected_account.lower():
             raise AuthorizationError("Authorized Google account does not match configured company operational account")
-        raw_scope = str(token_body.get("scope") or "").strip()
-        granted_scopes = tuple(raw_scope.split()) if raw_scope else expected_scopes
         return OAuthGrant(
             client_id=client_id,
             client_secret=client_secret,
@@ -279,7 +338,7 @@ def exchange_authorization_code(
             account_email=email,
             account_subject=subject,
             scopes=granted_scopes,
-            token_uri=token_url,
+            token_uri=validated_token_url,
         )
     except requests.RequestException as exc:
         raise TransientOperationError("Google OAuth endpoint unreachable during authorization exchange") from exc
@@ -294,14 +353,18 @@ def revoke_oauth_token(
     timeout_seconds: float = 15.0,
     ca_cert_path: str | None = None,
 ) -> None:
-    """Revoke a Google OAuth refresh token during rotation or retirement."""
+    """Revoke a Google OAuth refresh token; only HTTP 200 confirms revocation."""
+    validated_url = validate_google_origin(revoke_url, label="revoke_url")
     session = requests.Session()
     if ca_cert_path:
         session.verify = ca_cert_path
     try:
-        resp = session.post(revoke_url, data={"token": token}, timeout=timeout_seconds)
-        if resp.status_code not in {200, 400}:
-            raise TransientOperationError(f"Google OAuth revocation returned HTTP {resp.status_code}")
+        resp = session.post(validated_url, data={"token": token}, timeout=timeout_seconds, allow_redirects=False)
+        if resp.status_code == 200:
+            return
+        if resp.status_code == 400:
+            raise AuthorizationError("Google OAuth revocation rejected token (HTTP 400); revocation unconfirmed")
+        raise TransientOperationError(f"Google OAuth revocation returned HTTP {resp.status_code}")
     except requests.RequestException as exc:
         raise TransientOperationError("Google OAuth revocation endpoint unreachable") from exc
     finally:
@@ -309,7 +372,7 @@ def revoke_oauth_token(
 
 
 class OfflineTokenManager:
-    """Runtime Google OAuth token manager with single-refresh discipline and atomic write-back."""
+    """Runtime Google OAuth token manager with single-refresh discipline and fail-closed rotated grant write-back."""
 
     def __init__(
         self,
@@ -373,10 +436,13 @@ class OfflineTokenManager:
                     "refresh_token": self._grant.refresh_token,
                 },
                 timeout=self._timeout,
+                allow_redirects=False,
             )
         except requests.RequestException as exc:
             raise TransientOperationError("Google OAuth token endpoint unreachable") from exc
 
+        if 300 <= resp.status_code < 400:
+            raise AuthorizationError("Google OAuth token endpoint unexpectedly redirected request")
         if resp.status_code in {400, 401, 403}:
             self.auth_health = AuthHealth.REVOKED
             raise AuthorizationError(f"Google OAuth refresh grant rejected or revoked (HTTP {resp.status_code})")
@@ -404,6 +470,8 @@ class OfflineTokenManager:
 
         rotated_refresh = str(body.get("refresh_token") or "").strip()
         if rotated_refresh and rotated_refresh != self._grant.refresh_token:
+            if self._update_write_path is None:
+                raise AuthorizationError("Google rotated refresh_token but no protected write-back path is configured")
             updated_grant = OAuthGrant(
                 client_id=self._grant.client_id,
                 client_secret=self._grant.client_secret,
@@ -413,15 +481,14 @@ class OfflineTokenManager:
                 scopes=self._grant.scopes,
                 token_uri=self._grant.token_uri,
             )
+            persist_oauth_grant_file(
+                updated_grant,
+                target_path=self._update_write_path,
+                company_key=self._company_key,
+                encrypted=self._encrypt_on_write,
+                envelope_key=self._envelope_key,
+            )
             self._grant = updated_grant
-            if self._update_write_path is not None:
-                persist_oauth_grant_file(
-                    updated_grant,
-                    target_path=self._update_write_path,
-                    company_key=self._company_key,
-                    encrypted=self._encrypt_on_write,
-                    envelope_key=self._envelope_key,
-                )
             self.auth_health = AuthHealth.REFRESHED
         else:
             self.auth_health = AuthHealth.HEALTHY

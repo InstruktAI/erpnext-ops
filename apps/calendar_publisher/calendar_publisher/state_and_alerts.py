@@ -1,4 +1,4 @@
-"""Bounded atomic health state, redacted guest result file writer, and redacted alert boundary."""
+"""Minimal earned durable state (unresolved cleanup backlog), redacted result writer, and bounded alert sink."""
 
 import json
 import subprocess
@@ -10,22 +10,21 @@ from calendar_publisher.crypto import atomic_write_private_file
 from calendar_publisher.models import (
     MIN_ROLLBACK_STATE_VERSION,
     STATE_SCHEMA_VERSION,
-    AuthHealth,
     BoundedResult,
     FailureClass,
     PublisherState,
     RedactedAlert,
-    ResultStatus,
     StateCompatibilityError,
 )
 
 STATE_FILENAME = "state.json"
+ALERT_COMMAND_TIMEOUT_SECONDS = 10.0
 
 
 class AlertSink(Protocol):
     """Protocol for delivering redacted operator alerts without business or secret content."""
 
-    def emit(self, alert: RedactedAlert) -> None: ...
+    def emit(self, alert: RedactedAlert) -> bool: ...
 
 
 class CollectingAlertSink:
@@ -34,37 +33,44 @@ class CollectingAlertSink:
     def __init__(self) -> None:
         self.alerts: list[RedactedAlert] = []
 
-    def emit(self, alert: RedactedAlert) -> None:
+    def emit(self, alert: RedactedAlert) -> bool:
         self.alerts.append(alert)
+        return True
 
 
 class InstruktEventsAlertSink:
-    """Redacted alert sink forwarding to `instrukt events alert` via argv without shell interpolation."""
+    """Redacted alert sink forwarding to `instrukt events alert` via bounded argv invocation without shell."""
 
-    def __init__(self, *, binary: str = "instrukt") -> None:
+    def __init__(self, *, binary: str = "instrukt", timeout_seconds: float = ALERT_COMMAND_TIMEOUT_SECONDS) -> None:
         self._binary = binary
+        self._timeout = timeout_seconds
 
-    def emit(self, alert: RedactedAlert) -> None:
-        # `instrukt events alert` has no Python binding; invoke via explicit argv list without shell.
+    def emit(self, alert: RedactedAlert) -> bool:
+        # `instrukt events alert` has no Python binding; invoke via explicit argv list with a strict timeout.
         summary = (
             f"calendar-publisher failure={alert.failure_class.value} "
             f"mapping={alert.mapping_id} retryable={str(alert.retryable).lower()} "
             f"freshness={alert.freshness} action={alert.recovery_action}"
         )
-        subprocess.run(
-            [
-                self._binary,
-                "events",
-                "alert",
-                "--key",
-                alert.episode_key,
-                "--summary",
-                summary,
-            ],
-            check=False,
-            capture_output=True,
-            text=True,
-        )
+        try:
+            proc = subprocess.run(
+                [
+                    self._binary,
+                    "events",
+                    "alert",
+                    "--key",
+                    alert.episode_key,
+                    "--summary",
+                    summary,
+                ],
+                check=False,
+                capture_output=True,
+                text=True,
+                timeout=self._timeout,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            return False
+        return proc.returncode == 0
 
 
 def build_redacted_alert(
@@ -114,7 +120,7 @@ def ensure_state_dir_clean(state_dir: Path) -> None:
 
 
 def load_state(state_dir: Path) -> PublisherState:
-    """Load and validate bounded publisher state (empty directory yields clean cold-recovery state)."""
+    """Load and validate minimal durable state (missing file yields clean cold-recovery state)."""
     ensure_state_dir_clean(state_dir)
     path = state_dir / STATE_FILENAME
     if not path.exists():
@@ -135,45 +141,20 @@ def load_state(state_dir: Path) -> PublisherState:
     ):
         raise StateCompatibilityError(f"incompatible state schema_version: {raw_version!r}")
 
-    try:
-        last_status = ResultStatus(str(raw_obj.get("last_status", ResultStatus.OK.value)))
-        last_failure = FailureClass(str(raw_obj.get("last_failure_class", FailureClass.NONE.value)))
-        auth_health = AuthHealth(str(raw_obj.get("auth_health", AuthHealth.UNKNOWN.value)))
-    except ValueError as exc:
-        raise StateCompatibilityError("durable state contains invalid status or health enum") from exc
-
-    raw_active = raw_obj.get("active_mappings", [])
-    if not isinstance(raw_active, list) or not all(isinstance(m, str) for m in raw_active):
-        raise StateCompatibilityError("durable state active_mappings must be a list of strings")
-
-    def _opt_str(key: str) -> str | None:
-        val = raw_obj.get(key)
-        return val if isinstance(val, str) and val else None
-
-    def _non_neg_int(key: str) -> int:
-        val = raw_obj.get(key, 0)
-        if not isinstance(val, int) or isinstance(val, bool) or val < 0:
-            raise StateCompatibilityError(f"durable state field '{key}' must be a non-negative integer")
-        return val
+    raw_unresolved = raw_obj.get("unresolved_cleanup", [])
+    if not isinstance(raw_unresolved, list) or not all(
+        isinstance(item, str) and item.strip() for item in raw_unresolved
+    ):
+        raise StateCompatibilityError("durable state unresolved_cleanup must be a list of non-empty strings")
 
     return PublisherState(
         schema_version=raw_version,
-        last_run_at=_opt_str("last_run_at"),
-        last_successful_scan_at=_opt_str("last_successful_scan_at"),
-        last_status=last_status,
-        last_failure_class=last_failure,
-        consecutive_failures=_non_neg_int("consecutive_failures"),
-        oldest_discrepancy_at=_opt_str("oldest_discrepancy_at"),
-        outstanding_work=_non_neg_int("outstanding_work"),
-        cleanup_backlog=_non_neg_int("cleanup_backlog"),
-        auth_health=auth_health,
-        api_calls_last_run=_non_neg_int("api_calls_last_run"),
-        active_mappings=tuple(raw_active),
+        unresolved_cleanup=tuple(sorted(set(raw_unresolved))),
     )
 
 
 def save_state(state_dir: Path, state: PublisherState) -> None:
-    """Atomically write bounded publisher state.json with 0600 permissions."""
+    """Atomically write durable state.json with 0600 permissions."""
     ensure_state_dir_clean(state_dir)
     payload = (json.dumps(state.to_dict(), sort_keys=True, indent=2) + "\n").encode("utf-8")
     atomic_write_private_file(state_dir / STATE_FILENAME, payload)

@@ -24,6 +24,17 @@ CREDENTIAL_SLOT_ERP_API_TOKEN = "erp_api_token"
 CREDENTIAL_SLOT_GOOGLE_OAUTH_GRANT = "google_oauth_grant"
 CREDENTIAL_SLOT_OWNERSHIP_KEY = "ownership_key"
 
+APPROVED_DISPLAY_NAME_FIELDS = frozenset({"first_name", "preferred_name", "nickname", "calendar_display_name"})
+APPROVED_GOOGLE_HTTPS_HOSTS = frozenset(
+    {
+        "www.googleapis.com",
+        "oauth2.googleapis.com",
+        "accounts.google.com",
+        "openidconnect.googleapis.com",
+    }
+)
+LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+
 _TEMPLATE_PLACEHOLDER = re.compile(r"\{([^{}]+)\}")
 _ALLOWED_PLACEHOLDERS = frozenset({"display_name"})
 _FORBIDDEN_TEMPLATE_TOKENS = ("://", "http:", "https:", "reason", "leave_type", "description")
@@ -187,7 +198,7 @@ class StateCompatibilityError(PublisherError):
 
 
 class TransientOperationError(PublisherError):
-    """Raised on retryable outages, incomplete scans, or lock contention."""
+    """Raised on retryable outages, incomplete scans, quota limits, or lock contention."""
 
     def __init__(self, message: str, *, mapping_id: str | None = None) -> None:
         super().__init__(
@@ -247,6 +258,7 @@ class PublisherConfig:
     erpnext_base_url: str
     accounting_company: str
     expected_source_user: str
+    expected_display_name_field: str
     timezone: str
     google_api_base_url: str
     google_oauth_token_url: str
@@ -279,6 +291,7 @@ class SourceSnapshot:
     site_fqdn: str
     company: str
     authenticated_user: str
+    display_name_field: str
     generation: str
     total_count: int
     absences: tuple[SourceAbsence, ...]
@@ -314,6 +327,13 @@ class ObservedEvent:
     use_default_reminders: bool
     reminder_overrides_count: int
     private_properties: Mapping[str, str]
+    location: str = ""
+    source_url: str = ""
+    attachments_count: int = 0
+    has_conference_data: bool = False
+    visibility: str = "default"
+    transparency: str = "opaque"
+    recurrence_count: int = 0
 
 
 @dataclass(frozen=True)
@@ -360,6 +380,24 @@ class RunMetrics:
 
 
 @dataclass(frozen=True)
+class ApiCallCounts:
+    """Per-caller external API call counts for quota accounting."""
+
+    source: int = 0
+    oauth: int = 0
+    calendar: int = 0
+    admin: int = 0
+
+    def to_dict(self) -> dict[str, int]:
+        return {
+            "admin": self.admin,
+            "calendar": self.calendar,
+            "oauth": self.oauth,
+            "source": self.source,
+        }
+
+
+@dataclass(frozen=True)
 class RedactedAlert:
     """Redacted operator alert payload containing zero business or credential values."""
 
@@ -385,35 +423,15 @@ class RedactedAlert:
 
 @dataclass(frozen=True)
 class PublisherState:
-    """Bounded atomic health checkpoint stored in state.json (zero HR/credential data)."""
+    """Minimal earned durable state: schema compatibility plus unresolved retirement cleanup mappings only."""
 
     schema_version: int = STATE_SCHEMA_VERSION
-    last_run_at: str | None = None
-    last_successful_scan_at: str | None = None
-    last_status: ResultStatus = ResultStatus.OK
-    last_failure_class: FailureClass = FailureClass.NONE
-    consecutive_failures: int = 0
-    oldest_discrepancy_at: str | None = None
-    outstanding_work: int = 0
-    cleanup_backlog: int = 0
-    auth_health: AuthHealth = AuthHealth.UNKNOWN
-    api_calls_last_run: int = 0
-    active_mappings: tuple[str, ...] = ()
+    unresolved_cleanup: tuple[str, ...] = ()
 
     def to_dict(self) -> dict[str, object]:
         return {
             "schema_version": self.schema_version,
-            "last_run_at": self.last_run_at,
-            "last_successful_scan_at": self.last_successful_scan_at,
-            "last_status": self.last_status.value,
-            "last_failure_class": self.last_failure_class.value,
-            "consecutive_failures": self.consecutive_failures,
-            "oldest_discrepancy_at": self.oldest_discrepancy_at,
-            "outstanding_work": self.outstanding_work,
-            "cleanup_backlog": self.cleanup_backlog,
-            "auth_health": self.auth_health.value,
-            "api_calls_last_run": self.api_calls_last_run,
-            "active_mappings": list(self.active_mappings),
+            "unresolved_cleanup": list(self.unresolved_cleanup),
         }
 
 
@@ -449,8 +467,10 @@ class CommandOutcome:
     result: BoundedResult
     preview_lines: tuple[str, ...] = ()
     alerts: tuple[RedactedAlert, ...] = ()
+    auth_health: AuthHealth = AuthHealth.UNKNOWN
+    api_calls: ApiCallCounts = field(default_factory=ApiCallCounts)
+    alert_delivery_errors: int = 0
     detail: str = ""
-    extra: Mapping[str, object] = field(default_factory=dict)
 
 
 def _require_str(raw: Mapping[str, object], key: str, *, context: str) -> str:
@@ -473,7 +493,7 @@ def _require_str_list(
 
 
 def validate_summary_template(template: str, *, label: str) -> str:
-    """Validate that a summary template only interpolates approved display_name placeholders."""
+    """Validate summary template: approved {display_name} placeholder plus generic non-empty away label."""
     cleaned = template.strip()
     if not cleaned:
         raise ConfigValidationError(f"{label} must not be empty")
@@ -484,20 +504,40 @@ def validate_summary_template(template: str, *, label: str) -> str:
     placeholders = _TEMPLATE_PLACEHOLDER.findall(cleaned)
     if not placeholders or any(name not in _ALLOWED_PLACEHOLDERS for name in placeholders):
         raise ConfigValidationError(f"{label} may only use approved placeholder '{{display_name}}'")
-    # Reject unbalanced braces.
-    stripped = _TEMPLATE_PLACEHOLDER.sub("", cleaned)
-    if "{" in stripped or "}" in stripped:
+    static_text = _TEMPLATE_PLACEHOLDER.sub("", cleaned)
+    if "{" in static_text or "}" in static_text:
         raise ConfigValidationError(f"{label} contains malformed braces")
+    if not any(ch.isalpha() for ch in static_text):
+        raise ConfigValidationError(f"{label} must include a generic away label alongside '{{display_name}}'")
     return cleaned
 
 
-def _validate_url(raw_url: str, *, label: str) -> str:
-    parsed = urlsplit(raw_url)
-    if parsed.scheme not in {"https", "http"} or not parsed.netloc:
+def validate_erp_origin(raw_url: str, *, expected_site_fqdn: str) -> str:
+    """Restrict ERPNext credential-bearing URL to the bound HTTPS site FQDN (or local loopback emulator)."""
+    parsed = urlsplit(raw_url.strip())
+    host = (parsed.hostname or "").lower()
+    if not host or parsed.scheme not in {"https", "http"}:
+        raise ConfigValidationError("erpnext_base_url must be a valid HTTP(S) URL")
+    if host in LOOPBACK_HOSTS:
+        return raw_url.strip().rstrip("/")
+    if parsed.scheme != "https":
+        raise ConfigValidationError("erpnext_base_url must use HTTPS outside local loopback")
+    if host != expected_site_fqdn.lower():
+        raise ConfigValidationError("erpnext_base_url host must match configured site_fqdn")
+    return raw_url.strip().rstrip("/")
+
+
+def validate_google_origin(raw_url: str, *, label: str) -> str:
+    """Restrict Google credential-bearing URLs to approved Google HTTPS hosts (or local loopback emulator)."""
+    parsed = urlsplit(raw_url.strip())
+    host = (parsed.hostname or "").lower()
+    if not host or parsed.scheme not in {"https", "http"}:
         raise ConfigValidationError(f"{label} must be a valid HTTP(S) URL")
-    if parsed.scheme == "http" and parsed.hostname not in {"127.0.0.1", "localhost", "::1"}:
-        raise ConfigValidationError(f"{label} must use HTTPS outside local loopback")
-    return raw_url.rstrip("/")
+    if host in LOOPBACK_HOSTS:
+        return raw_url.strip().rstrip("/")
+    if parsed.scheme != "https" or host not in APPROVED_GOOGLE_HTTPS_HOSTS:
+        raise ConfigValidationError(f"{label} must target an approved Google HTTPS origin")
+    return raw_url.strip().rstrip("/")
 
 
 def load_config(path: Path) -> PublisherConfig:
@@ -522,24 +562,33 @@ def parse_config(raw: Mapping[str, object]) -> PublisherConfig:
         raise ConfigValidationError("config: 'company_key' must be lowercase kebab-case")
 
     site_fqdn = _require_str(raw, "site_fqdn", context="config").lower()
-    erpnext_base_url = _validate_url(_require_str(raw, "erpnext_base_url", context="config"), label="erpnext_base_url")
+    erpnext_base_url = validate_erp_origin(
+        _require_str(raw, "erpnext_base_url", context="config"),
+        expected_site_fqdn=site_fqdn,
+    )
     accounting_company = _require_str(raw, "accounting_company", context="config")
     expected_source_user = _require_str(raw, "expected_source_user", context="config")
+    expected_display_name_field = str(raw.get("expected_display_name_field", "first_name")).strip()
+    if expected_display_name_field not in APPROVED_DISPLAY_NAME_FIELDS:
+        raise ConfigValidationError(
+            f"config: 'expected_display_name_field' must be an approved display-name field, got {expected_display_name_field!r}"
+        )
+
     timezone = _require_str(raw, "timezone", context="config")
     try:
         ZoneInfo(timezone)
     except ZoneInfoNotFoundError as exc:
         raise ConfigValidationError(f"config: invalid IANA timezone '{timezone}'") from exc
 
-    google_api_base_url = _validate_url(
+    google_api_base_url = validate_google_origin(
         str(raw.get("google_api_base_url", "https://www.googleapis.com/calendar/v3")),
         label="google_api_base_url",
     )
-    google_oauth_token_url = _validate_url(
+    google_oauth_token_url = validate_google_origin(
         str(raw.get("google_oauth_token_url", "https://oauth2.googleapis.com/token")),
         label="google_oauth_token_url",
     )
-    google_oauth_revoke_url = _validate_url(
+    google_oauth_revoke_url = validate_google_origin(
         str(raw.get("google_oauth_revoke_url", "https://oauth2.googleapis.com/revoke")),
         label="google_oauth_revoke_url",
     )
@@ -612,6 +661,8 @@ def parse_config(raw: Mapping[str, object]) -> PublisherConfig:
             str(entry.get("partial_day_template", "{display_name} away (half day)")),
             label=f"{ctx}.partial_day_template",
         )
+        if full_template == partial_template:
+            raise ConfigValidationError(f"{ctx}: partial_day_template must be distinct from full_day_template")
         mappings.append(
             AbsenceMappingConfig(
                 mapping_id=mapping_id,
@@ -654,6 +705,7 @@ def parse_config(raw: Mapping[str, object]) -> PublisherConfig:
         erpnext_base_url=erpnext_base_url,
         accounting_company=accounting_company,
         expected_source_user=expected_source_user,
+        expected_display_name_field=expected_display_name_field,
         timezone=timezone,
         google_api_base_url=google_api_base_url,
         google_oauth_token_url=google_oauth_token_url,

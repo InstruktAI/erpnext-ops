@@ -10,10 +10,19 @@ from pathlib import Path
 from calendar_publisher.engine import RuntimePaths, execute_command
 from calendar_publisher.models import (
     PACKAGE_NAME,
+    BoundedResult,
     CommandName,
     ExitCode,
+    FailureClass,
+    ResultStatus,
+    RunMetrics,
 )
-from calendar_publisher.state_and_alerts import AlertSink, CollectingAlertSink, InstruktEventsAlertSink
+from calendar_publisher.state_and_alerts import (
+    AlertSink,
+    CollectingAlertSink,
+    InstruktEventsAlertSink,
+    write_result_file,
+)
 
 
 def _resolve_path(cli_value: str | None, env: Mapping[str, str], env_key: str) -> Path | None:
@@ -39,7 +48,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--state-dir", help="Path to scoped durable state directory.")
     parser.add_argument("--result-file", help="Path to write bounded redacted result JSON.")
     parser.add_argument("--lock-file", help="Path to exclusive run lock file (outside state-dir).")
-    parser.add_argument("--envelope-key-file", help="Optional standalone AES-GCM envelope key file.")
+    parser.add_argument("--envelope-key-file", help="Standalone AES-GCM envelope key file.")
     parser.add_argument("--new-envelope-key-file", help="Replacement AES-GCM key file for rotate-key.")
     parser.add_argument("--dry-run", action="store_true", help="Preview cleanup without deleting events.")
     parser.add_argument("--emit-instrukt-alerts", action="store_true", help="Emit failures to `instrukt events alert`.")
@@ -69,6 +78,14 @@ def main(
     app_id = environ.get("INSTRUKT_APP_PACKAGE") or PACKAGE_NAME
 
     if config_file is None or credentials_dir is None or state_dir is None:
+        result = BoundedResult(
+            status=ResultStatus.FAILED,
+            failure_class=FailureClass.CONFIG_ERROR,
+            retryable=False,
+            state_dirty=False,
+            metrics=RunMetrics(errors=1),
+        )
+        write_result_file(result_file, result)
         print(
             "error: config, credentials-dir, and state-dir are required via flags or INSTRUKT_APP_* environment",
             file=sys.stderr,

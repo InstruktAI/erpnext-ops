@@ -1,10 +1,14 @@
-"""Immutable release bundle (.tar.gz) builder and SHA-256 + app-package.json v1 verifier."""
+"""Immutable wheelhouse release bundle (.tar.gz) builder and SHA-256 + hash-verified app-package.json v1 verifier."""
 
 import hashlib
+import importlib.metadata
 import io
 import json
 import re
+import subprocess
 import tarfile
+import tempfile
+import zipfile
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -27,6 +31,7 @@ _PACKAGE_SLUG_RE = re.compile(r"^[a-z][a-z0-9-]*$")
 _SEMVER_RE = re.compile(r"^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$")
 _SLOT_NAME_RE = re.compile(r"^[a-z][a-z0-9_-]*$")
 _ALLOWED_COMMANDS = frozenset({"check", "preview", "run", "migrate", "cleanup"})
+_REQ_HASH_RE = re.compile(r"--hash=sha256:([0-9a-f]{64})")
 
 
 @dataclass(frozen=True)
@@ -38,6 +43,10 @@ class ReleaseBundleSummary:
     package: str
     version: str
     manifest: Mapping[str, object]
+
+
+def sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
 
 
 def sha256_file(path: Path) -> str:
@@ -141,20 +150,55 @@ def _validate_archive_member_path(name: str) -> None:
         raise ConfigValidationError(f"archive member contains parent traversal: {name}")
 
 
+def _parse_wheel_name_version(wheel_bytes: bytes, *, filename: str) -> tuple[str, str]:
+    try:
+        with zipfile.ZipFile(io.BytesIO(wheel_bytes)) as zf:
+            names = zf.namelist()
+            metadata_paths = [n for n in names if n.endswith(".dist-info/METADATA")]
+            if len(metadata_paths) != 1:
+                raise ConfigValidationError(f"wheel '{filename}' lacks a single .dist-info/METADATA file")
+            meta_text = zf.read(metadata_paths[0]).decode("utf-8")
+    except (zipfile.BadZipFile, UnicodeDecodeError) as exc:
+        raise ConfigValidationError(f"wheel '{filename}' is corrupt: {exc}") from exc
+
+    pkg_name = ""
+    pkg_version = ""
+    for line in meta_text.splitlines():
+        if line.startswith("Name: "):
+            pkg_name = line.removeprefix("Name: ").strip()
+        elif line.startswith("Version: "):
+            pkg_version = line.removeprefix("Version: ").strip()
+        if pkg_name and pkg_version:
+            break
+    if not pkg_name or not pkg_version:
+        raise ConfigValidationError(f"wheel '{filename}' METADATA lacks Name or Version")
+    return pkg_name, pkg_version
+
+
 def build_release_bundle(
     *,
     output_archive: Path,
     wheels: Sequence[Path],
-    requirements_lines: Sequence[str],
     version: str = PACKAGE_VERSION,
 ) -> ReleaseBundleSummary:
-    """Create a deterministic, integrity-verifiable .tar.gz wheelhouse release archive."""
+    """Create a deterministic, hash-verified .tar.gz wheelhouse release archive."""
+    if not wheels:
+        raise ConfigValidationError("release bundle requires at least one wheel")
     manifest = build_default_manifest(version=version)
     validate_manifest(manifest)
 
+    req_lines: list[str] = []
+    wheel_payloads: list[tuple[str, bytes]] = []
+    for wheel in sorted(wheels, key=lambda p: p.name):
+        data = wheel.read_bytes()
+        pkg_name, pkg_ver = _parse_wheel_name_version(data, filename=wheel.name)
+        digest = sha256_bytes(data)
+        req_lines.append(f"{pkg_name}=={pkg_ver} --hash=sha256:{digest}")
+        wheel_payloads.append((f"wheels/{wheel.name}", data))
+
     output_archive.parent.mkdir(parents=True, exist_ok=True)
     manifest_bytes = (json.dumps(manifest, sort_keys=True, indent=2) + "\n").encode("utf-8")
-    req_bytes = ("\n".join(requirements_lines).rstrip() + "\n").encode("utf-8")
+    req_bytes = ("\n".join(req_lines) + "\n").encode("utf-8")
 
     with tarfile.open(output_archive, mode="w:gz", compresslevel=9) as tar:
 
@@ -171,9 +215,8 @@ def build_release_bundle(
 
         _add_bytes(APP_PACKAGE_FILENAME, manifest_bytes)
         _add_bytes("requirements.txt", req_bytes)
-        for wheel in sorted(wheels, key=lambda p: p.name):
-            data = wheel.read_bytes()
-            _add_bytes(f"wheels/{wheel.name}", data)
+        for arcname, data in wheel_payloads:
+            _add_bytes(arcname, data)
 
     digest = sha256_file(output_archive)
     return ReleaseBundleSummary(
@@ -185,8 +228,85 @@ def build_release_bundle(
     )
 
 
+_RUNTIME_DEPENDENCY_DISTS = (
+    "certifi",
+    "cffi",
+    "charset-normalizer",
+    "cryptography",
+    "idna",
+    "pycparser",
+    "requests",
+    "tenacity",
+    "urllib3",
+)
+
+
+def pack_installed_dependency_wheels(
+    out_dir: Path,
+    *,
+    dist_names: Sequence[str] = _RUNTIME_DEPENDENCY_DISTS,
+) -> tuple[Path, ...]:
+    """Repack installed pinned binary distributions from the active environment into deterministic PEP 427 wheels."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    wheels: list[Path] = []
+    for dist_name in sorted(dist_names):
+        dist = importlib.metadata.distribution(dist_name)
+        wheel_text = dist.read_text("WHEEL") or ""
+        tags = [line.removeprefix("Tag:").strip() for line in wheel_text.splitlines() if line.startswith("Tag:")]
+        tag = tags[0] if tags else "py3-none-any"
+        norm_name = re.sub(r"[-_.]+", "_", dist.metadata["Name"]).strip("_")
+        wheel_filename = f"{norm_name}-{dist.version}-{tag}.whl"
+        wheel_path = out_dir / wheel_filename
+        files = dist.files or []
+        with zipfile.ZipFile(wheel_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            for rel_file in sorted(files, key=lambda p: p.as_posix()):
+                abs_path = Path(str(dist.locate_file(rel_file)))
+                if not abs_path.is_file():
+                    continue
+                arcname = rel_file.as_posix()
+                if arcname.startswith(("..", "/")):
+                    continue
+                info = zipfile.ZipInfo(filename=arcname, date_time=(1980, 1, 1, 0, 0, 0))
+                info.compress_type = zipfile.ZIP_DEFLATED
+                info.external_attr = (abs_path.stat().st_mode & 0xFFFF) << 16
+                zf.writestr(info, abs_path.read_bytes())
+        wheels.append(wheel_path)
+    return tuple(wheels)
+
+
+def build_wheelhouse_release(
+    *,
+    package_source_dir: Path,
+    output_archive: Path,
+    extra_wheels: Sequence[Path] = (),
+    include_installed_dependencies: bool = False,
+    version: str = PACKAGE_VERSION,
+) -> ReleaseBundleSummary:
+    """Build the real calendar_publisher wheel using `uv build --wheel` and package it into a verified .tar.gz."""
+    with tempfile.TemporaryDirectory(prefix="calendar-publisher-wheel-") as tmp:
+        wheels_out = Path(tmp) / "wheels"
+        # `uv build --wheel` has no Python library API; invoke explicitly without shell interpolation.
+        subprocess.run(
+            ["uv", "build", "--wheel", "--offline", str(package_source_dir), "--out-dir", str(wheels_out)],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        built_wheels = sorted(wheels_out.glob("*.whl"))
+        if len(built_wheels) != 1:
+            raise ConfigValidationError(f"expected 1 built wheel from {package_source_dir}, got {len(built_wheels)}")
+        dep_wheels = (
+            pack_installed_dependency_wheels(Path(tmp) / "dep-wheels") if include_installed_dependencies else ()
+        )
+        return build_release_bundle(
+            output_archive=output_archive,
+            wheels=(*built_wheels, *dep_wheels, *extra_wheels),
+            version=version,
+        )
+
+
 def verify_release_bundle(archive_path: Path, *, expected_sha256: str) -> ReleaseBundleSummary:
-    """Verify SHA-256 integrity, archive member safety, and app-package.json v1 schema before extraction."""
+    """Verify SHA-256 digest, safe archive members, app-package.json v1, wheel metadata, and every requirement hash."""
     if not _SHA256_HEX_RE.match(expected_sha256):
         raise ConfigValidationError("expected_sha256 must be a 64-character lowercase hex digest")
     if not archive_path.is_file():
@@ -196,7 +316,7 @@ def verify_release_bundle(archive_path: Path, *, expected_sha256: str) -> Releas
         raise ConfigValidationError("release archive SHA-256 digest mismatch")
 
     manifest_raw: Mapping[str, object] | None = None
-    member_names: set[str] = set()
+    files: dict[str, bytes] = {}
     try:
         with tarfile.open(archive_path, mode="r:gz") as tar:
             for member in tar.getmembers():
@@ -205,30 +325,58 @@ def verify_release_bundle(archive_path: Path, *, expected_sha256: str) -> Releas
                     raise ConfigValidationError(f"archive member has forbidden special file type: {member.name}")
                 if not (member.isfile() or member.isdir()):
                     raise ConfigValidationError(f"archive member is not a regular file or directory: {member.name}")
-                member_names.add(member.name)
-                if member.name == APP_PACKAGE_FILENAME:
+                if member.isfile():
                     extracted = tar.extractfile(member)
                     if extracted is None:
-                        raise ConfigValidationError("app-package.json could not be read from archive")
-                    parsed: object = json.loads(extracted.read().decode("utf-8"))
-                    if not isinstance(parsed, Mapping):
-                        raise ConfigValidationError("app-package.json must be a JSON object")
-                    manifest_raw = parsed
+                        raise ConfigValidationError(f"archive member could not be read: {member.name}")
+                    files[member.name] = extracted.read()
     except (tarfile.TarError, ValueError, OSError) as exc:
         raise ConfigValidationError(f"corrupt release archive: {exc}") from exc
 
-    if manifest_raw is None:
+    if APP_PACKAGE_FILENAME not in files:
         raise ConfigValidationError("release archive is missing root app-package.json")
+    try:
+        parsed_manifest: object = json.loads(files[APP_PACKAGE_FILENAME].decode("utf-8"))
+    except ValueError as exc:
+        raise ConfigValidationError("app-package.json is not valid JSON") from exc
+    if not isinstance(parsed_manifest, Mapping):
+        raise ConfigValidationError("app-package.json must be a JSON object")
+    manifest_raw = parsed_manifest
     validate_manifest(manifest_raw)
 
     runtime = manifest_raw["runtime"]
     if isinstance(runtime, Mapping) and runtime.get("kind") == "python-wheelhouse":
         req_name = str(runtime["requirements"])
         wheels_dir = str(runtime["wheels_dir"]).rstrip("/")
-        if req_name not in member_names:
+        if req_name not in files:
             raise ConfigValidationError(f"release archive missing declared requirements file '{req_name}'")
-        if not any(name.startswith(f"{wheels_dir}/") and name.endswith(".whl") for name in member_names):
+        wheel_hashes: set[str] = set()
+        has_primary_entrypoint = False
+        for name, data in files.items():
+            if name.startswith(f"{wheels_dir}/") and name.endswith(".whl"):
+                pkg_name, _ = _parse_wheel_name_version(data, filename=name)
+                wheel_hashes.add(sha256_bytes(data))
+                if pkg_name == manifest_raw["package"]:
+                    with zipfile.ZipFile(io.BytesIO(data)) as zf:
+                        ep_files = [n for n in zf.namelist() if n.endswith(".dist-info/entry_points.txt")]
+                        if ep_files and str(manifest_raw["package"]) in zf.read(ep_files[0]).decode("utf-8"):
+                            has_primary_entrypoint = True
+        if not wheel_hashes:
             raise ConfigValidationError(f"release archive contains no wheel files under '{wheels_dir}/'")
+        if not has_primary_entrypoint:
+            raise ConfigValidationError("release archive primary wheel lacks declared console entrypoint")
+        req_text = files[req_name].decode("utf-8")
+        req_lines = [
+            line.strip() for line in req_text.splitlines() if line.strip() and not line.strip().startswith("#")
+        ]
+        if not req_lines:
+            raise ConfigValidationError("requirements file is empty")
+        for line in req_lines:
+            hashes = _REQ_HASH_RE.findall(line)
+            if not hashes:
+                raise ConfigValidationError(f"requirement line lacks --hash=sha256: {line}")
+            if not any(h in wheel_hashes for h in hashes):
+                raise ConfigValidationError("requirement hash does not match any wheel packaged in archive")
 
     return ReleaseBundleSummary(
         archive_path=archive_path,

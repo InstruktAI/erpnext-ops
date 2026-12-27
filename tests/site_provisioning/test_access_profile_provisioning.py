@@ -3484,7 +3484,7 @@ def test_timesheet_and_employee_contact_helpers_withhold_hidden_values_from_work
 def test_dedicated_calendar_publisher_identity_reads_only_minimized_approved_absences_and_refuses_excluded_access() -> (
     None
 ):
-    """Dedicated non-Desk integration identity reads minimized bound-company approved absences and is refused all other access."""
+    """Dedicated non-Desk integration identity reads paginated minimized approved absences and is refused all other access."""
     state = FrappeEmulatorState(
         site_fqdn="bound.erpnext.invalid",
         users={
@@ -3511,6 +3511,12 @@ def test_dedicated_calendar_publisher_identity_reads_only_minimized_approved_abs
                 "employee_name": "Robin Secret Surname",
                 "personal_email": "robin@private.invalid",
                 "bank_ac_no": "IBAN-SECRET",
+            },
+            {
+                "name": "EMP-3",
+                "company": "Bound Co",
+                "first_name": "Sora",
+                "employee_name": "Sora Private Surname",
             },
             {"name": "EMP-2", "company": "Other Co", "first_name": "OtherPerson"},
         ],
@@ -3572,25 +3578,70 @@ def test_dedicated_calendar_publisher_identity_reads_only_minimized_approved_abs
                 "half_day": 0,
                 "half_day_date": None,
             },
+            {
+                "name": "LAP-006",
+                "employee": "EMP-3",
+                "company": "Bound Co",
+                "docstatus": 1,
+                "status": "Approved",
+                "from_date": "2026-06-10",
+                "to_date": "2026-06-10",
+                "half_day": 1,
+                "half_day_date": "2026-06-10",
+                "description": "Private clinic",
+                "leave_type": "Sick Leave",
+            },
+            {
+                "name": "LAP-007",
+                "employee": "EMP-1",
+                "company": "Bound Co",
+                "docstatus": 1,
+                "status": "Approved",
+                "from_date": "2026-06-12",
+                "to_date": "2026-06-13",
+                "half_day": 0,
+                "half_day_date": None,
+            },
         ],
     )
     with run_frappe_emulator(state) as base_url:
         pub_headers = {"Authorization": "token pubk:pubs", "Accept": "application/json"}
         endpoint = f"{base_url}/api/method/site_blueprint.calendar_source.list_approved_absences"
 
-        # Positive minimized projection succeeds with generation digest and only allowlisted fields.
-        ok_resp = requests.get(
-            endpoint, params={"company": "Bound Co", "page_size": "50"}, headers=pub_headers, timeout=5
+        # Positive minimized projection across 2 keyset pages via registered auth_hooks.
+        page1_resp = requests.get(
+            endpoint, params={"company": "Bound Co", "page_size": "2"}, headers=pub_headers, timeout=5
         )
-        assert ok_resp.status_code == 200
-        payload = ok_resp.json()["message"]
-        assert payload["contract_version"] == "1"
-        assert payload["site_fqdn"] == "bound.erpnext.invalid"
-        assert payload["company"] == "Bound Co"
-        assert payload["authenticated_user"] == "cal-publisher@bound.invalid"
-        assert payload["total_count"] == 1
-        assert payload["has_more"] is False
-        assert payload["items"] == [
+        assert page1_resp.status_code == 200
+        page1 = page1_resp.json()["message"]
+        assert page1["contract_version"] == "1"
+        assert page1["site_fqdn"] == "bound.erpnext.invalid"
+        assert page1["company"] == "Bound Co"
+        assert page1["authenticated_user"] == "cal-publisher@bound.invalid"
+        assert page1["display_name_field"] == "first_name"
+        assert page1["total_count"] == 3
+        assert page1["has_more"] is True
+        assert page1["next_cursor"] == "LAP-006"
+        assert len(page1["items"]) == 2
+
+        page2_resp = requests.get(
+            endpoint,
+            params={
+                "company": "Bound Co",
+                "page_size": "2",
+                "after_name": page1["next_cursor"],
+                "expected_generation": page1["generation"],
+            },
+            headers=pub_headers,
+            timeout=5,
+        )
+        assert page2_resp.status_code == 200
+        page2 = page2_resp.json()["message"]
+        assert page2["generation"] == page1["generation"]
+        assert page2["has_more"] is False
+        assert page2["next_cursor"] is None
+        all_items = [*page1["items"], *page2["items"]]
+        assert all_items == [
             {
                 "source_name": "LAP-001",
                 "employee_id": "EMP-1",
@@ -3599,13 +3650,39 @@ def test_dedicated_calendar_publisher_identity_reads_only_minimized_approved_abs
                 "to_date": "2026-06-02",
                 "half_day": False,
                 "half_day_date": None,
-            }
+            },
+            {
+                "source_name": "LAP-006",
+                "employee_id": "EMP-3",
+                "display_name": "Sora",
+                "from_date": "2026-06-10",
+                "to_date": "2026-06-10",
+                "half_day": True,
+                "half_day_date": "2026-06-10",
+            },
+            {
+                "source_name": "LAP-007",
+                "employee_id": "EMP-1",
+                "display_name": "Robin",
+                "from_date": "2026-06-12",
+                "to_date": "2026-06-13",
+                "half_day": False,
+                "half_day_date": None,
+            },
         ]
-        raw_payload = json.dumps(payload)
-        for forbidden in ("Private surgery", "Medical Leave", "IBAN-SECRET", "robin@private.invalid", "OtherPerson"):
+        raw_payload = json.dumps([page1, page2])
+        for forbidden in (
+            "Private surgery",
+            "Private clinic",
+            "Medical Leave",
+            "Sick Leave",
+            "IBAN-SECRET",
+            "robin@private.invalid",
+            "OtherPerson",
+        ):
             assert forbidden not in raw_payload
 
-        # Negative probes: generic routes, excluded parameters, cmd override, other company, MCP, writes, and over-privileged Desk User all refused.
+        # Negative probes: generic routes (which return 200 if auth_hooks is removed), excluded params, query & JSON-body cmd overrides, other company, MCP, writes, and over-privileged Desk User all refused.
         assert (
             requests.get(f"{base_url}/api/resource/Leave%20Application", headers=pub_headers, timeout=5).status_code
             == 403
@@ -3621,6 +3698,16 @@ def test_dedicated_calendar_publisher_identity_reads_only_minimized_approved_abs
         )
         assert (
             requests.get(endpoint, params={"cmd": "frappe.client.get_list"}, headers=pub_headers, timeout=5).status_code
+            == 403
+        )
+        assert (
+            requests.get(
+                endpoint,
+                params={"company": "Bound Co"},
+                json={"cmd": "frappe.client.get_list"},
+                headers=pub_headers,
+                timeout=5,
+            ).status_code
             == 403
         )
         assert requests.get(endpoint, params={"company": "Other Co"}, headers=pub_headers, timeout=5).status_code == 403

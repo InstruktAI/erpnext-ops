@@ -17,29 +17,16 @@ PROJECTION_METHOD = "site_blueprint.calendar_source.list_approved_absences"
 PROJECTION_PATH = f"/api/method/{PROJECTION_METHOD}"
 ALLOWED_QUERY_PARAMS = frozenset({"company", "after_name", "page_size", "expected_generation"})
 FORBIDDEN_PUBLISHER_ROLES = frozenset({"System Manager", "Desk User", "Administrator"})
-DEFAULT_PAGE_SIZE = 100
-MAX_PAGE_SIZE = 200
-_SAFE_FIELD_NAME = re.compile(r"^[a-z][a-z0-9_]*$")
-_FORBIDDEN_DISPLAY_FIELDS = frozenset(
+APPROVED_DISPLAY_NAME_FIELDS = frozenset(
     {
-        "personal_email",
-        "company_email",
-        "prefered_email",
-        "cell_number",
-        "emergency_phone_number",
-        "bank_ac_no",
-        "iban",
-        "salary_mode",
-        "ctc",
-        "passport_number",
-        "date_of_birth",
-        "health_details",
-        "user_id",
-        "description",
-        "reason",
-        "leave_type",
+        "first_name",
+        "preferred_name",
+        "nickname",
+        "calendar_display_name",
     }
 )
+DEFAULT_PAGE_SIZE = 100
+MAX_PAGE_SIZE = 200
 _GENERATION_HEX = re.compile(r"^[0-9a-f]{64}$")
 
 
@@ -49,6 +36,11 @@ if TYPE_CHECKING:
 
 else:
     _whitelist = frappe.whitelist
+
+
+def _throw(message: str, exc_type: object) -> NoReturn:
+    frappe.throw(frappe._(message), exc_type)
+    raise AssertionError(message)  # pragma: no cover — frappe.throw always raises
 
 
 def _get_current_user() -> str:
@@ -67,6 +59,12 @@ def _get_user_roles(user: str) -> set[str]:
 def _get_active_request() -> object | None:
     local = getattr(frappe, "local", None)
     return getattr(local, "request", None)
+
+
+def _get_form_dict() -> Mapping[str, object] | None:
+    local = getattr(frappe, "local", None)
+    form_dict = getattr(local, "form_dict", None)
+    return form_dict if isinstance(form_dict, Mapping) else None
 
 
 def _normalize_fqdn(raw: str) -> str:
@@ -106,12 +104,8 @@ def _read_binding(user: str) -> tuple[str, str, str]:
         _throw("Bound accounting company is missing", frappe.PermissionError)
     if not isinstance(configured_site, str) or not configured_site.strip():
         _throw("Bound site FQDN is missing", frappe.PermissionError)
-    if (
-        not isinstance(display_field, str)
-        or not _SAFE_FIELD_NAME.match(display_field)
-        or display_field in _FORBIDDEN_DISPLAY_FIELDS
-    ):
-        _throw("Approved display-name field policy is missing or forbidden", frappe.PermissionError)
+    if not isinstance(display_field, str) or display_field not in APPROVED_DISPLAY_NAME_FIELDS:
+        _throw("Approved display-name field policy is missing or not in the allowlist", frappe.PermissionError)
 
     canonical_site = _resolve_site_fqdn()
     expected_site = _normalize_fqdn(configured_site)
@@ -120,41 +114,45 @@ def _read_binding(user: str) -> tuple[str, str, str]:
     return company.strip(), canonical_site, display_field
 
 
+def _check_mapping_keys(params: Mapping[str, object], *, source_label: str) -> None:
+    if "cmd" in params:
+        _throw(f"Alternate cmd dispatch in {source_label} is forbidden for calendar publisher", frappe.PermissionError)
+    unknown = set(params.keys()) - ALLOWED_QUERY_PARAMS
+    if unknown:
+        _throw(
+            f"Unexpected parameters in {source_label} are forbidden for calendar publisher",
+            frappe.PermissionError,
+        )
+
+
 def _enforce_request_confinement(request: object | None) -> None:
-    """Enforce GET-only path, no cmd override, and strict query-parameter allowlist."""
+    """Enforce GET-only path, empty body, no cmd override across args/form/JSON/form_dict, and allowlisted params."""
     if request is None:
-        frappe.throw(frappe._("Direct HTTP request context is required"), frappe.PermissionError)
+        _throw("Direct HTTP request context is required", frappe.PermissionError)
     method = str(getattr(request, "method", "")).upper()
     path = str(getattr(request, "path", ""))
     args = getattr(request, "args", None)
     form = getattr(request, "form", None)
+    raw_data = getattr(request, "data", b"")
+
     if method != "GET":
-        frappe.throw(
-            frappe._("Calendar publisher integration identity is restricted to GET requests"),
-            frappe.PermissionError,
-        )
+        _throw("Calendar publisher integration identity is restricted to GET requests", frappe.PermissionError)
     if path != PROJECTION_PATH:
-        frappe.throw(
-            frappe._("Calendar publisher integration identity may only call the approved-absence projection endpoint"),
+        _throw(
+            "Calendar publisher integration identity may only call the approved-absence projection endpoint",
             frappe.PermissionError,
         )
     if isinstance(form, Mapping) and len(form) > 0:
-        frappe.throw(
-            frappe._("Form parameters are forbidden for calendar publisher requests"),
-            frappe.PermissionError,
-        )
+        _throw("Form parameters are forbidden for calendar publisher requests", frappe.PermissionError)
+    if isinstance(raw_data, (bytes, bytearray)) and len(raw_data) > 0:
+        _throw("Request bodies are forbidden for calendar publisher GET requests", frappe.PermissionError)
+    if isinstance(raw_data, str) and raw_data.strip():
+        _throw("Request bodies are forbidden for calendar publisher GET requests", frappe.PermissionError)
     if isinstance(args, Mapping):
-        if "cmd" in args:
-            frappe.throw(
-                frappe._("Alternate cmd dispatch is forbidden for calendar publisher requests"),
-                frappe.PermissionError,
-            )
-        unknown = set(args.keys()) - ALLOWED_QUERY_PARAMS
-        if unknown:
-            frappe.throw(
-                frappe._("Unexpected query parameters are forbidden for calendar publisher requests"),
-                frappe.PermissionError,
-            )
+        _check_mapping_keys(args, source_label="query")
+    form_dict = _get_form_dict()
+    if form_dict is not None:
+        _check_mapping_keys(form_dict, source_label="form_dict")
 
 
 def restrict_calendar_publisher_request() -> None:
@@ -166,16 +164,8 @@ def restrict_calendar_publisher_request() -> None:
     if CALENDAR_PUBLISHER_ROLE not in roles:
         return
     if roles & FORBIDDEN_PUBLISHER_ROLES:
-        frappe.throw(
-            frappe._("Calendar publisher identity must not hold Desk or administrative roles"),
-            frappe.PermissionError,
-        )
+        _throw("Calendar publisher identity must not hold Desk or administrative roles", frappe.PermissionError)
     _enforce_request_confinement(_get_active_request())
-
-
-def _throw(message: str, exc_type: object) -> NoReturn:
-    frappe.throw(frappe._(message), exc_type)
-    raise AssertionError(message)  # pragma: no cover — frappe.throw always raises
 
 
 def _parse_page_size(raw: object) -> int:
@@ -192,10 +182,10 @@ def _parse_page_size(raw: object) -> int:
 
 def _as_iso_date(value: object, field_label: str) -> str:
     if value is None:
-        frappe.throw(frappe._(f"Missing required {field_label}"), frappe.ValidationError)
+        _throw(f"Missing required {field_label}", frappe.ValidationError)
     text = str(value).strip()
     if not re.match(r"^\d{4}-\d{2}-\d{2}$", text):
-        frappe.throw(frappe._(f"Invalid date format for {field_label}"), frappe.ValidationError)
+        _throw(f"Invalid date format for {field_label}", frappe.ValidationError)
     return text
 
 
@@ -214,27 +204,21 @@ def list_approved_absences(
     """Return a minimized, generation-bound keyset page of submitted approved leave applications."""
     user = _get_current_user()
     if not user or user in {"Guest", "Administrator"}:
-        frappe.throw(frappe._("Dedicated calendar publisher identity is required"), frappe.PermissionError)
+        _throw("Dedicated calendar publisher identity is required", frappe.PermissionError)
     roles = _get_user_roles(user)
     if CALENDAR_PUBLISHER_ROLE not in roles or (roles & FORBIDDEN_PUBLISHER_ROLES):
-        frappe.throw(
-            frappe._("Caller does not hold an exclusively scoped calendar publisher identity"),
-            frappe.PermissionError,
-        )
+        _throw("Caller does not hold an exclusively scoped calendar publisher identity", frappe.PermissionError)
     _enforce_request_confinement(_get_active_request())
 
     bound_company, site_fqdn, display_name_field = _read_binding(user)
     if company is not None and company.strip() != bound_company:
-        frappe.throw(
-            frappe._("Requested accounting company does not match bound company"),
-            frappe.PermissionError,
-        )
+        _throw("Requested accounting company does not match bound company", frappe.PermissionError)
 
     limit = _parse_page_size(page_size)
     if expected_generation is not None and not _GENERATION_HEX.match(expected_generation):
-        frappe.throw(frappe._("Invalid expected_generation digest"), frappe.ValidationError)
+        _throw("Invalid expected_generation digest", frappe.ValidationError)
     if after_name is not None and not after_name.strip():
-        frappe.throw(frappe._("Invalid after_name cursor"), frappe.ValidationError)
+        _throw("Invalid after_name cursor", frappe.ValidationError)
 
     raw_leaves: object = frappe.get_all(
         "Leave Application",
@@ -280,10 +264,7 @@ def list_approved_absences(
             )
         display_name = str(employee_record.get(display_name_field) or "").strip()
         if not display_name:
-            frappe.throw(
-                frappe._("Approved employee display name is missing"),
-                frappe.ValidationError,
-            )
+            _throw("Approved employee display name is missing", frappe.ValidationError)
         from_date = _as_iso_date(row.get("from_date"), "from_date")
         to_date = _as_iso_date(row.get("to_date"), "to_date")
         half_day = bool(row.get("half_day"))
@@ -304,7 +285,7 @@ def list_approved_absences(
     projected.sort(key=lambda item: str(item["source_name"]))
     generation = _compute_generation(projected)
     if expected_generation is not None and generation != expected_generation:
-        frappe.throw(frappe._("generation_mismatch"), frappe.ValidationError)
+        _throw("generation_mismatch", frappe.ValidationError)
 
     cursor = after_name.strip() if after_name is not None else None
     remaining = [item for item in projected if cursor is None or str(item["source_name"]) > cursor]
@@ -316,6 +297,7 @@ def list_approved_absences(
         "site_fqdn": site_fqdn,
         "company": bound_company,
         "authenticated_user": user,
+        "display_name_field": display_name_field,
         "generation": generation,
         "total_count": len(projected),
         "has_more": has_more,

@@ -1,5 +1,7 @@
 """Dedicated read-only ERPNext source client, negative-access verifier, and generation-bound pager."""
 
+import json
+import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import date
@@ -7,6 +9,14 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import requests
+from tenacity import (
+    RetryError,
+    Retrying,
+    retry_if_exception_type,
+    retry_if_result,
+    stop_after_attempt,
+    wait_exponential_jitter,
+)
 
 from calendar_publisher.models import (
     SOURCE_CONTRACT_VERSION,
@@ -31,6 +41,7 @@ _ALLOWED_ITEM_KEYS = frozenset(
     }
 )
 _MAX_SCAN_PAGES = 200
+_RETRYABLE_STATUS_CODES = frozenset({429, 502, 503, 504})
 
 
 @dataclass(frozen=True)
@@ -54,8 +65,6 @@ def load_erp_api_credentials(path: Path) -> ErpApiCredentials:
         raise AuthorizationError("ERPNext API token slot is empty")
     if raw.startswith("{"):
         try:
-            import json  # noqa: PLC0415 — stdlib JSON parsing for optional structured slot format
-
             parsed: object = json.loads(raw)
         except ValueError as exc:
             raise AuthorizationError("ERPNext API token slot contains invalid JSON") from exc
@@ -94,6 +103,10 @@ def _parse_iso_date(value: object, field_name: str) -> date:
         raise PermissionCheckError(f"ERPNext source item field '{field_name}' is not a valid ISO date") from exc
 
 
+def _is_retryable_response(response: object) -> bool:
+    return isinstance(response, requests.Response) and response.status_code in _RETRYABLE_STATUS_CODES
+
+
 class ErpNextSourceClient:
     """Read-only HTTP client for the site_blueprint approved-absence projection contract."""
 
@@ -105,7 +118,7 @@ class ErpNextSourceClient:
         sleep_fn: Callable[[float], None] | None = None,
     ) -> None:
         self._config = config
-        self._sleep = sleep_fn or (lambda _s: None)
+        self._sleep = sleep_fn or time.sleep
         self._session = requests.Session()
         self._session.headers.update(
             {
@@ -123,38 +136,44 @@ class ErpNextSourceClient:
     def close(self) -> None:
         self._session.close()
 
-    def _request(
+    def _get(
         self,
-        method: str,
         path: str,
         *,
         params: Mapping[str, str | int] | None = None,
-        json_body: Mapping[str, object] | None = None,
     ) -> requests.Response:
         url = f"{self._config.erpnext_base_url}{path}"
         attempts = max(1, self._config.max_retries + 1)
-        last_exc: Exception | None = None
-        for attempt in range(attempts):
+        retrying = Retrying(
+            stop=stop_after_attempt(attempts),
+            wait=wait_exponential_jitter(multiplier=0.25, max=4.0),
+            retry=retry_if_exception_type(requests.RequestException) | retry_if_result(_is_retryable_response),
+            sleep=self._sleep,
+            reraise=True,
+        )
+
+        def _call() -> requests.Response:
             self.api_calls += 1
-            try:
-                response = self._session.request(
-                    method,
-                    url,
-                    params=params,
-                    json=json_body,
-                    timeout=self._config.request_timeout_seconds,
-                )
-            except requests.RequestException as exc:
-                last_exc = exc
-                if attempt + 1 < attempts:
-                    self._sleep(min(4.0, 0.25 * (2**attempt)))
-                    continue
-                raise TransientOperationError("ERPNext source unreachable") from exc
-            if response.status_code in {429, 502, 503, 504} and attempt + 1 < attempts:
-                self._sleep(min(4.0, 0.25 * (2**attempt)))
-                continue
-            return response
-        raise TransientOperationError("ERPNext source request exhausted retries") from last_exc
+            return self._session.get(
+                url,
+                params=params,
+                timeout=self._config.request_timeout_seconds,
+                allow_redirects=False,
+            )
+
+        try:
+            response = retrying(_call)
+        except RetryError as exc:
+            last = exc.last_attempt.result() if not exc.last_attempt.failed else None
+            if isinstance(last, requests.Response):
+                response = last
+            else:
+                raise TransientOperationError("ERPNext source retries exhausted") from exc
+        except requests.RequestException as exc:
+            raise TransientOperationError("ERPNext source unreachable") from exc
+        if 300 <= response.status_code < 400:
+            raise PermissionCheckError("ERPNext source unexpectedly redirected credential-bearing request")
+        return response
 
     def fetch_approved_absences(self) -> SourceSnapshot:
         """Fetch a complete, generation-consistent paginated snapshot of submitted approved leaves."""
@@ -167,6 +186,7 @@ class ErpNextSourceClient:
         site_fqdn = ""
         company = ""
         authenticated_user = ""
+        display_name_field = ""
 
         for _ in range(_MAX_SCAN_PAGES):
             params: dict[str, str | int] = {
@@ -178,15 +198,15 @@ class ErpNextSourceClient:
             if generation is not None:
                 params["expected_generation"] = generation
 
-            response = self._request("GET", PROJECTION_ENDPOINT_PATH, params=params)
+            response = self._get(PROJECTION_ENDPOINT_PATH, params=params)
             if response.status_code == 401:
                 raise AuthorizationError("ERPNext source rejected integration credentials (401)")
             if response.status_code == 403:
                 raise PermissionCheckError("ERPNext source denied approved-absence projection (403)")
             if response.status_code in {409, 417}:
                 raise TransientOperationError("ERPNext source snapshot changed during paginated scan")
-            if response.status_code >= 500:
-                raise TransientOperationError(f"ERPNext source server error ({response.status_code})")
+            if response.status_code >= 500 or response.status_code == 429:
+                raise TransientOperationError(f"ERPNext source transient error ({response.status_code})")
             if response.status_code != 200:
                 raise PermissionCheckError(f"ERPNext source returned unexpected HTTP {response.status_code}")
 
@@ -197,12 +217,15 @@ class ErpNextSourceClient:
             resp_site = str(payload.get("site_fqdn") or "").strip().lower()
             resp_company = str(payload.get("company") or "").strip()
             resp_user = str(payload.get("authenticated_user") or "").strip()
+            resp_field = str(payload.get("display_name_field") or "").strip()
             if resp_site != self._config.site_fqdn:
                 raise PermissionCheckError("ERPNext source site_fqdn does not match configured site")
             if resp_company != self._config.accounting_company:
                 raise PermissionCheckError("ERPNext source company does not match configured accounting company")
             if resp_user != self._config.expected_source_user:
                 raise PermissionCheckError("ERPNext source authenticated_user does not match dedicated identity")
+            if resp_field != self._config.expected_display_name_field:
+                raise PermissionCheckError("ERPNext source display_name_field does not match approved policy")
 
             resp_gen = str(payload.get("generation") or "").strip()
             raw_total = payload.get("total_count")
@@ -214,6 +237,7 @@ class ErpNextSourceClient:
                 site_fqdn = resp_site
                 company = resp_company
                 authenticated_user = resp_user
+                display_name_field = resp_field
             elif resp_gen != generation or raw_total != expected_total:
                 raise TransientOperationError("ERPNext source snapshot drifted mid-scan")
 
@@ -266,6 +290,7 @@ class ErpNextSourceClient:
                     site_fqdn=site_fqdn,
                     company=company,
                     authenticated_user=authenticated_user,
+                    display_name_field=display_name_field,
                     generation=generation,
                     total_count=expected_total,
                     absences=tuple(absences),
@@ -283,41 +308,34 @@ class ErpNextSourceClient:
         raise TransientOperationError("ERPNext source scan exceeded maximum bounded page count")
 
     def verify_source_access(self) -> SourceSnapshot:
-        """Prove positive binding and negative-access denial of excluded records, routes, companies, and writes."""
+        """Prove positive binding and read-only negative-access denial without issuing any ERP write requests."""
         snapshot = self.fetch_approved_absences()
 
-        negative_probes: tuple[tuple[str, str, str, Mapping[str, str] | None, Mapping[str, object] | None], ...] = (
-            ("generic Leave Application list", "GET", "/api/resource/Leave%20Application", None, None),
-            ("generic Employee list", "GET", "/api/resource/Employee", None, None),
-            ("generic Event list", "GET", "/api/resource/Event", None, None),
-            ("generic Timesheet list", "GET", "/api/resource/Timesheet", None, None),
+        negative_get_probes: tuple[tuple[str, str, Mapping[str, str] | None], ...] = (
+            ("generic Leave Application list", "/api/resource/Leave%20Application", None),
+            ("generic Employee list", "/api/resource/Employee", None),
+            ("generic Event list", "/api/resource/Event", None),
+            ("generic Timesheet list", "/api/resource/Timesheet", None),
             (
                 "excluded field query parameter",
-                "GET",
                 PROJECTION_ENDPOINT_PATH,
                 {"company": self._config.accounting_company, "fields": '["description","leave_type"]'},
-                None,
             ),
             (
                 "alternate cmd dispatch override",
-                "GET",
                 PROJECTION_ENDPOINT_PATH,
                 {"cmd": "frappe.client.get_list"},
-                None,
             ),
             (
                 "foreign accounting company",
-                "GET",
                 PROJECTION_ENDPOINT_PATH,
                 {"company": f"{self._config.accounting_company} (Forbidden Probe)"},
-                None,
             ),
-            ("MCP endpoint", "POST", "/api/v2/mcp", None, {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}),
-            ("write attempt", "POST", "/api/resource/Event", None, {"subject": "negative-access-probe"}),
+            ("MCP GET endpoint", "/api/v2/mcp", None),
         )
 
-        for label, method, path, params, body in negative_probes:
-            resp = self._request(method, path, params=params, json_body=body)
+        for label, path, params in negative_get_probes:
+            resp = self._get(path, params=params)
             if resp.status_code not in {403, 405}:
                 raise PermissionCheckError(
                     f"negative source-access check failed: '{label}' returned HTTP {resp.status_code} instead of 403/405"

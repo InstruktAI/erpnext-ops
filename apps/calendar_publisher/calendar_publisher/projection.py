@@ -317,6 +317,13 @@ def _event_matches_desired(observed: ObservedEvent, desired: DesiredOccurrence) 
         and observed.start_date == desired.start_date.isoformat()
         and observed.end_date == desired.end_date_exclusive.isoformat()
         and observed.description == ""
+        and observed.location == ""
+        and observed.source_url == ""
+        and observed.attachments_count == 0
+        and not observed.has_conference_data
+        and observed.visibility == "default"
+        and observed.transparency == "opaque"
+        and observed.recurrence_count == 0
         and observed.attendees_count == 0
         and not observed.use_default_reminders
         and observed.reminder_overrides_count == 0

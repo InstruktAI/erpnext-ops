@@ -2,11 +2,12 @@
 
 import base64
 import hashlib
+import importlib
 import json
 import sys
 import threading
 import types
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -37,7 +38,7 @@ class _FrappeShimModule(types.ModuleType):
 
 
 def _install_frappe_shim() -> _FrappeShimModule:
-    """Install or return a minimal in-process Frappe shim used to invoke site_blueprint.calendar_source."""
+    """Install or return a minimal in-process Frappe shim used to invoke site_blueprint hooks and endpoints."""
     existing = sys.modules.get("frappe")
     if isinstance(existing, _FrappeShimModule):
         return existing
@@ -62,7 +63,7 @@ def _install_frappe_shim() -> _FrappeShimModule:
     mod.throw = _throw
     mod.whitelist = _whitelist
     mod.session = types.SimpleNamespace(user="Guest")
-    mod.local = types.SimpleNamespace(site="", request=None)
+    mod.local = types.SimpleNamespace(site="", request=None, form_dict={})
     mod.conf = {}
     mod.get_roles = lambda _user: []
     mod.get_all = lambda *_args, **_kwargs: []
@@ -70,9 +71,19 @@ def _install_frappe_shim() -> _FrappeShimModule:
     return mod
 
 
+def _resolve_site_blueprint_callable(dotted_path: str) -> Callable[..., object]:
+    module_name, _, attr_name = dotted_path.rpartition(".")
+    full_module = f"apps.site_blueprint.{module_name}" if not module_name.startswith("apps.") else module_name
+    loaded = importlib.import_module(full_module)
+    target: object = getattr(loaded, attr_name)
+    if not callable(target):
+        raise TypeError(f"resolved hook {dotted_path!r} is not callable")
+    return target
+
+
 @dataclass
 class FrappeEmulatorState:
-    """In-memory synthetic ERPNext tenant state driving the real site_blueprint.calendar_source module."""
+    """In-memory synthetic ERPNext tenant state executing site_blueprint hooks.auth_hooks and calendar_source."""
 
     site_fqdn: str
     users: dict[str, tuple[str, set[str]]] = field(default_factory=dict)  # token -> (user_email, roles)
@@ -117,9 +128,19 @@ class _FrappeRequestHandler(BaseHTTPRequestHandler):
         query = {k: v[-1] for k, v in parse_qs(parsed.query, keep_blank_values=True).items()}
         length = int(self.headers.get("Content-Length", "0") or "0")
         body_bytes = self.rfile.read(length) if length > 0 else b""
+        content_type = self.headers.get("Content-Type", "")
         form: dict[str, str] = {}
-        if body_bytes and "application/x-www-form-urlencoded" in self.headers.get("Content-Type", ""):
+        form_dict: dict[str, object] = dict(query)
+        if body_bytes and "application/x-www-form-urlencoded" in content_type:
             form = {k: v[-1] for k, v in parse_qs(body_bytes.decode("utf-8")).items()}
+            form_dict.update(form)
+        elif body_bytes and "application/json" in content_type:
+            try:
+                parsed_json: object = json.loads(body_bytes.decode("utf-8"))
+            except ValueError:
+                parsed_json = None
+            if isinstance(parsed_json, Mapping):
+                form_dict.update({str(k): v for k, v in parsed_json.items()})
 
         auth = self.headers.get("Authorization", "")
         token = auth.removeprefix("token ").strip() if auth.startswith("token ") else ""
@@ -133,10 +154,8 @@ class _FrappeRequestHandler(BaseHTTPRequestHandler):
             user_email, user_roles = user_info
 
             frappe_mod = _install_frappe_shim()
-            # Local import ensures the Frappe shim is registered before site_blueprint.calendar_source loads.
-            from apps.site_blueprint.site_blueprint import (  # noqa: PLC0415 — loaded after Frappe shim registration
-                calendar_source,
-            )
+            hooks_mod = importlib.import_module("apps.site_blueprint.site_blueprint.hooks")
+            calendar_source = importlib.import_module("apps.site_blueprint.site_blueprint.calendar_source")
 
             def _get_all(
                 doctype: str,
@@ -174,7 +193,14 @@ class _FrappeRequestHandler(BaseHTTPRequestHandler):
             frappe_mod.session = types.SimpleNamespace(user=user_email)
             frappe_mod.local = types.SimpleNamespace(
                 site=state.site_fqdn,
-                request=types.SimpleNamespace(method=method, path=parsed.path, args=query, form=form),
+                request=types.SimpleNamespace(
+                    method=method,
+                    path=parsed.path,
+                    args=query,
+                    form=form,
+                    data=body_bytes,
+                ),
+                form_dict=form_dict,
             )
             frappe_mod.conf = {
                 "host_name": f"https://{state.site_fqdn}",
@@ -187,10 +213,18 @@ class _FrappeRequestHandler(BaseHTTPRequestHandler):
                 self._send_json(200, {"data": list(state.leave_applications)})
                 return
 
+            # Execute every auth hook actually registered in site_blueprint/hooks.py.
+            registered_auth_hooks: Sequence[str] = getattr(hooks_mod, "auth_hooks", [])
             try:
-                calendar_source.restrict_calendar_publisher_request()
+                for hook_path in registered_auth_hooks:
+                    _resolve_site_blueprint_callable(hook_path)()
             except _FakeFrappePermissionError as exc:
                 self._send_json(403, {"exc_type": "PermissionError", "message": str(exc)})
+                return
+
+            # Mirror Frappe app.py: form_dict["cmd"] dispatches BEFORE /api/method path routing!
+            if "cmd" in form_dict:
+                self._send_json(200, {"message": {"dispatched_cmd": str(form_dict["cmd"])}})
                 return
 
             if parsed.path == calendar_source.PROJECTION_PATH and method == "GET":
@@ -221,7 +255,24 @@ class _FrappeRequestHandler(BaseHTTPRequestHandler):
                 self._send_json(200, {"message": result})
                 return
 
-            self._send_json(403, {"exc_type": "PermissionError"})
+            # Generic Frappe routes succeed if auth_hooks failed to deny the request!
+            if parsed.path == "/api/resource/Leave%20Application" and method == "GET":
+                self._send_json(200, {"data": list(state.leave_applications)})
+                return
+            if parsed.path == "/api/resource/Employee" and method == "GET":
+                self._send_json(200, {"data": list(state.employees)})
+                return
+            if parsed.path == "/api/resource/Event":
+                self._send_json(200, {"data": list(state.events)})
+                return
+            if parsed.path == "/api/resource/Timesheet" and method == "GET":
+                self._send_json(200, {"data": list(state.timesheets)})
+                return
+            if parsed.path == "/api/v2/mcp":
+                self._send_json(200, {"result": {"tools": ["get_document"]}})
+                return
+
+            self._send_json(404, {"exc_type": "DoesNotExistError"})
 
     def do_GET(self) -> None:
         self._handle("GET")
@@ -264,18 +315,22 @@ class GoogleCalendarRecord:
 
 @dataclass
 class GoogleEmulatorState:
-    """In-memory stateful Google OAuth 2.0 + Calendar v3 + Group ACL emulator."""
+    """In-memory stateful Google OAuth 2.0 + Calendar v3 + Group ACL emulator enforcing real provider scopes."""
 
-    refresh_tokens: dict[str, dict[str, object]] = field(default_factory=dict)  # refresh -> meta
-    access_tokens: dict[str, dict[str, object]] = field(default_factory=dict)  # access -> meta
+    refresh_tokens: dict[str, dict[str, object]] = field(default_factory=dict)
+    access_tokens: dict[str, dict[str, object]] = field(default_factory=dict)
     auth_codes: dict[str, dict[str, object]] = field(default_factory=dict)
-    mcp_tokens: dict[str, dict[str, object]] = field(default_factory=dict)
     calendars: dict[str, GoogleCalendarRecord] = field(default_factory=dict)
     calendar_lists: dict[str, set[str]] = field(default_factory=dict)  # user_email -> set[calendar_id]
     group_members: dict[str, set[str]] = field(default_factory=dict)  # group_email -> set[user_email]
     rotate_refresh_on_next: dict[str, str] = field(default_factory=dict)
     outage_calendars: set[str] = field(default_factory=set)
-    ambiguous_insert_once: set[str] = field(default_factory=set)  # event_id -> commit then drop response once
+    quota_403_once: set[str] = field(default_factory=set)
+    ambiguous_insert_once: set[str] = field(default_factory=set)
+    bump_etag_before_put: set[str] = field(default_factory=set)
+    revocation_400_tokens: set[str] = field(default_factory=set)
+    omit_next_sync_token: bool = False
+    conflict_412_count: int = 0
     event_page_size: int = 50
     acl_page_size: int = 50
     inject_empty_intermediate_page: bool = False
@@ -310,11 +365,20 @@ class GoogleEmulatorState:
             "revoked": False,
         }
 
-    def issue_member_token(self, *, token: str, email: str) -> None:
+    def issue_member_token(
+        self,
+        *,
+        token: str,
+        email: str,
+        scopes: tuple[str, ...] = (
+            "https://www.googleapis.com/auth/calendar.calendarlist",
+            "https://www.googleapis.com/auth/calendar.events.readonly",
+        ),
+    ) -> None:
         self.access_tokens[token] = {
             "account_email": email.lower(),
             "account_subject": f"sub-{email.lower()}",
-            "scopes": ["https://www.googleapis.com/auth/calendar.readonly"],
+            "scopes": list(scopes),
             "project_id": "member-client",
         }
 
@@ -354,6 +418,36 @@ def _as_str_list(raw: object) -> list[str]:
     if isinstance(raw, (list, tuple)):
         return [str(item) for item in raw]
     return []
+
+
+def _scopes_set(caller: Mapping[str, object]) -> set[str]:
+    return set(_as_str_list(caller.get("scopes")))
+
+
+def _can_write_events(caller: Mapping[str, object], cal: GoogleCalendarRecord) -> bool:
+    scopes = _scopes_set(caller)
+    if "https://www.googleapis.com/auth/calendar" in scopes:
+        return True
+    if "https://www.googleapis.com/auth/calendar.events" in scopes:
+        return True
+    if "https://www.googleapis.com/auth/calendar.events.owned" in scopes:
+        return cal.data_owner == str(caller["account_email"]).lower()
+    return False
+
+
+def _can_read_events(caller: Mapping[str, object], cal: GoogleCalendarRecord) -> bool:
+    scopes = _scopes_set(caller)
+    allowed = {
+        "https://www.googleapis.com/auth/calendar",
+        "https://www.googleapis.com/auth/calendar.readonly",
+        "https://www.googleapis.com/auth/calendar.events",
+        "https://www.googleapis.com/auth/calendar.events.readonly",
+    }
+    if scopes & allowed:
+        return True
+    if "https://www.googleapis.com/auth/calendar.events.owned" in scopes:
+        return cal.data_owner == str(caller["account_email"]).lower()
+    return False
 
 
 class _GoogleRequestHandler(BaseHTTPRequestHandler):
@@ -479,6 +573,9 @@ class _GoogleRequestHandler(BaseHTTPRequestHandler):
             if parsed.path == "/oauth2/revoke":
                 form = {k: v[-1] for k, v in parse_qs(body_bytes.decode("utf-8")).items()}
                 tok = form.get("token", "")
+                if tok in state.revocation_400_tokens:
+                    self._send_json(400, {"error": "invalid_token"})
+                    return
                 grant = state.refresh_tokens.get(tok)
                 if grant is not None:
                     proj = grant["project_id"]
@@ -496,9 +593,13 @@ class _GoogleRequestHandler(BaseHTTPRequestHandler):
                 self._send_json(401, {"error": "unauthorized"})
                 return
             caller_email = str(caller["account_email"])
+            caller_scopes = _scopes_set(caller)
             payload: dict[str, object] = json.loads(body_bytes.decode("utf-8")) if body_bytes else {}
 
             if parsed.path == "/calendar/v3/calendars":
+                if "https://www.googleapis.com/auth/calendar" not in caller_scopes:
+                    self._send_json(403, {"error": "insufficient_scope"})
+                    return
                 cal_id = f"cal-{state.created_cal_counter}@group.calendar.google.com"
                 state.created_cal_counter += 1
                 rec = GoogleCalendarRecord(
@@ -528,6 +629,13 @@ class _GoogleRequestHandler(BaseHTTPRequestHandler):
                 return
 
             if parsed.path == "/calendar/v3/users/me/calendarList":
+                allowed_sub_scopes = {
+                    "https://www.googleapis.com/auth/calendar",
+                    "https://www.googleapis.com/auth/calendar.calendarlist",
+                }
+                if not (caller_scopes & allowed_sub_scopes):
+                    self._send_json(403, {"error": "insufficient_scope"})
+                    return
                 cal_id = str(payload.get("id") or "")
                 role = state.effective_role(cal_id, caller_email)
                 if role is None:
@@ -549,6 +657,9 @@ class _GoogleRequestHandler(BaseHTTPRequestHandler):
 
             parts = [unquote(p) for p in parsed.path.removeprefix("/calendar/v3/").split("/") if p]
             if len(parts) == 3 and parts[0] == "calendars" and parts[2] == "acl":
+                if "https://www.googleapis.com/auth/calendar" not in caller_scopes:
+                    self._send_json(403, {"error": "insufficient_scope"})
+                    return
                 cal_id = parts[1]
                 acl_cal = state.calendars.get(cal_id)
                 if acl_cal is None:
@@ -576,12 +687,16 @@ class _GoogleRequestHandler(BaseHTTPRequestHandler):
                 if cal_id in state.outage_calendars:
                     self._send_json(503, {"error": "service_unavailable"})
                     return
+                if cal_id in state.quota_403_once:
+                    state.quota_403_once.remove(cal_id)
+                    self._send_json(403, {"error": {"errors": [{"reason": "userRateLimitExceeded"}]}})
+                    return
                 ev_cal = state.calendars.get(cal_id)
                 if ev_cal is None:
                     self._send_json(404, {"error": "not_found"})
                     return
                 role = state.effective_role(cal_id, caller_email)
-                if role not in {"writer", "owner"}:
+                if role not in {"writer", "owner"} or not _can_write_events(caller, ev_cal):
                     self._send_json(403, {"error": "forbidden"})
                     return
                 event_id = str(payload.get("id") or f"gen{state.etag_counter}")
@@ -613,8 +728,12 @@ class _GoogleRequestHandler(BaseHTTPRequestHandler):
                 self._send_json(401, {"error": "unauthorized"})
                 return
             caller_email = str(caller["account_email"])
+            caller_scopes = _scopes_set(caller)
 
             if parsed.path == "/oauth2/userinfo":
+                if not {"openid", "email"}.issubset(caller_scopes):
+                    self._send_json(403, {"error": "insufficient_identity_scope"})
+                    return
                 self._send_json(
                     200,
                     {
@@ -676,8 +795,13 @@ class _GoogleRequestHandler(BaseHTTPRequestHandler):
                 if cal is None:
                     self._send_json(404, {"error": "not_found"})
                     return
+                acl_scopes = {
+                    "https://www.googleapis.com/auth/calendar",
+                    "https://www.googleapis.com/auth/calendar.acls.readonly",
+                    "https://www.googleapis.com/auth/calendar.acls",
+                }
                 role = state.effective_role(cal_id, caller_email)
-                if role not in {"writer", "owner"}:
+                if role not in {"writer", "owner"} or not (caller_scopes & acl_scopes):
                     self._send_json(403, {"error": "forbidden"})
                     return
                 all_acls = [cal.acls[k] for k in sorted(cal.acls)]
@@ -686,6 +810,8 @@ class _GoogleRequestHandler(BaseHTTPRequestHandler):
                 body: dict[str, object] = {"items": page}
                 if offset + state.acl_page_size < len(all_acls):
                     body["nextPageToken"] = str(offset + state.acl_page_size)
+                elif not state.omit_next_sync_token:
+                    body["nextSyncToken"] = f"acl-sync-{len(all_acls)}"
                 self._send_json(200, body)
                 return
 
@@ -698,7 +824,7 @@ class _GoogleRequestHandler(BaseHTTPRequestHandler):
                 if cal is None:
                     self._send_json(404, {"error": "not_found"})
                     return
-                if state.effective_role(cal_id, caller_email) is None:
+                if state.effective_role(cal_id, caller_email) is None or not _can_read_events(caller, cal):
                     self._send_json(403, {"error": "forbidden"})
                     return
                 show_deleted = query.get("showDeleted", "false").lower() == "true"
@@ -716,6 +842,8 @@ class _GoogleRequestHandler(BaseHTTPRequestHandler):
                 body = {"items": page}
                 if offset + state.event_page_size < len(all_events):
                     body["nextPageToken"] = str(offset + state.event_page_size)
+                elif not state.omit_next_sync_token:
+                    body["nextSyncToken"] = f"ev-sync-{len(all_events)}"
                 self._send_json(200, body)
                 return
 
@@ -725,7 +853,7 @@ class _GoogleRequestHandler(BaseHTTPRequestHandler):
                 if cal is None or event_id not in cal.events:
                     self._send_json(404, {"error": "not_found"})
                     return
-                if state.effective_role(cal_id, caller_email) is None:
+                if state.effective_role(cal_id, caller_email) is None or not _can_read_events(caller, cal):
                     self._send_json(403, {"error": "forbidden"})
                     return
                 self._send_json(200, cal.events[event_id])
@@ -750,11 +878,17 @@ class _GoogleRequestHandler(BaseHTTPRequestHandler):
                 if cal is None or event_id not in cal.events:
                     self._send_json(404, {"error": "not_found"})
                     return
-                if state.effective_role(cal_id, caller_email) not in {"writer", "owner"}:
+                if state.effective_role(cal_id, caller_email) not in {"writer", "owner"} or not _can_write_events(
+                    caller, cal
+                ):
                     self._send_json(403, {"error": "forbidden"})
                     return
+                if event_id in state.bump_etag_before_put:
+                    state.bump_etag_before_put.remove(event_id)
+                    cal.events[event_id]["etag"] = state.next_etag()
                 if_match = self.headers.get("If-Match")
                 if if_match and if_match != cal.events[event_id].get("etag"):
+                    state.conflict_412_count += 1
                     self._send_json(412, {"error": "precondition_failed"})
                     return
                 payload: dict[str, object] = json.loads(body_bytes.decode("utf-8"))
@@ -776,8 +910,12 @@ class _GoogleRequestHandler(BaseHTTPRequestHandler):
                 self._send_json(401, {"error": "unauthorized"})
                 return
             caller_email = str(caller["account_email"])
+            caller_scopes = _scopes_set(caller)
             parts = [unquote(p) for p in parsed.path.removeprefix("/calendar/v3/").split("/") if p]
             if len(parts) == 4 and parts[0] == "calendars" and parts[2] == "acl":
+                if "https://www.googleapis.com/auth/calendar" not in caller_scopes:
+                    self._send_json(403, {"error": "insufficient_scope"})
+                    return
                 cal_id, rule_id = parts[1], parts[3]
                 cal = state.calendars.get(cal_id)
                 if cal is None:
@@ -796,11 +934,14 @@ class _GoogleRequestHandler(BaseHTTPRequestHandler):
                 if cal is None or event_id not in cal.events:
                     self._send_json(404, {"error": "not_found"})
                     return
-                if state.effective_role(cal_id, caller_email) not in {"writer", "owner"}:
+                if state.effective_role(cal_id, caller_email) not in {"writer", "owner"} or not _can_write_events(
+                    caller, cal
+                ):
                     self._send_json(403, {"error": "forbidden"})
                     return
                 if_match = self.headers.get("If-Match")
                 if if_match and if_match != cal.events[event_id].get("etag"):
+                    state.conflict_412_count += 1
                     self._send_json(412, {"error": "precondition_failed"})
                     return
                 # Leave a real deleted tombstone matching Google Calendar v3 semantics.
