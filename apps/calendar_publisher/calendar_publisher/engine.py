@@ -4,6 +4,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from calendar_publisher.crypto import (
     EnvelopeContext,
@@ -25,21 +26,34 @@ from calendar_publisher.models import (
     AbsenceMappingConfig,
     ActionKind,
     ApiCallCounts,
+    AuthorizationError,
     BoundedResult,
+    CivilSpan,
     CommandName,
     CommandOutcome,
     ConfigValidationError,
+    DesiredOccurrence,
     ExitCode,
     FailureClass,
+    MappingConfig,
+    ObservedEvent,
     PublisherConfig,
     PublisherError,
     PublisherState,
     RedactedAlert,
     ResultStatus,
     RunMetrics,
+    SourceAbsence,
+    SourceUnavailableError,
+    TimedSpan,
     load_config,
 )
-from calendar_publisher.projection import plan_cleanup, plan_reconciliation, project_absence_occurrences
+from calendar_publisher.projection import (
+    plan_cleanup,
+    plan_reconciliation,
+    project_absence_occurrences,
+    project_source_entries,
+)
 from calendar_publisher.source_erpnext import ErpNextSourceClient, load_erp_api_credentials
 from calendar_publisher.state_and_alerts import (
     AlertSink,
@@ -75,7 +89,7 @@ def _iso_now(now_fn: Callable[[], datetime]) -> str:
 def _format_preview_lines(
     *,
     company_key: str,
-    mapping: AbsenceMappingConfig,
+    mapping: MappingConfig,
     created: int,
     updated: int,
     deleted: int,
@@ -92,6 +106,25 @@ def _format_preview_lines(
     ]
     lines.extend(entries)
     return lines
+
+
+def _preview_span(span: CivilSpan | TimedSpan | None, timezone: str) -> str:
+    if span is None:
+        return "[unreadable time)"
+    if isinstance(span, CivilSpan):
+        return f"[{span.start.isoformat()}..{span.end_exclusive.isoformat()})"
+    zone = ZoneInfo(timezone)
+    return f"[{span.start.astimezone(zone).isoformat()}..{span.end.astimezone(zone).isoformat()})"
+
+
+def _preview_entry(symbol: str, desired: DesiredOccurrence, timezone: str) -> list[str]:
+    details = [f"      {line}" for line in desired.description.splitlines()]
+    return [f"  {symbol} {_preview_span(desired.span, timezone)} {desired.summary}", *details]
+
+
+def _preview_removal(observed: ObservedEvent, timezone: str) -> str:
+    """Name an entry by date and ID only: its text comes from the provider and may have been edited."""
+    return f"  - {_preview_span(observed.span, timezone)} managed entry (id={observed.event_id})"
 
 
 def _build_token_manager(
@@ -158,6 +191,59 @@ def _load_runtime_credentials(
     return source_client, grant_client, ownership_key
 
 
+def _load_desired(
+    source_client: ErpNextSourceClient,
+    config: PublisherConfig,
+    mappings: tuple[MappingConfig, ...],
+    *,
+    ownership_key: bytes,
+) -> dict[str, tuple[DesiredOccurrence, ...] | PublisherError]:
+    """Read every source the mappings need, before any calendar is touched.
+
+    A refused or changing source concerns only the mappings that publish it, so its failure is
+    returned in their place. An unreachable site or a rejected login concerns them all and raises.
+    """
+    loaded: dict[str, tuple[DesiredOccurrence, ...] | PublisherError] = {}
+    absences: tuple[SourceAbsence, ...] | None = None
+    for mapping in mappings:
+        try:
+            if isinstance(mapping, AbsenceMappingConfig):
+                if absences is None:
+                    absences = source_client.fetch_approved_absences()
+                loaded[mapping.mapping_id] = project_absence_occurrences(
+                    absences,
+                    ownership_key=ownership_key,
+                    company_key=config.company_key,
+                    site_fqdn=config.site_fqdn,
+                    accounting_company=config.accounting_company,
+                    mapping=mapping,
+                )
+            else:
+                loaded[mapping.mapping_id] = project_source_entries(
+                    source_client.fetch_entries(mapping),
+                    ownership_key=ownership_key,
+                    company_key=config.company_key,
+                    site_fqdn=config.site_fqdn,
+                    accounting_company=config.accounting_company,
+                    mapping=mapping,
+                )
+        except (SourceUnavailableError, AuthorizationError):
+            raise
+        except PublisherError as exc:
+            exc.mapping_id = mapping.mapping_id
+            loaded[mapping.mapping_id] = exc
+    return loaded
+
+
+def _desired_or_raise(
+    loaded: dict[str, tuple[DesiredOccurrence, ...] | PublisherError], mapping: MappingConfig
+) -> tuple[DesiredOccurrence, ...]:
+    outcome = loaded[mapping.mapping_id]
+    if isinstance(outcome, PublisherError):
+        raise outcome
+    return outcome
+
+
 def _emit_alert(
     sink: AlertSink,
     *,
@@ -186,6 +272,7 @@ def execute_command(
     paths: RuntimePaths,
     *,
     dry_run: bool = False,
+    cleanup_mapping_id: str | None = None,
     new_envelope_key_file: Path | None = None,
     alert_sink: AlertSink | None = None,
     now_fn: Callable[[], datetime] | None = None,
@@ -246,6 +333,7 @@ def execute_command(
                     config,
                     paths,
                     dry_run=dry_run,
+                    only_mapping_id=cleanup_mapping_id,
                     sink=sink,
                     now_fn=clock,
                     now_iso=now_iso,
@@ -388,17 +476,11 @@ def _run_check(
         sleep_fn=sleep_fn,
     )
     try:
-        snapshot = source_client.verify_source_access()
+        loaded = _load_desired(source_client, config, config.mappings, ownership_key=ownership_key)
+        source_client.verify_negative_access()
         for mapping in config.mappings:
+            _desired_or_raise(loaded, mapping)
             provider.verify_destination(mapping.destination, mapping_id=mapping.mapping_id)
-            _ = project_absence_occurrences(
-                snapshot.absences,
-                ownership_key=ownership_key,
-                company_key=config.company_key,
-                site_fqdn=config.site_fqdn,
-                accounting_company=config.accounting_company,
-                mapping=mapping,
-            )
     except PublisherError as exc:
         alert, delivered = _emit_alert(
             sink,
@@ -473,17 +555,10 @@ def _run_preview(
     created = updated = deleted = unchanged = 0
     preview_lines: list[str] = []
     try:
-        snapshot = source_client.fetch_approved_absences()
+        loaded = _load_desired(source_client, config, config.mappings, ownership_key=ownership_key)
         for mapping in config.mappings:
+            desired = _desired_or_raise(loaded, mapping)
             provider.verify_destination(mapping.destination, mapping_id=mapping.mapping_id)
-            desired = project_absence_occurrences(
-                snapshot.absences,
-                ownership_key=ownership_key,
-                company_key=config.company_key,
-                site_fqdn=config.site_fqdn,
-                accounting_company=config.accounting_company,
-                mapping=mapping,
-            )
             observed = provider.list_events(mapping.destination.calendar_id, mapping_id=mapping.mapping_id)
             plan = plan_reconciliation(
                 desired,
@@ -493,35 +568,22 @@ def _run_preview(
                 site_fqdn=config.site_fqdn,
                 accounting_company=config.accounting_company,
                 mapping=mapping,
-                allow_deletions=snapshot.complete,
             )
             m_created = m_updated = m_deleted = m_unchanged = 0
             entry_lines: list[str] = []
             for action in plan.actions:
                 if action.kind is ActionKind.CREATE and action.desired is not None:
                     m_created += 1
-                    entry_lines.append(
-                        f"  + [{action.desired.start_date.isoformat()}..{action.desired.end_date_exclusive.isoformat()}) "
-                        f"{action.desired.summary}"
-                    )
+                    entry_lines.extend(_preview_entry("+", action.desired, config.timezone))
                 elif action.kind is ActionKind.UPDATE and action.desired is not None:
                     m_updated += 1
-                    entry_lines.append(
-                        f"  ~ [{action.desired.start_date.isoformat()}..{action.desired.end_date_exclusive.isoformat()}) "
-                        f"{action.desired.summary}"
-                    )
+                    entry_lines.extend(_preview_entry("~", action.desired, config.timezone))
                 elif action.kind is ActionKind.DELETE and action.observed is not None:
                     m_deleted += 1
-                    entry_lines.append(
-                        f"  - [{action.observed.start_date}..{action.observed.end_date}) "
-                        f"managed absence entry (id={action.observed.event_id})"
-                    )
+                    entry_lines.append(_preview_removal(action.observed, config.timezone))
                 elif action.kind is ActionKind.UNCHANGED and action.desired is not None:
                     m_unchanged += 1
-                    entry_lines.append(
-                        f"  = [{action.desired.start_date.isoformat()}..{action.desired.end_date_exclusive.isoformat()}) "
-                        f"{action.desired.summary}"
-                    )
+                    entry_lines.extend(_preview_entry("=", action.desired, config.timezone))
             created += m_created
             updated += m_updated
             deleted += m_deleted
@@ -632,7 +694,7 @@ def _run_sync(
 
     try:
         try:
-            snapshot = source_client.fetch_approved_absences()
+            loaded = _load_desired(source_client, config, enabled_mappings, ownership_key=ownership_key)
         except PublisherError as exc:
             alert, delivered = _emit_alert(
                 sink,
@@ -664,15 +726,8 @@ def _run_sync(
 
         for mapping in enabled_mappings:
             try:
+                desired = _desired_or_raise(loaded, mapping)
                 provider.verify_destination(mapping.destination, mapping_id=mapping.mapping_id)
-                desired = project_absence_occurrences(
-                    snapshot.absences,
-                    ownership_key=ownership_key,
-                    company_key=config.company_key,
-                    site_fqdn=config.site_fqdn,
-                    accounting_company=config.accounting_company,
-                    mapping=mapping,
-                )
                 observed = provider.list_events(mapping.destination.calendar_id, mapping_id=mapping.mapping_id)
                 plan = plan_reconciliation(
                     desired,
@@ -682,7 +737,6 @@ def _run_sync(
                     site_fqdn=config.site_fqdn,
                     accounting_company=config.accounting_company,
                     mapping=mapping,
-                    allow_deletions=snapshot.complete,
                 )
                 for action in plan.actions:
                     if action.kind is ActionKind.CREATE and action.desired is not None:
@@ -797,11 +851,15 @@ def _run_cleanup(
     paths: RuntimePaths,
     *,
     dry_run: bool,
+    only_mapping_id: str | None,
     sink: AlertSink,
     now_fn: Callable[[], datetime],
     now_iso: str,
     sleep_fn: Callable[[float], None] | None,
 ) -> CommandOutcome:
+    mappings = tuple(m for m in config.mappings if only_mapping_id in (None, m.mapping_id))
+    if not mappings:
+        raise ConfigValidationError(f"no configured mapping is named '{only_mapping_id}'")
     prior_state = load_state(paths.state_dir)
     ownership_key = read_key_file(paths.credentials_dir / CREDENTIAL_SLOT_OWNERSHIP_KEY)
     grant_client = _build_token_manager(config, paths, now_fn=now_fn)
@@ -820,7 +878,7 @@ def _run_cleanup(
     worst_failure: PublisherError | None = None
 
     try:
-        for mapping in config.mappings:
+        for mapping in mappings:
             try:
                 observed = provider.list_events(mapping.destination.calendar_id, mapping_id=mapping.mapping_id)
                 plan = plan_cleanup(
@@ -837,10 +895,7 @@ def _run_cleanup(
                     if action.kind is ActionKind.DELETE and action.observed is not None:
                         if dry_run:
                             m_deleted += 1
-                            entry_lines.append(
-                                f"  - [{action.observed.start_date}..{action.observed.end_date}) "
-                                f"managed absence entry (id={action.observed.event_id})"
-                            )
+                            entry_lines.append(_preview_removal(action.observed, config.timezone))
                         else:
                             provider.delete_event_conditional(
                                 mapping.destination.calendar_id,

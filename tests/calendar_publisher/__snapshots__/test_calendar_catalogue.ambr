@@ -1,0 +1,444 @@
+# serializer version: 1
+# name: test_appointment_calendar_keeps_local_times_and_leaves_out_absences
+  list([
+    dict({
+      'description': '',
+      'end': dict({
+        'dateTime': '2026-01-31T17:00:00+01:00',
+        'timeZone': 'Europe/Amsterdam',
+      }),
+      'start': dict({
+        'dateTime': '2026-01-31T16:00:00+01:00',
+        'timeZone': 'Europe/Amsterdam',
+      }),
+      'summary': 'Appointment: EV-MONTHLY subject',
+    }),
+    dict({
+      'description': '',
+      'end': dict({
+        'dateTime': '2026-02-28T17:00:00+01:00',
+        'timeZone': 'Europe/Amsterdam',
+      }),
+      'start': dict({
+        'dateTime': '2026-02-28T16:00:00+01:00',
+        'timeZone': 'Europe/Amsterdam',
+      }),
+      'summary': 'Appointment: EV-MONTHLY subject',
+    }),
+    dict({
+      'description': '',
+      'end': dict({
+        'dateTime': '2026-03-10T10:30:00+01:00',
+        'timeZone': 'Europe/Amsterdam',
+      }),
+      'start': dict({
+        'dateTime': '2026-03-10T09:30:00+01:00',
+        'timeZone': 'Europe/Amsterdam',
+      }),
+      'summary': 'Appointment: EV-SINGLE subject',
+    }),
+    dict({
+      'description': '',
+      'end': dict({
+        'dateTime': '2026-03-31T17:00:00+02:00',
+        'timeZone': 'Europe/Amsterdam',
+      }),
+      'start': dict({
+        'dateTime': '2026-03-31T16:00:00+02:00',
+        'timeZone': 'Europe/Amsterdam',
+      }),
+      'summary': 'Appointment: EV-MONTHLY subject',
+    }),
+    dict({
+      'description': '',
+      'end': dict({
+        'dateTime': '2026-04-30T17:00:00+02:00',
+        'timeZone': 'Europe/Amsterdam',
+      }),
+      'start': dict({
+        'dateTime': '2026-04-30T16:00:00+02:00',
+        'timeZone': 'Europe/Amsterdam',
+      }),
+      'summary': 'Appointment: EV-MONTHLY subject',
+    }),
+  ])
+# ---
+# name: test_assignment_calendar_never_shows_todo_text_or_personnel_records
+  list([
+    dict({
+      'description': '''
+        Assigned to: Noor
+        Reference: Sales Order SO-1
+        Open in ERPNext: https://erp.harbour.invalid/desk/sales-order/SO-1
+      ''',
+      'end': dict({
+        'date': '2026-04-09',
+      }),
+      'start': dict({
+        'date': '2026-04-08',
+      }),
+      'summary': 'Assignment',
+    }),
+    dict({
+      'description': '''
+        Assigned to: Noor
+        Reference: Sales Order SO-2
+        Open in ERPNext: https://erp.harbour.invalid/desk/sales-order/SO-2
+      ''',
+      'end': dict({
+        'date': '2026-04-10',
+      }),
+      'start': dict({
+        'date': '2026-04-09',
+      }),
+      'summary': 'Assignment',
+    }),
+  ])
+# ---
+# name: test_closure_calendar_shows_only_the_dates_the_company_chose
+  list([
+    dict({
+      'description': '',
+      'end': dict({
+        'date': '2026-04-07',
+      }),
+      'start': dict({
+        'date': '2026-04-06',
+      }),
+      'summary': 'Closed: Easter Monday',
+    }),
+    dict({
+      'description': '',
+      'end': dict({
+        'date': '2026-12-25',
+      }),
+      'start': dict({
+        'date': '2026-12-24',
+      }),
+      'summary': 'Closed (half day): Christmas Eve',
+    }),
+    dict({
+      'description': '',
+      'end': dict({
+        'date': '2026-12-26',
+      }),
+      'start': dict({
+        'date': '2026-12-25',
+      }),
+      'summary': 'Closed: Christmas Day',
+    }),
+  ])
+# ---
+# name: test_delivery_calendar_shows_goods_still_to_arrive_on_the_confirmed_date
+  list([
+    dict({
+      'description': 'Reference: PO-1',
+      'end': dict({
+        'date': '2026-04-02',
+      }),
+      'start': dict({
+        'date': '2026-04-01',
+      }),
+      'summary': 'Expected delivery: Dock Supplies',
+    }),
+    dict({
+      'description': 'Reference: PO-1',
+      'end': dict({
+        'date': '2026-04-09',
+      }),
+      'start': dict({
+        'date': '2026-04-08',
+      }),
+      'summary': 'Expected delivery: Dock Supplies',
+    }),
+    dict({
+      'description': 'Reference: PO-2',
+      'end': dict({
+        'date': '2026-04-21',
+      }),
+      'start': dict({
+        'date': '2026-04-20',
+      }),
+      'summary': 'Expected delivery: Dock Supplies',
+    }),
+  ])
+# ---
+# name: test_payables_calendar_words_held_instalments_as_on_hold[held]
+  list([
+    dict({
+      'description': 'Reference: PINV-OPEN',
+      'end': dict({
+        'date': '2026-04-16',
+      }),
+      'start': dict({
+        'date': '2026-04-15',
+      }),
+      'summary': 'Payable due: Dock Supplies',
+    }),
+    dict({
+      'description': 'Reference: PINV-HELD',
+      'end': dict({
+        'date': '2026-04-21',
+      }),
+      'start': dict({
+        'date': '2026-04-20',
+      }),
+      'summary': 'Payable due (on hold): Crane Rental',
+    }),
+    dict({
+      'description': 'Reference: PINV-HELD',
+      'end': dict({
+        'date': '2026-05-21',
+      }),
+      'start': dict({
+        'date': '2026-05-20',
+      }),
+      'summary': 'Payable due (on hold): Crane Rental',
+    }),
+  ])
+# ---
+# name: test_payables_calendar_words_held_instalments_as_on_hold[released]
+  list([
+    dict({
+      'description': 'Reference: PINV-OPEN',
+      'end': dict({
+        'date': '2026-04-16',
+      }),
+      'start': dict({
+        'date': '2026-04-15',
+      }),
+      'summary': 'Payable due: Dock Supplies',
+    }),
+    dict({
+      'description': 'Reference: PINV-HELD',
+      'end': dict({
+        'date': '2026-04-21',
+      }),
+      'start': dict({
+        'date': '2026-04-20',
+      }),
+      'summary': 'Payable due: Crane Rental',
+    }),
+    dict({
+      'description': 'Reference: PINV-HELD',
+      'end': dict({
+        'date': '2026-05-21',
+      }),
+      'start': dict({
+        'date': '2026-05-20',
+      }),
+      'summary': 'Payable due: Crane Rental',
+    }),
+  ])
+# ---
+# name: test_project_calendar_shows_and_follows_only_selected_projects
+  list([
+    dict({
+      'description': 'Customer: Quay Works',
+      'end': dict({
+        'date': '2026-04-11',
+      }),
+      'start': dict({
+        'date': '2026-04-06',
+      }),
+      'summary': 'Project: PROJ-1 title',
+    }),
+    dict({
+      'description': '',
+      'end': dict({
+        'date': '2026-05-05',
+      }),
+      'start': dict({
+        'date': '2026-05-04',
+      }),
+      'summary': 'Project: PROJ-2 title',
+    }),
+  ])
+# ---
+# name: test_receivables_calendar_shows_the_instalments_a_payment_left_open
+  list([
+    dict({
+      'description': '''
+        Reference: SINV-1
+        Amount: 50.00 EUR
+        Open in ERPNext: https://erp.harbour.invalid/desk/sales-invoice/SINV-1
+      ''',
+      'end': dict({
+        'date': '2026-05-01',
+      }),
+      'start': dict({
+        'date': '2026-04-30',
+      }),
+      'summary': 'Receivable due: Quay Works',
+    }),
+    dict({
+      'description': '''
+        Reference: SINV-1
+        Amount: 100.00 EUR
+        Open in ERPNext: https://erp.harbour.invalid/desk/sales-invoice/SINV-1
+      ''',
+      'end': dict({
+        'date': '2026-06-01',
+      }),
+      'start': dict({
+        'date': '2026-05-31',
+      }),
+      'summary': 'Receivable due: Quay Works',
+    }),
+  ])
+# ---
+# name: test_task_calendar_separates_planned_work_from_deadlines
+  list([
+    dict({
+      'description': 'Project: PROJ-1 title',
+      'end': dict({
+        'date': '2026-04-07',
+      }),
+      'start': dict({
+        'date': '2026-04-06',
+      }),
+      'summary': 'Task deadline: TASK-CLOCK subject',
+    }),
+    dict({
+      'description': 'Project: PROJ-1 title',
+      'end': dict({
+        'dateTime': '2026-04-06T12:30:00+02:00',
+        'timeZone': 'Europe/Amsterdam',
+      }),
+      'start': dict({
+        'dateTime': '2026-04-06T08:00:00+02:00',
+        'timeZone': 'Europe/Amsterdam',
+      }),
+      'summary': 'Task: TASK-CLOCK subject',
+    }),
+    dict({
+      'description': '',
+      'end': dict({
+        'date': '2026-04-10',
+      }),
+      'start': dict({
+        'date': '2026-04-07',
+      }),
+      'summary': 'Task: TASK-DAYS subject',
+    }),
+    dict({
+      'description': '',
+      'end': dict({
+        'date': '2026-04-10',
+      }),
+      'start': dict({
+        'date': '2026-04-09',
+      }),
+      'summary': 'Task deadline: TASK-DAYS subject',
+    }),
+    dict({
+      'description': '',
+      'end': dict({
+        'date': '2026-04-16',
+      }),
+      'start': dict({
+        'date': '2026-04-15',
+      }),
+      'summary': 'Task deadline: TASK-DUE subject',
+    }),
+  ])
+# ---
+# name: test_two_companies_run_the_same_release_with_different_catalogues[harbour calendars]
+  list([
+    dict({
+      'description': 'Reference: SINV-1',
+      'end': dict({
+        'date': '2026-05-01',
+      }),
+      'start': dict({
+        'date': '2026-04-30',
+      }),
+      'summary': 'Receivable due: Quay Works',
+    }),
+    dict({
+      'description': '',
+      'end': dict({
+        'date': '2026-04-11',
+      }),
+      'start': dict({
+        'date': '2026-04-06',
+      }),
+      'summary': 'Project: PROJ-1 title',
+    }),
+  ])
+# ---
+# name: test_two_companies_run_the_same_release_with_different_catalogues[harbour.invalid preview]
+  '''
+  Company: harbour
+  Mapping: receivables (enabled=true)
+  Destination: receivables@harbour.invalid (ownership=owned)
+  Audience: receivables (groups=receivables-readers@harbour.invalid)
+  Planned: create=1 update=0 delete=0 unchanged=0 unrelated_preserved=0
+    + [2026-04-30..2026-05-01) Receivable due: Quay Works
+        Reference: SINV-1
+  Company: harbour
+  Mapping: projects (enabled=true)
+  Destination: projects@harbour.invalid (ownership=owned)
+  Audience: projects (groups=projects-readers@harbour.invalid)
+  Planned: create=1 update=0 delete=0 unchanged=0 unrelated_preserved=0
+    + [2026-04-06..2026-04-11) Project: PROJ-1 title
+  
+  '''
+# ---
+# name: test_two_companies_run_the_same_release_with_different_catalogues[orchard calendar]
+  list([
+    dict({
+      'description': '',
+      'end': dict({
+        'dateTime': '2026-03-10T10:30:00-04:00',
+        'timeZone': 'America/New_York',
+      }),
+      'start': dict({
+        'dateTime': '2026-03-10T09:30:00-04:00',
+        'timeZone': 'America/New_York',
+      }),
+      'summary': 'Appointment: EV-ORCHARD subject',
+    }),
+  ])
+# ---
+# name: test_two_companies_run_the_same_release_with_different_catalogues[orchard.invalid preview]
+  '''
+  Company: orchard
+  Mapping: appointments (enabled=true)
+  Destination: appointments@orchard.invalid (ownership=owned)
+  Audience: appointments (groups=appointments-readers@orchard.invalid)
+  Planned: create=1 update=0 delete=0 unchanged=0 unrelated_preserved=0
+    + [2026-03-10T09:30:00-04:00..2026-03-10T10:30:00-04:00) Appointment: EV-ORCHARD subject
+  
+  '''
+# ---
+# name: test_visit_calendar_shows_each_outstanding_visit_and_follows_an_amendment
+  list([
+    dict({
+      'description': '''
+        Item: Heat pump
+        Assigned to: Service team
+      ''',
+      'end': dict({
+        'date': '2026-06-02',
+      }),
+      'start': dict({
+        'date': '2026-06-01',
+      }),
+      'summary': 'Maintenance visit: Quay Works',
+    }),
+    dict({
+      'description': '''
+        Item: Heat pump
+        Assigned to: Service team
+      ''',
+      'end': dict({
+        'date': '2026-09-02',
+      }),
+      'start': dict({
+        'date': '2026-09-01',
+      }),
+      'summary': 'Maintenance visit: Quay Works',
+    }),
+  ])
+# ---

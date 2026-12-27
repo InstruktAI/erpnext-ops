@@ -1,24 +1,31 @@
-"""Provider-independent absence projection, opaque ownership identity, tombstone succession, and planning."""
+"""Provider-independent projection, opaque ownership identity, tombstone succession, and planning."""
 
 import base64
 import hashlib
 import hmac
 import json
 from collections.abc import Mapping, Sequence
-from datetime import date, timedelta
+from datetime import timedelta
 
 from calendar_publisher.models import (
     MANAGED_BY_TAG,
     AbsenceMappingConfig,
     ActionKind,
+    CivilSpan,
     ConfigValidationError,
     DesiredOccurrence,
+    EntryDetail,
+    EntryMappingConfig,
+    EntrySegment,
+    MappingConfig,
     ObservedEvent,
     PlannedAction,
     ProviderUncertaintyError,
     ReconciliationPlan,
     SegmentRole,
     SourceAbsence,
+    SourceEntry,
+    TimedSpan,
 )
 
 PROP_MANAGED_BY = "managed_by"
@@ -32,6 +39,22 @@ PROP_OWNERSHIP_MAC = "ownership_mac"
 _B32HEX_ALPHABET = "0123456789abcdefghijklmnopqrstuv"
 _B32_STANDARD = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
 _TO_B32HEX = str.maketrans(_B32_STANDARD, _B32HEX_ALPHABET)
+
+_SEGMENT_WORDING: Mapping[EntrySegment, str] = {
+    EntrySegment.HALF_DAY: "(half day)",
+    EntrySegment.DEADLINE: "deadline",
+    EntrySegment.REQUIRED_BY: "(required date)",
+    EntrySegment.ON_HOLD: "(on hold)",
+}
+# Title always leads the summary. A party is described only beside a title, which only projects have.
+_DESCRIBED_DETAILS: Mapping[EntryDetail, str] = {
+    EntryDetail.PARTY: "Customer",
+    EntryDetail.PROJECT: "Project",
+    EntryDetail.ITEM: "Item",
+    EntryDetail.ASSIGNEE: "Assigned to",
+    EntryDetail.REFERENCE: "Reference",
+    EntryDetail.AMOUNT: "Amount",
+}
 
 
 def _hmac_hex(key: bytes, payload: str) -> str:
@@ -81,6 +104,32 @@ def derive_logical_key(
     return _hmac_hex(ownership_key, f"occurrence:{canonical}")[:40]
 
 
+def derive_entry_logical_key(
+    ownership_key: bytes,
+    *,
+    company_key: str,
+    site_fqdn: str,
+    accounting_company: str,
+    mapping: EntryMappingConfig,
+    entry_key: str,
+) -> str:
+    """Derive the stable opaque identity of a granted-source entry, independent of dates and text."""
+    canonical = json.dumps(
+        {
+            "accounting_company": accounting_company,
+            "calendar_id": mapping.destination.calendar_id,
+            "company_key": company_key,
+            "entry_key": entry_key,
+            "kind": mapping.kind.value,
+            "mapping_id": mapping.mapping_id,
+            "site_fqdn": site_fqdn.lower(),
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    return _hmac_hex(ownership_key, f"occurrence:{canonical}")[:40]
+
+
 def derive_provider_event_id(ownership_key: bytes, *, logical_key: str, incarnation: int = 0) -> str:
     """Derive a deterministic Google Calendar v3 valid base32hex event ID ([a-v0-9])."""
     if incarnation < 0:
@@ -90,17 +139,20 @@ def derive_provider_event_id(ownership_key: bytes, *, logical_key: str, incarnat
     return f"ecp{encoded}"
 
 
-def compute_content_hash(*, summary: str, start_date: date, end_date_exclusive: date) -> str:
-    """Compute a deterministic digest of the sanitized event content."""
-    canonical = json.dumps(
-        {
-            "end_date": end_date_exclusive.isoformat(),
-            "start_date": start_date.isoformat(),
-            "summary": summary,
-        },
-        sort_keys=True,
-        separators=(",", ":"),
-    )
+def compute_content_hash(*, summary: str, span: CivilSpan | TimedSpan, description: str = "") -> str:
+    """Compute a deterministic digest of the sanitized event content.
+
+    The digest is stored on every published event, so an all-day event without a description
+    keeps the form it had before clock times and descriptions existed.
+    """
+    content = {"summary": summary}
+    if isinstance(span, CivilSpan):
+        content |= {"start_date": span.start.isoformat(), "end_date": span.end_exclusive.isoformat()}
+    else:
+        content |= {"start": span.start.isoformat(), "end": span.end.isoformat()}
+    if description:
+        content["description"] = description
+    canonical = json.dumps(content, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:32]
 
 
@@ -242,7 +294,8 @@ def project_absence_occurrences(
                 mapping_id=mapping.mapping_id,
             )
 
-        segments: list[tuple[SegmentRole, date, date, str]] = []
+        segments: list[tuple[SegmentRole, CivilSpan, str]] = []
+        day_after = absence.to_date + timedelta(days=1)
         full_summary = f"{display_name} {mapping.away_label.value}"
         partial_summary = f"{display_name} {mapping.partial_day_label.value}"
 
@@ -252,7 +305,7 @@ def project_absence_occurrences(
                     "approved leave record has half_day_date set while half_day is false",
                     mapping_id=mapping.mapping_id,
                 )
-            segments.append((SegmentRole.FULL, absence.from_date, absence.to_date + timedelta(days=1), full_summary))
+            segments.append((SegmentRole.FULL, CivilSpan(absence.from_date, day_after), full_summary))
         else:
             half_date = absence.half_day_date
             if half_date is None or half_date < absence.from_date or half_date > absence.to_date:
@@ -261,19 +314,13 @@ def project_absence_occurrences(
                     mapping_id=mapping.mapping_id,
                 )
             if absence.from_date < half_date:
-                segments.append((SegmentRole.FULL_BEFORE, absence.from_date, half_date, full_summary))
-            segments.append((SegmentRole.PARTIAL, half_date, half_date + timedelta(days=1), partial_summary))
+                segments.append((SegmentRole.FULL_BEFORE, CivilSpan(absence.from_date, half_date), full_summary))
+            after_half = half_date + timedelta(days=1)
+            segments.append((SegmentRole.PARTIAL, CivilSpan(half_date, after_half), partial_summary))
             if half_date < absence.to_date:
-                segments.append(
-                    (
-                        SegmentRole.FULL_AFTER,
-                        half_date + timedelta(days=1),
-                        absence.to_date + timedelta(days=1),
-                        full_summary,
-                    )
-                )
+                segments.append((SegmentRole.FULL_AFTER, CivilSpan(after_half, day_after), full_summary))
 
-        for role, start_date, end_exclusive, summary in segments:
+        for role, span, summary in segments:
             logical_key = derive_logical_key(
                 ownership_key,
                 company_key=company_key,
@@ -290,25 +337,62 @@ def project_absence_occurrences(
                     mapping_id=mapping.mapping_id,
                 )
             seen_logical_keys.add(logical_key)
-            content_hash = compute_content_hash(
-                summary=summary,
-                start_date=start_date,
-                end_date_exclusive=end_exclusive,
-            )
             desired.append(
                 DesiredOccurrence(
                     logical_key=logical_key,
                     mapping_id=mapping.mapping_id,
-                    source_name=absence.source_name,
-                    segment_role=role,
                     summary=summary,
-                    start_date=start_date,
-                    end_date_exclusive=end_exclusive,
-                    content_hash=content_hash,
+                    span=span,
+                    content_hash=compute_content_hash(summary=summary, span=span),
                 )
             )
-    desired.sort(key=lambda item: (item.start_date, item.end_date_exclusive, item.logical_key))
-    return tuple(desired)
+    return _in_calendar_order(desired)
+
+
+def project_source_entries(
+    entries: Sequence[SourceEntry],
+    *,
+    ownership_key: bytes,
+    company_key: str,
+    site_fqdn: str,
+    accounting_company: str,
+    mapping: EntryMappingConfig,
+) -> tuple[DesiredOccurrence, ...]:
+    """Word the entries of a granted source with the mapping's label and the details the grant permits."""
+    desired: list[DesiredOccurrence] = []
+    for entry in entries:
+        details = dict(entry.details)
+        headline = details.pop(EntryDetail.TITLE, "") or details.pop(EntryDetail.PARTY, "")
+        label = mapping.label.value
+        if entry.segment is not None:
+            label = f"{label} {_SEGMENT_WORDING[entry.segment]}"
+        summary = f"{label}: {headline}" if headline else label
+        lines = [f"{wording}: {details[key]}" for key, wording in _DESCRIBED_DETAILS.items() if details.get(key)]
+        if entry.link_path is not None:
+            lines.append(f"Open in ERPNext: https://{site_fqdn}{entry.link_path}")
+        description = "\n".join(lines)
+        desired.append(
+            DesiredOccurrence(
+                logical_key=derive_entry_logical_key(
+                    ownership_key,
+                    company_key=company_key,
+                    site_fqdn=site_fqdn,
+                    accounting_company=accounting_company,
+                    mapping=mapping,
+                    entry_key=entry.entry_key,
+                ),
+                mapping_id=mapping.mapping_id,
+                summary=summary,
+                span=entry.span,
+                content_hash=compute_content_hash(summary=summary, span=entry.span, description=description),
+                description=description,
+            )
+        )
+    return _in_calendar_order(desired)
+
+
+def _in_calendar_order(desired: list[DesiredOccurrence]) -> tuple[DesiredOccurrence, ...]:
+    return tuple(sorted(desired, key=lambda item: (item.span.start.isoformat(), item.logical_key)))
 
 
 def event_needs_update(desired: DesiredOccurrence, observed: ObservedEvent) -> bool:
@@ -319,9 +403,8 @@ def event_needs_update(desired: DesiredOccurrence, observed: ObservedEvent) -> b
 def _event_matches_desired(observed: ObservedEvent, desired: DesiredOccurrence) -> bool:
     return (
         observed.summary == desired.summary
-        and observed.start_date == desired.start_date.isoformat()
-        and observed.end_date == desired.end_date_exclusive.isoformat()
-        and observed.description == ""
+        and observed.span == desired.span
+        and observed.description == desired.description
         and observed.location == ""
         and observed.source_url == ""
         and observed.attachments_count == 0
@@ -344,8 +427,7 @@ def plan_reconciliation(
     company_key: str,
     site_fqdn: str,
     accounting_company: str,
-    mapping: AbsenceMappingConfig,
-    allow_deletions: bool,
+    mapping: MappingConfig,
 ) -> ReconciliationPlan:
     """Compute a deterministic reconciliation plan from complete source and provider inventories."""
     calendar_id = mapping.destination.calendar_id
@@ -431,22 +513,21 @@ def plan_reconciliation(
                         observed=primary_event,
                     )
                 )
-            if allow_deletions:
-                for dup_event, dup_inc in matches[1:]:
-                    if dup_event.event_id == primary_event.event_id:
-                        raise ProviderUncertaintyError(
-                            "duplicate observation shared event_id with retained occurrence; halting mapping",
-                            mapping_id=mapping.mapping_id,
-                        )
-                    actions.append(
-                        PlannedAction(
-                            kind=ActionKind.DELETE,
-                            logical_key=desired.logical_key,
-                            event_id=dup_event.event_id,
-                            incarnation=dup_inc,
-                            observed=dup_event,
-                        )
+            for dup_event, dup_inc in matches[1:]:
+                if dup_event.event_id == primary_event.event_id:
+                    raise ProviderUncertaintyError(
+                        "duplicate observation shared event_id with retained occurrence; halting mapping",
+                        mapping_id=mapping.mapping_id,
                     )
+                actions.append(
+                    PlannedAction(
+                        kind=ActionKind.DELETE,
+                        logical_key=desired.logical_key,
+                        event_id=dup_event.event_id,
+                        incarnation=dup_inc,
+                        observed=dup_event,
+                    )
+                )
         else:
             start_inc = tombstone_max_incarnation.get(desired.logical_key, -1) + 1
             incarnation = start_inc
@@ -472,22 +553,19 @@ def plan_reconciliation(
                 )
             )
 
-    if allow_deletions:
-        for obsolete_key in sorted(live_by_logical):
-            if obsolete_key in desired_by_logical:
-                continue
-            for obsolete_event, obsolete_inc in sorted(
-                live_by_logical[obsolete_key], key=lambda pair: pair[0].event_id
-            ):
-                actions.append(
-                    PlannedAction(
-                        kind=ActionKind.DELETE,
-                        logical_key=obsolete_key,
-                        event_id=obsolete_event.event_id,
-                        incarnation=obsolete_inc,
-                        observed=obsolete_event,
-                    )
+    for obsolete_key in sorted(live_by_logical):
+        if obsolete_key in desired_by_logical:
+            continue
+        for obsolete_event, obsolete_inc in sorted(live_by_logical[obsolete_key], key=lambda pair: pair[0].event_id):
+            actions.append(
+                PlannedAction(
+                    kind=ActionKind.DELETE,
+                    logical_key=obsolete_key,
+                    event_id=obsolete_event.event_id,
+                    incarnation=obsolete_inc,
+                    observed=obsolete_event,
                 )
+            )
 
     return ReconciliationPlan(
         mapping_id=mapping.mapping_id,
@@ -505,7 +583,7 @@ def plan_cleanup(
     company_key: str,
     site_fqdn: str,
     accounting_company: str,
-    mapping: AbsenceMappingConfig,
+    mapping: MappingConfig,
 ) -> ReconciliationPlan:
     """Plan safe removal of ONLY MAC-verified publisher-owned entries for one mapping."""
     return plan_reconciliation(
@@ -516,5 +594,4 @@ def plan_cleanup(
         site_fqdn=site_fqdn,
         accounting_company=accounting_company,
         mapping=mapping,
-        allow_deletions=True,
     )

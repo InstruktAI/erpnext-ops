@@ -4,7 +4,7 @@ build-backend = "flit_core.buildapi"
 
 [project]
 name = "erpnext-calendar-publisher"
-version = "0.1.0"
+version = "0.2.0"
 description = "Bounded one-way external ERPNext calendar publisher outside Frappe"
 requires-python = ">=3.12"
 dependencies = [

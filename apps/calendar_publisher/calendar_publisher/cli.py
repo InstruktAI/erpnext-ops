@@ -52,6 +52,7 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--envelope-key-file", help="Standalone AES-GCM envelope key file.")
     parser.add_argument("--new-envelope-key-file", help="Replacement AES-GCM key file for rotate-key.")
     parser.add_argument("--dry-run", action="store_true", help="Preview cleanup without deleting events.")
+    parser.add_argument("--mapping", help="Limit cleanup to this one mapping_id.")
     parser.add_argument("--emit-instrukt-alerts", action="store_true", help="Emit failures to `instrukt events alert`.")
     parser.add_argument(
         "--alert-binary", default="instrukt", help="Alert CLI binary when --emit-instrukt-alerts is set."
@@ -69,6 +70,8 @@ def main(
     parser = _build_parser()
     args = parser.parse_args(list(argv) if argv is not None else None)
     environ = env if env is not None else os.environ
+    if args.mapping is not None and args.command != CommandName.CLEANUP.value:
+        parser.error("--mapping applies to cleanup only")
 
     config_file = _resolve_path(args.config, environ, "INSTRUKT_APP_CONFIG_FILE")
     credentials_dir = _resolve_path(args.credentials_dir, environ, "INSTRUKT_APP_CREDENTIALS_DIR")
@@ -122,6 +125,7 @@ def main(
         CommandName(args.command),
         paths,
         dry_run=bool(args.dry_run),
+        cleanup_mapping_id=args.mapping,
         new_envelope_key_file=new_key_file,
         alert_sink=sink,
     )

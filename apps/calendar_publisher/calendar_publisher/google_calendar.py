@@ -3,7 +3,9 @@
 import json
 import time
 from collections.abc import Callable, Mapping
+from datetime import date, datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import httplib2
 from googleapiclient.discovery import build
@@ -27,11 +29,13 @@ from calendar_publisher.models import (
     AuthorizationError,
     CalendarDestination,
     CalendarOwnershipMode,
+    CivilSpan,
     DesiredOccurrence,
     ObservedEvent,
     PermissionCheckError,
     ProviderUncertaintyError,
     PublisherConfig,
+    TimedSpan,
     TransientOperationError,
 )
 from calendar_publisher.projection import (
@@ -81,6 +85,31 @@ def _is_retryable_exception(exc: BaseException) -> bool:
     return False
 
 
+def _parse_observed_span(start: object, end: object) -> CivilSpan | TimedSpan | None:
+    """Return the span an event occupies, or None for a form this publisher never writes."""
+    if not isinstance(start, Mapping) or not isinstance(end, Mapping):
+        return None
+    try:
+        if start.get("date") and end.get("date"):
+            return CivilSpan(date.fromisoformat(str(start["date"])), date.fromisoformat(str(end["date"])))
+        moments = [datetime.fromisoformat(str(side.get("dateTime"))) for side in (start, end)]
+    except ValueError:
+        return None
+    if any(moment.tzinfo is None for moment in moments):
+        return None
+    return TimedSpan(moments[0], moments[1])
+
+
+def _span_body(span: CivilSpan | TimedSpan, timezone: str) -> dict[str, object]:
+    if isinstance(span, CivilSpan):
+        return {"start": {"date": span.start.isoformat()}, "end": {"date": span.end_exclusive.isoformat()}}
+    zone = ZoneInfo(timezone)
+    return {
+        "start": {"dateTime": span.start.astimezone(zone).isoformat(), "timeZone": timezone},
+        "end": {"dateTime": span.end.astimezone(zone).isoformat(), "timeZone": timezone},
+    }
+
+
 def _parse_observed_event(raw: object, *, mapping_id: str) -> ObservedEvent:
     if not isinstance(raw, Mapping):
         raise ProviderUncertaintyError("Google Calendar event item must be a JSON object", mapping_id=mapping_id)
@@ -102,10 +131,6 @@ def _parse_observed_event(raw: object, *, mapping_id: str) -> ObservedEvent:
     raw_recurrence = raw.get("recurrence")
     recurrence_count = len(raw_recurrence) if isinstance(raw_recurrence, list) else 0
 
-    start_obj = raw.get("start")
-    end_obj = raw.get("end")
-    start_date = str(start_obj.get("date")) if isinstance(start_obj, Mapping) and start_obj.get("date") else None
-    end_date = str(end_obj.get("date")) if isinstance(end_obj, Mapping) and end_obj.get("date") else None
     raw_attendees = raw.get("attendees")
     attendees_count = len(raw_attendees) if isinstance(raw_attendees, list) else 0
     raw_reminders = raw.get("reminders")
@@ -126,8 +151,7 @@ def _parse_observed_event(raw: object, *, mapping_id: str) -> ObservedEvent:
         etag=etag,
         status=status,
         summary=summary,
-        start_date=start_date,
-        end_date=end_date,
+        span=_parse_observed_span(raw.get("start"), raw.get("end")),
         description=description,
         attendees_count=attendees_count,
         use_default_reminders=use_default_reminders,
@@ -151,6 +175,7 @@ def _build_event_body(
     calendar_id: str,
     ownership_key: bytes,
     tenant_digest: str,
+    timezone: str,
 ) -> dict[str, object]:
     private_props = build_ownership_properties(
         ownership_key,
@@ -165,10 +190,9 @@ def _build_event_body(
     return {
         "id": event_id,
         "summary": desired.summary,
-        "description": "",
+        "description": desired.description,
         "location": "",
-        "start": {"date": desired.start_date.isoformat()},
-        "end": {"date": desired.end_date_exclusive.isoformat()},
+        **_span_body(desired.span, timezone),
         "attendees": [],
         "attachments": [],
         "conferenceData": None,
@@ -609,6 +633,7 @@ class GoogleCalendarRuntimeAdapter:
                 calendar_id=calendar_id,
                 ownership_key=self._ownership_key,
                 tenant_digest=self._tenant_digest,
+                timezone=self._config.timezone,
             )
 
             def _make_insert_req(b: dict[str, object] = body) -> Any:
@@ -757,6 +782,7 @@ class GoogleCalendarRuntimeAdapter:
                 calendar_id=calendar_id,
                 ownership_key=self._ownership_key,
                 tenant_digest=self._tenant_digest,
+                timezone=self._config.timezone,
             )
             etag_to_match = current.etag
             ev_id_to_update = current.event_id

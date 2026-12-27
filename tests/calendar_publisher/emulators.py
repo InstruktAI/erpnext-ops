@@ -14,7 +14,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
-from urllib.parse import parse_qs, unquote, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 _FIELDS_ITEMS_RE = re.compile(r"items\(([^)]+)\)")
 
@@ -39,6 +39,7 @@ class _FrappeShimModule(types.ModuleType):
     conf: dict[str, object]
     get_roles: Any
     get_all: Any
+    db: Any
 
 
 def _install_frappe_shim() -> _FrappeShimModule:
@@ -72,8 +73,26 @@ def _install_frappe_shim() -> _FrappeShimModule:
     mod.conf = {}
     mod.get_roles = lambda _user: []
     mod.get_all = lambda *_args, **_kwargs: []
+    # Endpoints bind these by name at import, so they read the request's state from `mod.local`.
+    utils = types.ModuleType("frappe.utils")
+    utils.__dict__["nowdate"] = lambda: mod.local.today
+    utils.__dict__["get_url_to_form"] = lambda doctype, name: (
+        f"https://{mod.local.site}/desk/{doctype.lower().replace(' ', '-')}/{quote(name, safe='')}"
+    )
     sys.modules["frappe"] = mod
+    sys.modules["frappe.utils"] = utils
     return mod
+
+
+def _matches(value: object, condition: object) -> bool:
+    if isinstance(condition, list) and len(condition) == 2:
+        operator, operand = condition
+        if operator == "in":
+            return value in operand
+        if operator == ">":
+            return float(str(value or 0)) > float(operand)
+        raise ValueError(f"unsupported emulated filter operator {operator!r}")
+    return bool(value == condition)
 
 
 def _resolve_site_blueprint_callable(dotted_path: str) -> Callable[..., object]:
@@ -92,11 +111,15 @@ class FrappeEmulatorState:
 
     site_fqdn: str
     users: dict[str, tuple[str, set[str]]] = field(default_factory=dict)  # token -> (user_email, roles)
-    bindings: dict[str, dict[str, str]] = field(default_factory=dict)
+    bindings: dict[str, dict[str, Any]] = field(default_factory=dict)
     employees: list[dict[str, object]] = field(default_factory=list)
     leave_applications: list[dict[str, object]] = field(default_factory=list)
     events: list[dict[str, object]] = field(default_factory=list)
     timesheets: list[dict[str, object]] = field(default_factory=list)
+    records: dict[str, list[dict[str, object]]] = field(default_factory=dict)  # doctype -> rows, child tables included
+    time_zone: str = "UTC"
+    today: str = "2026-06-01"
+    arrives_mid_scan: dict[str, tuple[str, dict[str, object]]] = field(default_factory=dict)  # source -> (doctype, row)
     allow_overprivileged_generic_leave: bool = False
     mutate_on_second_page: dict[str, object] | None = None
     truncate_first_page: bool = False
@@ -170,33 +193,21 @@ class _FrappeRequestHandler(BaseHTTPRequestHandler):
                 limit_page_length: int = 0,
             ) -> list[dict[str, object]]:
                 _ = (order_by, limit_page_length)
-                if doctype == "Leave Application":
-                    rows = list(state.leave_applications)
-                elif doctype == "Employee":
-                    rows = list(state.employees)
-                else:
-                    rows = []
+                stored = {
+                    "Leave Application": state.leave_applications,
+                    "Employee": state.employees,
+                    **state.records,
+                }
                 matched: list[dict[str, object]] = []
-                for row in rows:
-                    ok = True
-                    for fk, fv in (filters or {}).items():
-                        if isinstance(fv, list) and len(fv) == 2 and fv[0] == "in":
-                            if row.get(fk) not in fv[1]:
-                                ok = False
-                                break
-                        elif row.get(fk) != fv:
-                            ok = False
-                            break
-                    if ok:
-                        if fields is not None:
-                            matched.append({f: row.get(f) for f in fields})
-                        else:
-                            matched.append(dict(row))
+                for row in stored.get(doctype, []):
+                    if all(_matches(row.get(name), condition) for name, condition in (filters or {}).items()):
+                        matched.append({f: row.get(f) for f in fields} if fields is not None else dict(row))
                 return matched
 
             frappe_mod.session = types.SimpleNamespace(user=user_email)
             frappe_mod.local = types.SimpleNamespace(
                 site=state.site_fqdn,
+                today=state.today,
                 request=types.SimpleNamespace(
                     method=method,
                     path=parsed.path,
@@ -212,6 +223,10 @@ class _FrappeRequestHandler(BaseHTTPRequestHandler):
             }
             frappe_mod.get_roles = lambda _u: sorted(user_roles)
             frappe_mod.get_all = _get_all
+            frappe_mod.db = types.SimpleNamespace(
+                exists=lambda _doctype, name: name in state.records,
+                get_single_value=lambda _doctype, _field: state.time_zone,
+            )
 
             if state.allow_overprivileged_generic_leave and parsed.path == "/api/resource/Leave%20Application":
                 self._send_json(200, {"data": list(state.leave_applications)})
@@ -249,6 +264,10 @@ class _FrappeRequestHandler(BaseHTTPRequestHandler):
                 if state.mutate_on_second_page is not None and state.page_calls == 2:
                     state.leave_applications.append(state.mutate_on_second_page)
                     state.mutate_on_second_page = None
+
+                if "after_name" in query and query.get("source") in state.arrives_mid_scan:
+                    doctype, row = state.arrives_mid_scan.pop(query["source"])
+                    state.records.setdefault(doctype, []).append(row)
 
                 sig = inspect.signature(target_fn)
                 call_kwargs = {

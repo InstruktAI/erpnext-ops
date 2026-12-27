@@ -11,7 +11,7 @@
     + [2026-07-03..2026-07-04) Elena away
     = [2026-07-08..2026-07-09) Bram away
     ~ [2026-07-10..2026-07-12) Bram away
-    - [2026-07-12..2026-07-13) managed absence entry (id=<deleted-event-id>)
+    - [2026-07-12..2026-07-13) managed entry (id=<deleted-event-id>)
   '''
 # ---
 # name: test_provider_outage_isolates_sibling_mapping_and_surfaces_observable_redacted_alerts

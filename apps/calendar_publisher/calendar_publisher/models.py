@@ -4,14 +4,14 @@ import json
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import UTC, date, datetime
 from enum import IntEnum, StrEnum
 from pathlib import Path
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 PACKAGE_NAME = "erpnext-calendar-publisher"
-PACKAGE_VERSION = "0.1.0"
+PACKAGE_VERSION = "0.2.0"
 APP_PACKAGE_SCHEMA_VERSION = 1
 CONFIG_SCHEMA_VERSION = 1
 STATE_SCHEMA_VERSION = 1
@@ -43,6 +43,7 @@ def is_synthetic_domain(value: str | None) -> bool:
 
 _COMPANY_KEY_RE = re.compile(r"^[a-z][a-z0-9-]*$")
 _MAPPING_ID_RE = re.compile(r"^[a-z][a-z0-9_-]*$")
+_ENTRY_MAPPING_KEYS = frozenset({"mapping_id", "kind", "enabled", "destination", "source", "label"})
 
 
 class ExitCode(IntEnum):
@@ -101,6 +102,74 @@ class MappingKind(StrEnum):
     """Supported authoritative ERPNext projection mappings."""
 
     APPROVED_ABSENCE = "approved_absence"
+    COMPANY_CLOSURE = "company_closure"
+    PROJECT_TIMELINE = "project_timeline"
+    TASK = "task"
+    TODO_ASSIGNMENT = "todo_assignment"
+    EVENT_APPOINTMENT = "event_appointment"
+    MAINTENANCE_VISIT = "maintenance_visit"
+    EXPECTED_DELIVERY = "expected_delivery"
+    RECEIVABLE = "receivable"
+    PAYABLE = "payable"
+
+
+class EntryLabel(StrEnum):
+    """Closed allowlist of labels for entries other than absences."""
+
+    CLOSED = "Closed"
+    COMPANY_CLOSURE = "Company closure"
+    PROJECT = "Project"
+    INSTALLATION = "Installation"
+    TASK = "Task"
+    PLANNED_WORK = "Planned work"
+    VISIT = "Visit"
+    ASSIGNMENT = "Assignment"
+    TO_DO = "To do"
+    APPOINTMENT = "Appointment"
+    MEETING = "Meeting"
+    MAINTENANCE_VISIT = "Maintenance visit"
+    SERVICE_VISIT = "Service visit"
+    EXPECTED_DELIVERY = "Expected delivery"
+    DELIVERY = "Delivery"
+    RECEIVABLE_DUE = "Receivable due"
+    CUSTOMER_PAYMENT_DUE = "Customer payment due"
+    PAYABLE_DUE = "Payable due"
+    SUPPLIER_PAYMENT_DUE = "Supplier payment due"
+
+
+# The first label of a kind is its default.
+LABELS_BY_KIND: Mapping[MappingKind, tuple[EntryLabel, ...]] = {
+    MappingKind.COMPANY_CLOSURE: (EntryLabel.CLOSED, EntryLabel.COMPANY_CLOSURE),
+    MappingKind.PROJECT_TIMELINE: (EntryLabel.PROJECT, EntryLabel.INSTALLATION),
+    MappingKind.TASK: (EntryLabel.TASK, EntryLabel.PLANNED_WORK, EntryLabel.INSTALLATION, EntryLabel.VISIT),
+    MappingKind.TODO_ASSIGNMENT: (EntryLabel.ASSIGNMENT, EntryLabel.TO_DO),
+    MappingKind.EVENT_APPOINTMENT: (EntryLabel.APPOINTMENT, EntryLabel.MEETING, EntryLabel.VISIT),
+    MappingKind.MAINTENANCE_VISIT: (EntryLabel.MAINTENANCE_VISIT, EntryLabel.SERVICE_VISIT, EntryLabel.VISIT),
+    MappingKind.EXPECTED_DELIVERY: (EntryLabel.EXPECTED_DELIVERY, EntryLabel.DELIVERY),
+    MappingKind.RECEIVABLE: (EntryLabel.RECEIVABLE_DUE, EntryLabel.CUSTOMER_PAYMENT_DUE),
+    MappingKind.PAYABLE: (EntryLabel.PAYABLE_DUE, EntryLabel.SUPPLIER_PAYMENT_DUE),
+}
+
+
+class EntrySegment(StrEnum):
+    """Meaning of an entry within its kind, beyond the kind's ordinary entry."""
+
+    HALF_DAY = "half_day"
+    DEADLINE = "deadline"
+    REQUIRED_BY = "required_by"
+    ON_HOLD = "on_hold"
+
+
+class EntryDetail(StrEnum):
+    """Details the site can permit, in the order an entry shows them."""
+
+    TITLE = "title"
+    PARTY = "party"
+    PROJECT = "project"
+    ITEM = "item"
+    ASSIGNEE = "assignee"
+    REFERENCE = "reference"
+    AMOUNT = "amount"
 
 
 class AwayLabel(StrEnum):
@@ -261,6 +330,10 @@ class ProviderUncertaintyError(PublisherError):
         )
 
 
+class SourceUnavailableError(TransientOperationError):
+    """Raised when the ERPNext site itself cannot be read, which concerns every mapping."""
+
+
 @dataclass(frozen=True)
 class CalendarDestination:
     """Audience-controlled external calendar destination binding."""
@@ -287,6 +360,21 @@ class AbsenceMappingConfig:
 
 
 @dataclass(frozen=True)
+class EntryMappingConfig:
+    """Configuration for one mapping that publishes a source granted on the company's site."""
+
+    mapping_id: str
+    kind: MappingKind
+    enabled: bool
+    destination: CalendarDestination
+    source: str
+    label: EntryLabel
+
+
+MappingConfig = AbsenceMappingConfig | EntryMappingConfig
+
+
+@dataclass(frozen=True)
 class PublisherConfig:
     """Validated company-scoped publisher configuration."""
 
@@ -302,7 +390,7 @@ class PublisherConfig:
     google_oauth_token_url: str
     google_oauth_revoke_url: str
     expected_google_account: str
-    mappings: tuple[AbsenceMappingConfig, ...]
+    mappings: tuple[MappingConfig, ...]
     page_size: int = 100
     request_timeout_seconds: float = 15.0
     max_retries: int = 3
@@ -324,31 +412,46 @@ class SourceAbsence:
 
 
 @dataclass(frozen=True)
-class SourceSnapshot:
-    """Complete, generation-consistent source scan result."""
+class CivilSpan:
+    """Whole civil days, the same dates in every timezone."""
 
-    site_fqdn: str
-    company: str
-    authenticated_user: str
-    display_name_field: str
-    generation: str
-    total_count: int
-    absences: tuple[SourceAbsence, ...]
-    complete: bool = True
+    start: date
+    end_exclusive: date
+
+
+@dataclass(frozen=True)
+class TimedSpan:
+    """Two instants, held in UTC so that equal instants compare equal."""
+
+    start: datetime
+    end: datetime
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "start", self.start.astimezone(UTC))
+        object.__setattr__(self, "end", self.end.astimezone(UTC))
+
+
+@dataclass(frozen=True)
+class SourceEntry:
+    """One entry of a granted source; `span` is civil or already placed in the site's timezone."""
+
+    entry_key: str
+    segment: EntrySegment | None
+    span: CivilSpan | TimedSpan
+    details: Mapping[EntryDetail, str]
+    link_path: str | None
 
 
 @dataclass(frozen=True)
 class DesiredOccurrence:
-    """Provider-independent desired all-day calendar occurrence."""
+    """Provider-independent desired calendar occurrence."""
 
     logical_key: str
     mapping_id: str
-    source_name: str
-    segment_role: SegmentRole
     summary: str
-    start_date: date
-    end_date_exclusive: date
+    span: CivilSpan | TimedSpan
     content_hash: str
+    description: str = ""
 
 
 @dataclass(frozen=True)
@@ -359,8 +462,7 @@ class ObservedEvent:
     etag: str
     status: str
     summary: str
-    start_date: str | None
-    end_date: str | None
+    span: CivilSpan | TimedSpan | None
     description: str
     attendees_count: int
     use_default_reminders: bool
@@ -598,6 +700,84 @@ def validate_google_origin(
     return raw_url.strip().rstrip("/")
 
 
+def _parse_label[L: StrEnum](entry: Mapping[str, object], key: str, default: L, *, ctx: str) -> L:
+    raw = str(entry.get(key, default.value)).strip()
+    try:
+        return type(default)(raw)
+    except ValueError as exc:
+        raise ConfigValidationError(f"{ctx}: unsupported {key} '{raw}'") from exc
+
+
+def _parse_destination(raw_dest: object, *, ctx: str) -> CalendarDestination:
+    if not isinstance(raw_dest, Mapping):
+        raise ConfigValidationError(f"{ctx} must be an object")
+    raw_mode = _require_str(raw_dest, "ownership_mode", context=ctx)
+    try:
+        ownership_mode = CalendarOwnershipMode(raw_mode)
+    except ValueError as exc:
+        raise ConfigValidationError(f"{ctx}: invalid ownership_mode '{raw_mode}'") from exc
+
+    def _accounts(key: str, *, allow_empty: bool = False) -> tuple[str, ...]:
+        return tuple(a.lower() for a in _require_str_list(raw_dest, key, context=ctx, allow_empty=allow_empty))
+
+    return CalendarDestination(
+        calendar_id=_require_str(raw_dest, "calendar_id", context=ctx),
+        audience=_require_str(raw_dest, "audience", context=ctx),
+        ownership_mode=ownership_mode,
+        expected_data_owner=_require_str(raw_dest, "expected_data_owner", context=ctx).lower(),
+        expected_reader_groups=_accounts("expected_reader_groups"),
+        expected_writer_accounts=_accounts("expected_writer_accounts"),
+        allowed_owner_accounts=(
+            _accounts("allowed_owner_accounts", allow_empty=True) if "allowed_owner_accounts" in raw_dest else ()
+        ),
+    )
+
+
+def _parse_mapping(entry: Mapping[str, object], *, ctx: str) -> MappingConfig:
+    if "full_day_template" in entry or "partial_day_template" in entry:
+        raise ConfigValidationError(
+            f"{ctx}: free-text summary templates are forbidden; use allowlisted 'away_label' and 'partial_day_label'"
+        )
+    mapping_id = _require_str(entry, "mapping_id", context=ctx)
+    if not _MAPPING_ID_RE.match(mapping_id):
+        raise ConfigValidationError(f"{ctx}: invalid mapping_id '{mapping_id}'")
+    raw_kind = _require_str(entry, "kind", context=ctx)
+    try:
+        kind = MappingKind(raw_kind)
+    except ValueError as exc:
+        raise ConfigValidationError(f"{ctx}: unsupported mapping kind '{raw_kind}'") from exc
+    enabled = entry.get("enabled", False)
+    if not isinstance(enabled, bool):
+        raise ConfigValidationError(f"{ctx}: 'enabled' must be a boolean")
+    destination = _parse_destination(entry.get("destination"), ctx=f"{ctx}.destination")
+    if kind is MappingKind.APPROVED_ABSENCE:
+        return AbsenceMappingConfig(
+            mapping_id=mapping_id,
+            kind=kind,
+            enabled=enabled,
+            destination=destination,
+            away_label=_parse_label(entry, "away_label", AwayLabel.AWAY, ctx=ctx),
+            partial_day_label=_parse_label(entry, "partial_day_label", PartialDayLabel.HALF_DAY, ctx=ctx),
+        )
+    unknown = set(entry) - _ENTRY_MAPPING_KEYS
+    if unknown:
+        raise ConfigValidationError(
+            f"{ctx}: unsupported setting(s) {', '.join(sorted(unknown))}; "
+            "selected records, details and links are granted on the company's site"
+        )
+    label = _parse_label(entry, "label", LABELS_BY_KIND[kind][0], ctx=ctx)
+    if label not in LABELS_BY_KIND[kind]:
+        raise ConfigValidationError(f"{ctx}: label '{label.value}' is not available for kind '{kind.value}'")
+    return EntryMappingConfig(
+        mapping_id=mapping_id,
+        kind=kind,
+        enabled=enabled,
+        destination=destination,
+        source=_require_str(entry, "source", context=ctx),
+        label=label,
+    )
+
+
 def load_config(path: Path, *, allow_synthetic_loopback: bool = False) -> PublisherConfig:
     """Load and strictly validate company publisher configuration from JSON."""
     try:
@@ -668,95 +848,23 @@ def parse_config(
     if not isinstance(raw_mappings, list) or not raw_mappings:
         raise ConfigValidationError("config: 'mappings' must be a non-empty list")
 
-    mappings: list[AbsenceMappingConfig] = []
+    mappings: list[MappingConfig] = []
     seen_ids: set[str] = set()
-    calendar_audiences: dict[str, str] = {}
+    destinations: dict[str, CalendarDestination] = {}
     for index, entry in enumerate(raw_mappings):
         ctx = f"mappings[{index}]"
         if not isinstance(entry, Mapping):
             raise ConfigValidationError(f"{ctx} must be an object")
-        if "full_day_template" in entry or "partial_day_template" in entry:
-            raise ConfigValidationError(
-                f"{ctx}: free-text summary templates are forbidden; use allowlisted 'away_label' and 'partial_day_label'"
-            )
-        mapping_id = _require_str(entry, "mapping_id", context=ctx)
-        if not _MAPPING_ID_RE.match(mapping_id):
-            raise ConfigValidationError(f"{ctx}: invalid mapping_id '{mapping_id}'")
-        if mapping_id in seen_ids:
-            raise ConfigValidationError(f"{ctx}: duplicate mapping_id '{mapping_id}'")
-        seen_ids.add(mapping_id)
-
-        raw_kind = _require_str(entry, "kind", context=ctx)
-        try:
-            kind = MappingKind(raw_kind)
-        except ValueError as exc:
-            raise ConfigValidationError(f"{ctx}: unsupported mapping kind '{raw_kind}'") from exc
-
-        raw_enabled = entry.get("enabled", False)
-        if not isinstance(raw_enabled, bool):
-            raise ConfigValidationError(f"{ctx}: 'enabled' must be a boolean")
-
-        raw_dest = entry.get("destination")
-        if not isinstance(raw_dest, Mapping):
-            raise ConfigValidationError(f"{ctx}: 'destination' must be an object")
-        calendar_id = _require_str(raw_dest, "calendar_id", context=f"{ctx}.destination")
-        audience = _require_str(raw_dest, "audience", context=f"{ctx}.destination")
-        raw_mode = _require_str(raw_dest, "ownership_mode", context=f"{ctx}.destination")
-        try:
-            ownership_mode = CalendarOwnershipMode(raw_mode)
-        except ValueError as exc:
-            raise ConfigValidationError(f"{ctx}.destination: invalid ownership_mode '{raw_mode}'") from exc
-        expected_data_owner = _require_str(raw_dest, "expected_data_owner", context=f"{ctx}.destination").lower()
-        reader_groups = tuple(
-            group.lower()
-            for group in _require_str_list(raw_dest, "expected_reader_groups", context=f"{ctx}.destination")
-        )
-        writer_accounts = tuple(
-            acct.lower()
-            for acct in _require_str_list(raw_dest, "expected_writer_accounts", context=f"{ctx}.destination")
-        )
-        raw_owners = raw_dest.get("allowed_owner_accounts", [])
-        if not isinstance(raw_owners, list) or not all(isinstance(item, str) and item.strip() for item in raw_owners):
-            raise ConfigValidationError(f"{ctx}.destination: 'allowed_owner_accounts' must be a list of strings")
-        allowed_owners = tuple(item.strip().lower() for item in raw_owners)
-
-        existing_audience = calendar_audiences.get(calendar_id)
-        if existing_audience is not None and existing_audience != audience:
+        mapping = _parse_mapping(entry, ctx=ctx)
+        if mapping.mapping_id in seen_ids:
+            raise ConfigValidationError(f"{ctx}: duplicate mapping_id '{mapping.mapping_id}'")
+        seen_ids.add(mapping.mapping_id)
+        calendar_id = mapping.destination.calendar_id
+        if destinations.setdefault(calendar_id, mapping.destination) != mapping.destination:
             raise ConfigValidationError(
                 f"{ctx}: calendar_id '{calendar_id}' cannot be shared across incompatible audiences"
             )
-        calendar_audiences[calendar_id] = audience
-
-        raw_away = str(entry.get("away_label", AwayLabel.AWAY.value)).strip()
-        try:
-            away_label = AwayLabel(raw_away)
-        except ValueError as exc:
-            raise ConfigValidationError(f"{ctx}: unsupported away_label '{raw_away}'") from exc
-
-        raw_partial = str(entry.get("partial_day_label", PartialDayLabel.HALF_DAY.value)).strip()
-        try:
-            partial_day_label = PartialDayLabel(raw_partial)
-        except ValueError as exc:
-            raise ConfigValidationError(f"{ctx}: unsupported partial_day_label '{raw_partial}'") from exc
-
-        mappings.append(
-            AbsenceMappingConfig(
-                mapping_id=mapping_id,
-                kind=kind,
-                enabled=raw_enabled,
-                destination=CalendarDestination(
-                    calendar_id=calendar_id,
-                    audience=audience,
-                    ownership_mode=ownership_mode,
-                    expected_data_owner=expected_data_owner,
-                    expected_reader_groups=reader_groups,
-                    expected_writer_accounts=writer_accounts,
-                    allowed_owner_accounts=allowed_owners,
-                ),
-                away_label=away_label,
-                partial_day_label=partial_day_label,
-            )
-        )
+        mappings.append(mapping)
 
     raw_page_size = raw.get("page_size", 100)
     if not isinstance(raw_page_size, int) or isinstance(raw_page_size, bool) or not (1 <= raw_page_size <= 200):
