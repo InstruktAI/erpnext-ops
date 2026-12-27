@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
-from verification.command import read, run
+from verification.command import read, run, run_quietly
 from verification.images import Images
 from verification.mission import Mission, Observation, Tenant
 
@@ -24,11 +24,16 @@ class Slot:
     project: str
     environment: dict[str, str]
 
+    def _command(self, *arguments: str) -> tuple[str, ...]:
+        return ("docker", "compose", "-p", self.project, "-f", str(STACK), *arguments)
+
     def compose(self, *arguments: str) -> None:
-        run("docker", "compose", "-p", self.project, "-f", str(STACK), *arguments, environment=self.environment)
+        run(*self._command(*arguments), environment=self.environment)
 
     def bench_script(self, script: str, *arguments: str) -> None:
-        self.compose("exec", "-T", "backend", "bash", f"/verify/seed/{script}", *arguments)
+        # Bench draws thousands of progress lines, which would bury the evidence.
+        command = self._command("exec", "-T", "backend", "bash", f"/verify/seed/{script}", *arguments)
+        run_quietly(*command, environment=self.environment)
 
     def seed(self) -> None:
         for tenant in Tenant:
@@ -50,7 +55,7 @@ class Slot:
     def observe(self, observation: Observation) -> bool:
         """Print the rows a site's database holds, and tell whether they are the expected ones."""
         printed = read(
-            *("docker", "compose", "-p", self.project, "-f", str(STACK), "exec", "-T", "-e", "MYSQL_PWD", "db"),
+            *self._command("exec", "-T", "-e", "MYSQL_PWD", "db"),
             *("mariadb", "--user=root", "--batch", "--raw", "--skip-column-names"),
             *("--init-command=SET SESSION TRANSACTION READ ONLY", f"--execute={observation.sql}", observation.tenant),
             environment={**self.environment, "MYSQL_PWD": self.environment["VERIFY_PASSWORD"]},

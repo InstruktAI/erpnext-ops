@@ -19,10 +19,17 @@ def run(*command: str, environment: Mapping[str, str] | None = None) -> None:
     subprocess.run(command, check=True, env={**os.environ, **(environment or {})})
 
 
-def run_quietly(*command: str, tail: int = 200) -> None:
+def run_quietly(*command: str, environment: Mapping[str, str] | None = None, tail: int = 200) -> None:
     """Run a program whose output only matters when it fails, and show its last lines then."""
     show(command)
-    completed = subprocess.run(command, check=False, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    completed = subprocess.run(
+        command,
+        check=False,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        env={**os.environ, **(environment or {})},
+    )
     if completed.returncode:
         print("\n".join(completed.stdout.splitlines()[-tail:]), flush=True)
     completed.check_returncode()
