@@ -69,11 +69,19 @@ class TaskPart(StrEnum):
     DEADLINE = "deadline"
 
 
-EVERY_LISTED_DATE = "every_listed_date"
-UNLINKED_EXCLUDED = "exclude"
-UNLINKED_SOLE_COMPANY = "sole_company"
-UNCONFIRMED_SKIPPED = "skip"
-UNCONFIRMED_REQUIRED_BY = "required_by"
+class UnlinkedEvents(StrEnum):
+    """What a company chooses for events that no record of a company is linked to."""
+
+    EXCLUDE = "exclude"
+    SOLE_COMPANY = "sole_company"
+
+
+class UnconfirmedDelivery(StrEnum):
+    """What a company chooses for ordered items without a confirmed delivery date."""
+
+    SKIP = "skip"
+    REQUIRED_BY = "required_by"
+
 
 _GRANT_KEYS = frozenset({"kind", "reader_groups", "select", "details", "links"})
 # Every selection key is mandatory, so a company decides each convention instead of inheriting one.
@@ -135,7 +143,6 @@ _WEEKDAY_FIELDS = ("monday", "tuesday", "wednesday", "thursday", "friday", "satu
 
 _OPEN_TASK_STATUSES = ("Open", "Working", "Pending Review", "Overdue")
 _ENDED_ORDER_STATUSES = frozenset({"Closed", "On Hold", "Completed", "Cancelled", "Delivered"})
-_INTERNAL_TRANSFER = "Internal Transfer"
 _SMALLEST_AMOUNT = 0.005
 _MAX_TEXT = 140
 _TAG = re.compile(r"<[^>]*>")
@@ -155,10 +162,10 @@ class SourceGrant:
         """Return a selection that must be a non-empty list of names."""
         return _name_list(self.select.get(key), key)
 
-    def choice(self, key: str, allowed: tuple[str, ...]) -> str:
-        """Return a selection that must be one of `allowed`."""
+    def choice(self, key: str, allowed: type[StrEnum]) -> str:
+        """Return a selection that must be a member of `allowed`."""
         value = self.select.get(key)
-        if not isinstance(value, str) or value not in allowed:
+        if not isinstance(value, str) or value not in {member.value for member in allowed}:
             deny(f"Calendar source grant needs '{key}' to be one of its defined choices")
         return value
 
@@ -292,7 +299,7 @@ def _closures(grant: SourceGrant, _binding: PublisherBinding) -> list[Entry]:
     if {_text(row, "name") for row in _rows("Holiday List", ["name"], {"name": ["in", lists]})} != set(lists):
         reject("A selected holiday list does not exist")
     closed_on = grant.select["closed_on"]
-    chosen = None if closed_on == EVERY_LISTED_DATE else _date_list(closed_on, "closed_on")
+    chosen = None if closed_on == "every_listed_date" else _date_list(closed_on, "closed_on")
     fields = ["holiday_date", "description", "weekly_off", "is_half_day"]
     # One entry per date: yearly lists overlap, and a closed day is closed once.
     entries: dict[date, Entry] = {}
@@ -447,8 +454,7 @@ def _event_appointments(grant: SourceGrant, binding: PublisherBinding) -> list[E
     categories = grant.names("event_categories")
     if not set(categories) <= _EVENT_CATEGORIES:
         deny("Calendar source grant selects an event category that cannot be published")
-    unlinked_choice = grant.choice("unlinked", (UNLINKED_EXCLUDED, UNLINKED_SOLE_COMPANY))
-    unlinked_permitted = unlinked_choice == UNLINKED_SOLE_COMPANY
+    unlinked_permitted = grant.choice("unlinked", UnlinkedEvents) == UnlinkedEvents.SOLE_COMPANY
     if unlinked_permitted and [_text(row, "name") for row in _rows("Company", ["name"], {})] != [binding.company]:
         deny("Events without a company record can only be published on a site with one company")
     filters = {
@@ -569,7 +575,7 @@ def _maintenance_visits(grant: SourceGrant, binding: PublisherBinding) -> list[E
 
 
 def _expected_deliveries(grant: SourceGrant, binding: PublisherBinding) -> list[Entry]:
-    unconfirmed = grant.choice("unconfirmed", (UNCONFIRMED_SKIPPED, UNCONFIRMED_REQUIRED_BY))
+    unconfirmed = grant.choice("unconfirmed", UnconfirmedDelivery)
     filters = {"company": binding.company, "docstatus": 1}
     orders = {
         _text(row, "name"): row
@@ -583,7 +589,7 @@ def _expected_deliveries(grant: SourceGrant, binding: PublisherBinding) -> list[
         deliveries: dict[tuple[date, Segment | None], list[Row]] = {}
         for row in items[name]:
             confirmed = _day(row, "expected_delivery_date")
-            day = confirmed or (_day(row, "schedule_date") if unconfirmed == UNCONFIRMED_REQUIRED_BY else None)
+            day = confirmed or (_day(row, "schedule_date") if unconfirmed == UnconfirmedDelivery.REQUIRED_BY else None)
             if day is not None and not row.get("delivered_by_supplier"):
                 deliveries.setdefault((day, None if confirmed else Segment.REQUIRED_BY), []).append(row)
         for (day, segment), rows in deliveries.items():
@@ -639,7 +645,7 @@ def _instalments(
     ]
     filters = {"company": binding.company, "docstatus": 1, "is_return": 0, "outstanding_amount": [">", 0]}
     invoices = {
-        _text(row, "name"): row for row in _rows(doctype, fields, filters) if row.get("status") != _INTERNAL_TRANSFER
+        _text(row, "name"): row for row in _rows(doctype, fields, filters) if row.get("status") != "Internal Transfer"
     }
     schedules = _child_rows("Payment Schedule", doctype, invoices, ["idx", "due_date", "outstanding"])
     today = date.fromisoformat(str(nowdate()))
