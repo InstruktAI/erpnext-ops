@@ -198,12 +198,13 @@ Scenario: Two companies use the same release with different catalogues
 
 ## Known caveats
 
-- Appointments are published from 31 days before to 366 days after the current date on the
-  site. Older and later repetitions are not on the calendar.
+- Only appointments inside a window around the current date on the site are published. Older and
+  later repetitions are not on the calendar. `_EVENT_DAYS_BACK` and `_EVENT_DAYS_AHEAD` in
+  `apps/site_blueprint/site_blueprint/calendar_entries.py` own the window.
 - ERPNext does not record which individual reader belongs to a provider group. The company keeps
   group membership correct.
-- An appointment without an end time is published as ten minutes long, as Frappe's own calendar
-  integration does.
+- An appointment without an end time is published with a short fixed length, which
+  `_OPEN_ENDED_EVENT` in the same module owns.
 
 ## See Also
 
