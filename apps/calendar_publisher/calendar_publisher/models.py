@@ -23,21 +23,11 @@ MANAGED_BY_TAG = "erpnext-calendar-publisher"
 CREDENTIAL_SLOT_ERP_API_TOKEN = "erp_api_token"
 CREDENTIAL_SLOT_GOOGLE_OAUTH_GRANT = "google_oauth_grant"
 CREDENTIAL_SLOT_OWNERSHIP_KEY = "ownership_key"
+SYNTHETIC_LOOPBACK_ENV = "ERPNEXT_CALENDAR_PUBLISHER_SYNTHETIC_LOOPBACK"
 
 APPROVED_DISPLAY_NAME_FIELDS = frozenset({"first_name", "preferred_name", "nickname", "calendar_display_name"})
-APPROVED_GOOGLE_HTTPS_HOSTS = frozenset(
-    {
-        "www.googleapis.com",
-        "oauth2.googleapis.com",
-        "accounts.google.com",
-        "openidconnect.googleapis.com",
-    }
-)
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 
-_TEMPLATE_PLACEHOLDER = re.compile(r"\{([^{}]+)\}")
-_ALLOWED_PLACEHOLDERS = frozenset({"display_name"})
-_FORBIDDEN_TEMPLATE_TOKENS = ("://", "http:", "https:", "reason", "leave_type", "description")
 _COMPANY_KEY_RE = re.compile(r"^[a-z][a-z0-9-]*$")
 _MAPPING_ID_RE = re.compile(r"^[a-z][a-z0-9_-]*$")
 
@@ -98,6 +88,41 @@ class MappingKind(StrEnum):
     """Supported authoritative ERPNext projection mappings."""
 
     APPROVED_ABSENCE = "approved_absence"
+
+
+class AwayLabel(StrEnum):
+    """Closed allowlist of generic full-day absence labels."""
+
+    AWAY = "away"
+    OUT_OF_OFFICE = "out of office"
+    NOT_AVAILABLE = "not available"
+
+
+class PartialDayLabel(StrEnum):
+    """Closed allowlist of unambiguous generic partial-day absence labels without clock hours."""
+
+    HALF_DAY = "away (half day)"
+    PARTIAL_DAY_OFF = "partial day off"
+    OUT_OF_OFFICE_HALF_DAY = "out of office (half day)"
+
+
+class GoogleEndpointRole(StrEnum):
+    """Strict per-endpoint Google origin binding."""
+
+    CALENDAR_API = "calendar_api"
+    OAUTH_TOKEN = "oauth_token"
+    OAUTH_REVOKE = "oauth_revoke"
+    OAUTH_AUTH = "oauth_auth"
+    OIDC_USERINFO = "oidc_userinfo"
+
+
+GOOGLE_ENDPOINT_HOSTS: Mapping[GoogleEndpointRole, str] = {
+    GoogleEndpointRole.CALENDAR_API: "www.googleapis.com",
+    GoogleEndpointRole.OAUTH_TOKEN: "oauth2.googleapis.com",
+    GoogleEndpointRole.OAUTH_REVOKE: "oauth2.googleapis.com",
+    GoogleEndpointRole.OAUTH_AUTH: "accounts.google.com",
+    GoogleEndpointRole.OIDC_USERINFO: "openidconnect.googleapis.com",
+}
 
 
 class SegmentRole(StrEnum):
@@ -244,8 +269,8 @@ class AbsenceMappingConfig:
     kind: MappingKind
     enabled: bool
     destination: CalendarDestination
-    full_day_template: str = "{display_name} away"
-    partial_day_template: str = "{display_name} away (half day)"
+    away_label: AwayLabel = AwayLabel.AWAY
+    partial_day_label: PartialDayLabel = PartialDayLabel.HALF_DAY
 
 
 @dataclass(frozen=True)
@@ -269,6 +294,7 @@ class PublisherConfig:
     request_timeout_seconds: float = 15.0
     max_retries: int = 3
     ca_cert_path: str | None = None
+    allow_synthetic_loopback: bool = False
 
 
 @dataclass(frozen=True)
@@ -472,6 +498,16 @@ class CommandOutcome:
     alert_delivery_errors: int = 0
     detail: str = ""
 
+    def to_cli_summary(self) -> dict[str, object]:
+        """Redacted operator CLI summary surfacing per-mapping alerts, delivery status, and per-caller API counts."""
+        return {
+            "alert_delivery_errors": self.alert_delivery_errors,
+            "alerts": [alert.to_dict() for alert in self.alerts],
+            "api_calls": self.api_calls.to_dict(),
+            "auth_health": self.auth_health.value,
+            "result": self.result.to_dict(),
+        }
+
 
 def _require_str(raw: Mapping[str, object], key: str, *, context: str) -> str:
     value = raw.get(key)
@@ -492,55 +528,61 @@ def _require_str_list(
     return result
 
 
-def validate_summary_template(template: str, *, label: str) -> str:
-    """Validate summary template: approved {display_name} placeholder plus generic non-empty away label."""
-    cleaned = template.strip()
-    if not cleaned:
-        raise ConfigValidationError(f"{label} must not be empty")
-    lowered = cleaned.lower()
-    for forbidden in _FORBIDDEN_TEMPLATE_TOKENS:
-        if forbidden in lowered:
-            raise ConfigValidationError(f"{label} contains forbidden token '{forbidden}'")
-    placeholders = _TEMPLATE_PLACEHOLDER.findall(cleaned)
-    if not placeholders or any(name not in _ALLOWED_PLACEHOLDERS for name in placeholders):
-        raise ConfigValidationError(f"{label} may only use approved placeholder '{{display_name}}'")
-    static_text = _TEMPLATE_PLACEHOLDER.sub("", cleaned)
-    if "{" in static_text or "}" in static_text:
-        raise ConfigValidationError(f"{label} contains malformed braces")
-    if not any(ch.isalpha() for ch in static_text):
-        raise ConfigValidationError(f"{label} must include a generic away label alongside '{{display_name}}'")
-    return cleaned
+def validate_erp_origin(
+    raw_url: str,
+    *,
+    expected_site_fqdn: str,
+    allow_synthetic_loopback: bool = False,
+) -> str:
+    """Restrict ERPNext credential-bearing URL to the bound HTTPS site FQDN.
 
-
-def validate_erp_origin(raw_url: str, *, expected_site_fqdn: str) -> str:
-    """Restrict ERPNext credential-bearing URL to the bound HTTPS site FQDN (or local loopback emulator)."""
+    Loopback HTTP is rejected in production and permitted only when explicitly opted into for
+    synthetic `.invalid` (RFC 2606) domains.
+    """
     parsed = urlsplit(raw_url.strip())
     host = (parsed.hostname or "").lower()
     if not host or parsed.scheme not in {"https", "http"}:
         raise ConfigValidationError("erpnext_base_url must be a valid HTTP(S) URL")
     if host in LOOPBACK_HOSTS:
+        if not allow_synthetic_loopback or not expected_site_fqdn.lower().endswith(".invalid"):
+            raise ConfigValidationError(
+                "loopback HTTP erpnext_base_url is forbidden outside explicit synthetic .invalid test runs"
+            )
         return raw_url.strip().rstrip("/")
     if parsed.scheme != "https":
-        raise ConfigValidationError("erpnext_base_url must use HTTPS outside local loopback")
+        raise ConfigValidationError("erpnext_base_url must use HTTPS")
     if host != expected_site_fqdn.lower():
         raise ConfigValidationError("erpnext_base_url host must match configured site_fqdn")
     return raw_url.strip().rstrip("/")
 
 
-def validate_google_origin(raw_url: str, *, label: str) -> str:
-    """Restrict Google credential-bearing URLs to approved Google HTTPS hosts (or local loopback emulator)."""
+def validate_google_origin(
+    raw_url: str,
+    *,
+    role: GoogleEndpointRole,
+    label: str,
+    allow_synthetic_loopback: bool = False,
+) -> str:
+    """Restrict each Google credential-bearing URL to its exact endpoint HTTPS host.
+
+    Loopback HTTP is rejected in production and permitted only when explicitly opted into for
+    synthetic tests.
+    """
     parsed = urlsplit(raw_url.strip())
     host = (parsed.hostname or "").lower()
     if not host or parsed.scheme not in {"https", "http"}:
         raise ConfigValidationError(f"{label} must be a valid HTTP(S) URL")
     if host in LOOPBACK_HOSTS:
+        if not allow_synthetic_loopback:
+            raise ConfigValidationError(f"loopback HTTP {label} is forbidden outside explicit synthetic test runs")
         return raw_url.strip().rstrip("/")
-    if parsed.scheme != "https" or host not in APPROVED_GOOGLE_HTTPS_HOSTS:
-        raise ConfigValidationError(f"{label} must target an approved Google HTTPS origin")
+    expected_host = GOOGLE_ENDPOINT_HOSTS[role]
+    if parsed.scheme != "https" or host != expected_host:
+        raise ConfigValidationError(f"{label} must target HTTPS origin '{expected_host}'")
     return raw_url.strip().rstrip("/")
 
 
-def load_config(path: Path) -> PublisherConfig:
+def load_config(path: Path, *, allow_synthetic_loopback: bool = False) -> PublisherConfig:
     """Load and strictly validate company publisher configuration from JSON."""
     try:
         raw_obj: object = json.loads(path.read_text(encoding="utf-8"))
@@ -548,10 +590,14 @@ def load_config(path: Path) -> PublisherConfig:
         raise ConfigValidationError(f"failed to read config file: {exc}") from exc
     if not isinstance(raw_obj, Mapping):
         raise ConfigValidationError("config root must be a JSON object")
-    return parse_config(raw_obj)
+    return parse_config(raw_obj, allow_synthetic_loopback=allow_synthetic_loopback)
 
 
-def parse_config(raw: Mapping[str, object]) -> PublisherConfig:
+def parse_config(
+    raw: Mapping[str, object],
+    *,
+    allow_synthetic_loopback: bool = False,
+) -> PublisherConfig:
     """Parse and strictly validate a publisher configuration mapping."""
     schema_version = raw.get("schema_version")
     if schema_version != CONFIG_SCHEMA_VERSION:
@@ -562,13 +608,15 @@ def parse_config(raw: Mapping[str, object]) -> PublisherConfig:
         raise ConfigValidationError("config: 'company_key' must be lowercase kebab-case")
 
     site_fqdn = _require_str(raw, "site_fqdn", context="config").lower()
+    effective_loopback = allow_synthetic_loopback and site_fqdn.endswith(".invalid")
     erpnext_base_url = validate_erp_origin(
         _require_str(raw, "erpnext_base_url", context="config"),
         expected_site_fqdn=site_fqdn,
+        allow_synthetic_loopback=effective_loopback,
     )
     accounting_company = _require_str(raw, "accounting_company", context="config")
     expected_source_user = _require_str(raw, "expected_source_user", context="config")
-    expected_display_name_field = str(raw.get("expected_display_name_field", "first_name")).strip()
+    expected_display_name_field = _require_str(raw, "expected_display_name_field", context="config")
     if expected_display_name_field not in APPROVED_DISPLAY_NAME_FIELDS:
         raise ConfigValidationError(
             f"config: 'expected_display_name_field' must be an approved display-name field, got {expected_display_name_field!r}"
@@ -582,15 +630,21 @@ def parse_config(raw: Mapping[str, object]) -> PublisherConfig:
 
     google_api_base_url = validate_google_origin(
         str(raw.get("google_api_base_url", "https://www.googleapis.com/calendar/v3")),
+        role=GoogleEndpointRole.CALENDAR_API,
         label="google_api_base_url",
+        allow_synthetic_loopback=effective_loopback,
     )
     google_oauth_token_url = validate_google_origin(
         str(raw.get("google_oauth_token_url", "https://oauth2.googleapis.com/token")),
+        role=GoogleEndpointRole.OAUTH_TOKEN,
         label="google_oauth_token_url",
+        allow_synthetic_loopback=effective_loopback,
     )
     google_oauth_revoke_url = validate_google_origin(
         str(raw.get("google_oauth_revoke_url", "https://oauth2.googleapis.com/revoke")),
+        role=GoogleEndpointRole.OAUTH_REVOKE,
         label="google_oauth_revoke_url",
+        allow_synthetic_loopback=effective_loopback,
     )
     expected_google_account = _require_str(raw, "expected_google_account", context="config").lower()
 
@@ -605,6 +659,10 @@ def parse_config(raw: Mapping[str, object]) -> PublisherConfig:
         ctx = f"mappings[{index}]"
         if not isinstance(entry, Mapping):
             raise ConfigValidationError(f"{ctx} must be an object")
+        if "full_day_template" in entry or "partial_day_template" in entry:
+            raise ConfigValidationError(
+                f"{ctx}: free-text summary templates are forbidden; use allowlisted 'away_label' and 'partial_day_label'"
+            )
         mapping_id = _require_str(entry, "mapping_id", context=ctx)
         if not _MAPPING_ID_RE.match(mapping_id):
             raise ConfigValidationError(f"{ctx}: invalid mapping_id '{mapping_id}'")
@@ -653,16 +711,18 @@ def parse_config(raw: Mapping[str, object]) -> PublisherConfig:
             )
         calendar_audiences[calendar_id] = audience
 
-        full_template = validate_summary_template(
-            str(entry.get("full_day_template", "{display_name} away")),
-            label=f"{ctx}.full_day_template",
-        )
-        partial_template = validate_summary_template(
-            str(entry.get("partial_day_template", "{display_name} away (half day)")),
-            label=f"{ctx}.partial_day_template",
-        )
-        if full_template == partial_template:
-            raise ConfigValidationError(f"{ctx}: partial_day_template must be distinct from full_day_template")
+        raw_away = str(entry.get("away_label", AwayLabel.AWAY.value)).strip()
+        try:
+            away_label = AwayLabel(raw_away)
+        except ValueError as exc:
+            raise ConfigValidationError(f"{ctx}: unsupported away_label '{raw_away}'") from exc
+
+        raw_partial = str(entry.get("partial_day_label", PartialDayLabel.HALF_DAY.value)).strip()
+        try:
+            partial_day_label = PartialDayLabel(raw_partial)
+        except ValueError as exc:
+            raise ConfigValidationError(f"{ctx}: unsupported partial_day_label '{raw_partial}'") from exc
+
         mappings.append(
             AbsenceMappingConfig(
                 mapping_id=mapping_id,
@@ -677,8 +737,8 @@ def parse_config(raw: Mapping[str, object]) -> PublisherConfig:
                     expected_writer_accounts=writer_accounts,
                     allowed_owner_accounts=allowed_owners,
                 ),
-                full_day_template=full_template,
-                partial_day_template=partial_template,
+                away_label=away_label,
+                partial_day_label=partial_day_label,
             )
         )
 
@@ -716,4 +776,5 @@ def parse_config(raw: Mapping[str, object]) -> PublisherConfig:
         request_timeout_seconds=float(raw_timeout),
         max_retries=raw_retries,
         ca_cert_path=ca_cert_path,
+        allow_synthetic_loopback=effective_loopback,
     )

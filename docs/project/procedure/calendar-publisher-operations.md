@@ -55,9 +55,10 @@ leaking private HR data, or disturbing unrelated calendars, events, or MCP conne
 4. Run `erpnext-calendar-provision sync-acl --calendar-id <id> --reader-group <group>
    --writer-account <runtime-account> --inventory-file <private-inventory.json>` to grant
    `reader` access exclusively to the company-approved audience group(s) and `writer` access
-   to the dedicated runtime publisher account. `sync-acl` inventories existing rules first,
-   preserves pre-existing matching grants untouched, and records only newly added managed
-   grants in `--inventory-file` for safe retirement.
+   to the dedicated runtime publisher account. `sync-acl` inventories existing rules and
+   validates all desired grants before issuing any write, preserves pre-existing matching
+   grants untouched, and records each newly added managed grant incrementally in
+   `--inventory-file` for safe retirement.
 5. Verify no unintended public, domain-wide, individual, or elevated grants exist on the
    destination calendar. Member CalendarList subscription uses `erpnext-calendar-provision
    subscribe --calendar-id <id> --member-token-file <token-file>` (or member UI action) under
@@ -90,13 +91,12 @@ leaking private HR data, or disturbing unrelated calendars, events, or MCP conne
    operator-approved 64-hex SHA-256 digest and `app-package.json` manifest before staging.
 2. Author the company publisher JSON config (`schema_version: 1`) with required fields:
    `company_key`, `site_fqdn`, `erpnext_base_url` (HTTPS bound to `site_fqdn`),
-   `accounting_company`, `expected_source_user`, `expected_display_name_field`, `timezone`,
-   `expected_google_account`, and `mappings[]` (each starting with `enabled: false`,
-   `mapping_id`, `kind: "approved_absence"`, `destination` with `calendar_id`, `audience`,
-   `ownership_mode`, `expected_data_owner`, `expected_reader_groups`,
-   `expected_writer_accounts`, `allowed_owner_accounts`, plus distinct sanitized
-   `full_day_template` and `partial_day_template` carrying `{display_name}` and a generic
-   away label).
+   `accounting_company`, `expected_source_user`, `expected_display_name_field` (explicitly
+   required, never defaulted), `timezone`, `expected_google_account`, and `mappings[]`
+   (each starting with `enabled: false`, `mapping_id`, `kind: "approved_absence"`,
+   `destination` with `calendar_id`, `audience`, `ownership_mode`, `expected_data_owner`,
+   `expected_reader_groups`, `expected_writer_accounts`, `allowed_owner_accounts`, plus
+   allowlisted `away_label` and `partial_day_label` enums).
 3. Run `erpnext-calendar-publisher check` under the guest supervisor (or standalone exclusive
    lock with encrypted envelope key) to prove:
    - ERPNext site/company/user/display-name-field binding and read-only negative-access
@@ -159,6 +159,8 @@ leaking private HR data, or disturbing unrelated calendars, events, or MCP conne
 4. Remove only unchanged publisher-managed ACL grants using
    `erpnext-calendar-provision revoke-acl --calendar-id <id> --inventory-file <inv.json>`,
    preserving adopted calendars, pre-existing grants, and any externally altered grants.
+   `revoke-acl` fails closed if `--inventory-file` or the target calendar's record is missing
+   so uncertain retirement never claims completion.
 5. Revoke the runtime Google OAuth grant (`erpnext-calendar-provision revoke`, confirming
    HTTP `200`), disable/remove the dedicated ERPNext integration user's API credentials,
    retire the guest application deployment, and verify denied access alongside continued
@@ -196,7 +198,6 @@ leaking private HR data, or disturbing unrelated calendars, events, or MCP conne
 - [project/erpnext-ops/spec/domain/calendar-publisher](../spec/domain/calendar-publisher.md)
 - [project/erpnext-ops/spec/feature/calendar-publisher/absence-publication](../spec/feature/calendar-publisher/absence-publication.md)
 - [project/erpnext-ops/design/architecture/calendar-publisher](../design/architecture/calendar-publisher.md)
-- [project/erpnext-ops/adr/0006-direct-google-rest-adapter-over-discovery-client](../adr/0006-direct-google-rest-adapter-over-discovery-client.md)
 - [project/erpnext-ops/spec/domain/site-provisioning](../spec/domain/site-provisioning.md)
 - [erpnext/spec/company-layout](../../domain/erpnext/spec/company-layout.md)
 - [erpnext/spec/calendar-projection](../../domain/erpnext/spec/calendar-projection.md)

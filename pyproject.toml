@@ -13,6 +13,10 @@ dev = [
   "pytest==9.2.0",
   "requests==2.34.2",
   "tenacity==9.2.1",
+  "cryptography==51.0.1",
+  "google-auth==2.63.7",
+  "google-auth-oauthlib==1.6.0",
+  "google-api-python-client==2.204.1",
   "types-requests==2.33.0.20261030",
   "syrupy==7.0.4",
 ]
@@ -36,6 +40,21 @@ mypy_path = ["apps/calendar_publisher"]
 [[tool.mypy.overrides]]
 module = ["frappe", "frappe.*"]
 ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = [
+  "google",
+  "google.*",
+  "google_auth_httplib2",
+  "google_auth_httplib2.*",
+  "google_auth_oauthlib",
+  "google_auth_oauthlib.*",
+  "googleapiclient",
+  "googleapiclient.*",
+  "httplib2",
+]
+ignore_missing_imports = true
+follow_imports = "skip"
 
 [tool.pytest.ini_options]
 pythonpath = [".", "apps/calendar_publisher"]

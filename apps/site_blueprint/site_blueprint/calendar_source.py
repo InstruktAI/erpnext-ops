@@ -114,10 +114,19 @@ def _read_binding(user: str) -> tuple[str, str, str]:
     return company.strip(), canonical_site, display_field
 
 
-def _check_mapping_keys(params: Mapping[str, object], *, source_label: str) -> None:
-    if "cmd" in params:
-        _throw(f"Alternate cmd dispatch in {source_label} is forbidden for calendar publisher", frappe.PermissionError)
-    unknown = set(params.keys()) - ALLOWED_QUERY_PARAMS
+def _check_mapping_keys(
+    params: Mapping[str, object],
+    *,
+    source_label: str,
+    allow_routed_cmd: bool = False,
+) -> None:
+    if "cmd" in params and (not allow_routed_cmd or str(params.get("cmd") or "") != PROJECTION_METHOD):
+        _throw(
+            f"Alternate cmd dispatch in {source_label} is forbidden for calendar publisher",
+            frappe.PermissionError,
+        )
+    allowed = ALLOWED_QUERY_PARAMS | ({"cmd"} if allow_routed_cmd else set())
+    unknown = set(params.keys()) - allowed
     if unknown:
         _throw(
             f"Unexpected parameters in {source_label} are forbidden for calendar publisher",
@@ -125,8 +134,14 @@ def _check_mapping_keys(params: Mapping[str, object], *, source_label: str) -> N
         )
 
 
-def _enforce_request_confinement(request: object | None) -> None:
-    """Enforce GET-only path, empty body, no cmd override across args/form/JSON/form_dict, and allowlisted params."""
+def _enforce_request_confinement(request: object | None, *, allow_routed_cmd: bool = False) -> None:
+    """Enforce GET-only path, empty body, no client cmd override, and allowlisted params.
+
+    During auth_hooks (allow_routed_cmd=False), form_dict holds only client-supplied inputs and
+    must contain no `cmd`. Inside the whitelisted endpoint (allow_routed_cmd=True), Frappe's
+    RPC dispatcher has set `form_dict['cmd'] = PROJECTION_METHOD`; client query `cmd` remains
+    forbidden while that exact framework-routed `cmd` is permitted in `form_dict`.
+    """
     if request is None:
         _throw("Direct HTTP request context is required", frappe.PermissionError)
     method = str(getattr(request, "method", "")).upper()
@@ -149,10 +164,10 @@ def _enforce_request_confinement(request: object | None) -> None:
     if isinstance(raw_data, str) and raw_data.strip():
         _throw("Request bodies are forbidden for calendar publisher GET requests", frappe.PermissionError)
     if isinstance(args, Mapping):
-        _check_mapping_keys(args, source_label="query")
+        _check_mapping_keys(args, source_label="query", allow_routed_cmd=False)
     form_dict = _get_form_dict()
     if form_dict is not None:
-        _check_mapping_keys(form_dict, source_label="form_dict")
+        _check_mapping_keys(form_dict, source_label="form_dict", allow_routed_cmd=allow_routed_cmd)
 
 
 def restrict_calendar_publisher_request() -> None:
@@ -208,7 +223,7 @@ def list_approved_absences(
     roles = _get_user_roles(user)
     if CALENDAR_PUBLISHER_ROLE not in roles or (roles & FORBIDDEN_PUBLISHER_ROLES):
         _throw("Caller does not hold an exclusively scoped calendar publisher identity", frappe.PermissionError)
-    _enforce_request_confinement(_get_active_request())
+    _enforce_request_confinement(_get_active_request(), allow_routed_cmd=True)
 
     bound_company, site_fqdn, display_name_field = _read_binding(user)
     if company is not None and company.strip() != bound_company:

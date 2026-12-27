@@ -133,19 +133,19 @@ application execution boundary.
 
 - `project/erpnext-ops/spec/feature/calendar-publisher/absence-publication`: Pre-activation
   validation, preview, sanitized approved-absence projection, paginated reconciliation,
-  idempotent recovery and tombstone handling, outage/revocation/lock isolation, separate
-  administrative provisioning and rotation, safe retirement cleanup, multi-company isolation
-  on an unchanged release, and synthetic audience enrollment/role-change/offboarding
-  acceptance (`UC-CP1` through `UC-CP10`).
+  idempotent recovery and drift repair, outage isolation and observable redacted alerts,
+  separate administrative provisioning and rotation, safe retirement cleanup, multi-company
+  isolation on an unchanged release, synthetic audience lifecycle acceptance, cold state
+  recovery, grant rotation/revocation custody, and concurrent lock contention (`UC-CP1`
+  through `UC-CP13`).
 
 ## Governing designs and decisions
 
 - `project/erpnext-ops/design/architecture/calendar-publisher`: Package layout, source/provider
-  adapters, civil-date and half-day splitting, HMAC-SHA256 logical identity and tombstone
-  incarnations, `AESGCM` encrypted offline OAuth envelope, locking, minimal state, alerts,
-  and guest interface integration.
-- `project/erpnext-ops/adr/0006-direct-google-rest-adapter-over-discovery-client`: Rationale
-  for direct `requests` + `tenacity` Google REST adapters over `google-api-python-client`.
+  adapters (`google-api-python-client`, `google-auth`, `google-auth-oauthlib`, `tenacity`),
+  civil-date and half-day splitting, HMAC-SHA256 logical identity and tombstone incarnations,
+  `AESGCM` encrypted offline OAuth envelope, locking, minimal state, observable redacted
+  alerts and per-caller API counts, and guest interface integration.
 - `project/erpnext-ops/procedure/calendar-publisher-operations`: Provisioning, rotation,
   rollback, cold recovery, and retirement operational runbook.
 
@@ -165,7 +165,6 @@ application execution boundary.
 
 - [project/erpnext-ops/spec/feature/calendar-publisher/absence-publication](../feature/calendar-publisher/absence-publication.md)
 - [project/erpnext-ops/design/architecture/calendar-publisher](../../design/architecture/calendar-publisher.md)
-- [project/erpnext-ops/adr/0006-direct-google-rest-adapter-over-discovery-client](../../adr/0006-direct-google-rest-adapter-over-discovery-client.md)
 - [project/erpnext-ops/procedure/calendar-publisher-operations](../../procedure/calendar-publisher-operations.md)
 - [project/erpnext-ops/spec/domain/site-provisioning](site-provisioning.md)
 - [erpnext/spec/calendar-projection](../../../domain/erpnext/spec/calendar-projection.md)

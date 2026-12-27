@@ -1,15 +1,17 @@
-"""Google Calendar v3 runtime adapter: destination verification, complete pagination, and idempotent writes."""
+"""Google Calendar v3 runtime adapter built on google-api-python-client + tenacity."""
 
+import json
 import time
 from collections.abc import Callable, Mapping
-from urllib.parse import quote
+from typing import Any
 
-import requests
+import httplib2
+from googleapiclient.discovery import build
+from googleapiclient.errors import HttpError
 from tenacity import (
     RetryError,
     Retrying,
-    retry_if_exception_type,
-    retry_if_result,
+    retry_if_exception,
     stop_after_attempt,
     wait_exponential_jitter,
 )
@@ -33,9 +35,9 @@ from calendar_publisher.models import (
     TransientOperationError,
 )
 from calendar_publisher.projection import (
-    PROP_CONTENT_HASH,
     build_ownership_properties,
     derive_provider_event_id,
+    event_needs_update,
     tenant_hash,
     verify_ownership_properties,
 )
@@ -46,24 +48,17 @@ _QUOTA_ERROR_REASONS = frozenset({"rateLimitExceeded", "userRateLimitExceeded", 
 _RETRYABLE_HTTP_CODES = frozenset({429, 500, 502, 503, 504})
 
 
-def _parse_json_mapping(resp: requests.Response, *, context: str, mapping_id: str) -> Mapping[str, object]:
-    try:
-        body: object = resp.json()
-    except ValueError as exc:
-        raise TransientOperationError(
-            f"Google Calendar {context} returned non-JSON response", mapping_id=mapping_id
-        ) from exc
-    if not isinstance(body, Mapping):
-        raise ProviderUncertaintyError(f"Google Calendar {context} must be a JSON object", mapping_id=mapping_id)
-    return body
+def _http_error_status(err: HttpError) -> int:
+    return int(err.resp.status)
 
 
-def _is_quota_403(resp: requests.Response) -> bool:
-    if resp.status_code != 403:
+def _is_quota_403_http_error(err: HttpError) -> bool:
+    if _http_error_status(err) != 403:
         return False
+    raw = err.content if isinstance(err.content, bytes) else b""
     try:
-        body: object = resp.json()
-    except ValueError:
+        body: object = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
         return False
     if not isinstance(body, Mapping):
         return False
@@ -77,13 +72,18 @@ def _is_quota_403(resp: requests.Response) -> bool:
     return False
 
 
-def _is_retryable_google_response(response: object) -> bool:
-    if not isinstance(response, requests.Response):
-        return False
-    return response.status_code in _RETRYABLE_HTTP_CODES or _is_quota_403(response)
+def _is_retryable_exception(exc: BaseException) -> bool:
+    if isinstance(exc, (OSError, httplib2.HttpLib2Error)):
+        return True
+    if isinstance(exc, HttpError):
+        status = _http_error_status(exc)
+        return status in _RETRYABLE_HTTP_CODES or _is_quota_403_http_error(exc)
+    return False
 
 
-def _parse_observed_event(raw: Mapping[str, object], *, mapping_id: str) -> ObservedEvent:
+def _parse_observed_event(raw: object, *, mapping_id: str) -> ObservedEvent:
+    if not isinstance(raw, Mapping):
+        raise ProviderUncertaintyError("Google Calendar event item must be a JSON object", mapping_id=mapping_id)
     event_id = str(raw.get("id") or "").strip()
     if not event_id:
         raise ProviderUncertaintyError("Google Calendar event item missing id", mapping_id=mapping_id)
@@ -152,8 +152,7 @@ def _build_event_body(
     ownership_key: bytes,
     tenant_digest: str,
 ) -> dict[str, object]:
-    """Construct a sanitized Google Calendar v3 all-day event payload."""
-    props = build_ownership_properties(
+    private_props = build_ownership_properties(
         ownership_key,
         calendar_id=calendar_id,
         event_id=event_id,
@@ -170,33 +169,53 @@ def _build_event_body(
         "location": "",
         "start": {"date": desired.start_date.isoformat()},
         "end": {"date": desired.end_date_exclusive.isoformat()},
-        "transparency": "opaque",
-        "visibility": "default",
         "attendees": [],
-        "guestsCanInviteOthers": False,
-        "guestsCanModify": False,
-        "guestsCanSeeOtherGuests": False,
+        "attachments": [],
+        "conferenceData": None,
+        "recurrence": [],
         "reminders": {"useDefault": False, "overrides": []},
-        "extendedProperties": {"private": props},
+        "visibility": "default",
+        "transparency": "opaque",
+        "extendedProperties": {"private": private_props},
     }
 
 
-def _verify_written_event(written: ObservedEvent, desired: DesiredOccurrence) -> None:
-    if (
-        written.status == "cancelled"
-        or written.summary != desired.summary
-        or written.start_date != desired.start_date.isoformat()
-        or written.end_date != desired.end_date_exclusive.isoformat()
-        or written.private_properties.get(PROP_CONTENT_HASH) != desired.content_hash
-    ):
+def _verify_written_event(
+    written: ObservedEvent,
+    desired: DesiredOccurrence,
+    *,
+    ownership_key: bytes,
+    calendar_id: str,
+    tenant_digest: str,
+) -> None:
+    """Confirm returned Google event matches desired occurrence, valid ownership MAC, and has ZERO forbidden fields."""
+    if written.status == "cancelled":
         raise ProviderUncertaintyError(
-            "Google Calendar write response did not confirm desired sanitized event fields",
+            "provider returned cancelled status immediately after write",
+            mapping_id=desired.mapping_id,
+        )
+    is_ours, is_uncertain, lkey, _ = verify_ownership_properties(
+        ownership_key,
+        calendar_id=calendar_id,
+        event_id=written.event_id,
+        tenant_digest=tenant_digest,
+        mapping_id=desired.mapping_id,
+        properties=written.private_properties,
+    )
+    if is_uncertain or not is_ours or lkey != desired.logical_key:
+        raise ProviderUncertaintyError(
+            "provider write response failed ownership authentication check",
+            mapping_id=desired.mapping_id,
+        )
+    if event_needs_update(desired, written):
+        raise ProviderUncertaintyError(
+            "provider write response still contains drifted or forbidden fields",
             mapping_id=desired.mapping_id,
         )
 
 
 class GoogleCalendarRuntimeAdapter:
-    """Runtime-scoped Google Calendar v3 client (event writes + read-only metadata/ACL checks)."""
+    """Runtime Google Calendar v3 adapter using google-api-python-client with strict verification and retries."""
 
     def __init__(
         self,
@@ -209,99 +228,98 @@ class GoogleCalendarRuntimeAdapter:
         self._config = config
         self._tokens = token_manager
         self._ownership_key = ownership_key
+        self._sleep = sleep_fn or time.sleep
         self._tenant_digest = tenant_hash(
             ownership_key,
             company_key=config.company_key,
             site_fqdn=config.site_fqdn,
             accounting_company=config.accounting_company,
         )
-        self._sleep = sleep_fn or time.sleep
-        self._session = requests.Session()
-        self._session.headers.update({"Accept": "application/json"})
-        if config.ca_cert_path:
-            self._session.verify = config.ca_cert_path
         self.api_calls = 0
+        self._http = token_manager.build_authorized_http(on_request=self._record_calendar_call)
+        self._service: Any = build(
+            "calendar",
+            "v3",
+            http=self._http,
+            static_discovery=True,
+            client_options={"api_endpoint": config.google_api_base_url},
+        )
+
+    def _record_calendar_call(self) -> None:
+        self.api_calls += 1
 
     def close(self) -> None:
-        self._session.close()
+        self._service.close()
 
-    def _request(
+    def _execute(
         self,
-        method: str,
-        path: str,
+        request_factory: Callable[[], Any],
         *,
-        params: Mapping[str, str] | None = None,
-        json_body: Mapping[str, object] | None = None,
-        extra_headers: Mapping[str, str] | None = None,
+        mapping_id: str,
         retry_transient: bool = True,
-        mapping_id: str | None = None,
-    ) -> requests.Response:
-        url = f"{self._config.google_api_base_url}{path}"
+    ) -> Any:
         attempts = max(1, self._config.max_retries + 1) if retry_transient else 1
-        refreshed_on_401 = False
 
-        def _send_once() -> requests.Response:
-            nonlocal refreshed_on_401
-            token = self._tokens.get_access_token(force_refresh=refreshed_on_401)
-            headers: dict[str, str] = {"Authorization": f"Bearer {token}"}
-            if extra_headers:
-                headers.update(extra_headers)
-            self.api_calls += 1
-            resp = self._session.request(
-                method,
-                url,
-                params=params,
-                json=json_body,
-                headers=headers,
-                timeout=self._config.request_timeout_seconds,
-                allow_redirects=False,
-            )
-            if resp.status_code == 401 and not refreshed_on_401:
-                refreshed_on_401 = True
-                token = self._tokens.get_access_token(force_refresh=True)
-                headers["Authorization"] = f"Bearer {token}"
-                self.api_calls += 1
-                resp = self._session.request(
-                    method,
-                    url,
-                    params=params,
-                    json=json_body,
-                    headers=headers,
-                    timeout=self._config.request_timeout_seconds,
-                    allow_redirects=False,
-                )
-            return resp
+        def _run_once() -> Any:
+            req = request_factory()
+            return req.execute(num_retries=0)
 
         retrying = Retrying(
             stop=stop_after_attempt(attempts),
             wait=wait_exponential_jitter(multiplier=0.25, max=4.0),
-            retry=retry_if_exception_type(requests.RequestException) | retry_if_result(_is_retryable_google_response),
+            retry=retry_if_exception(_is_retryable_exception),
             sleep=self._sleep,
             reraise=True,
         )
         try:
-            resp = retrying(_send_once)
+            return retrying(_run_once)
+        except AuthorizationError:
+            raise
         except RetryError as exc:
-            last = exc.last_attempt.result() if not exc.last_attempt.failed else None
-            if isinstance(last, requests.Response):
-                resp = last
-            else:
-                raise TransientOperationError("Google Calendar API retries exhausted", mapping_id=mapping_id) from exc
-        except requests.RequestException as exc:
+            raise TransientOperationError("Google Calendar API retries exhausted", mapping_id=mapping_id) from exc
+        except HttpError as exc:
+            status = _http_error_status(exc)
+            if 300 <= status < 400:
+                raise PermissionCheckError(
+                    "Google Calendar API unexpectedly redirected credential-bearing request",
+                    mapping_id=mapping_id,
+                ) from exc
+            if status == 401:
+                raise AuthorizationError(
+                    "Google Calendar API rejected publisher authorization (401)",
+                    mapping_id=mapping_id,
+                ) from exc
+            if _is_quota_403_http_error(exc):
+                raise TransientOperationError(
+                    "Google Calendar API quota/rate limit exceeded",
+                    mapping_id=mapping_id,
+                ) from exc
+            if status in _RETRYABLE_HTTP_CODES:
+                raise TransientOperationError(
+                    f"Google Calendar API transient error (HTTP {status})",
+                    mapping_id=mapping_id,
+                ) from exc
+            raise
+        except (OSError, httplib2.HttpLib2Error) as exc:
             raise TransientOperationError("Google Calendar API unreachable", mapping_id=mapping_id) from exc
 
-        if 300 <= resp.status_code < 400:
-            raise PermissionCheckError(
-                "Google Calendar API unexpectedly redirected credential-bearing request",
+    def _confirm_calendar_accessible(self, calendar_id: str, *, mapping_id: str) -> None:
+        try:
+            self._execute(
+                lambda: self._service.calendars().get(calendarId=calendar_id),
                 mapping_id=mapping_id,
             )
-        if resp.status_code == 401:
-            raise AuthorizationError(
-                "Google Calendar API rejected publisher authorization (401)", mapping_id=mapping_id
-            )
-        if _is_quota_403(resp):
-            raise TransientOperationError("Google Calendar API quota/rate limit exceeded", mapping_id=mapping_id)
-        return resp
+        except HttpError as exc:
+            status = _http_error_status(exc)
+            if status in {403, 404}:
+                raise PermissionCheckError(
+                    f"calendar is inaccessible or removed (HTTP {status})",
+                    mapping_id=mapping_id,
+                ) from exc
+            raise TransientOperationError(
+                f"unable to confirm calendar accessibility (HTTP {status})",
+                mapping_id=mapping_id,
+            ) from exc
 
     def verify_destination(self, destination: CalendarDestination, *, mapping_id: str) -> None:
         """Verify calendar ownership, timezone, runtime principal scopes/role, and complete paginated audience ACLs."""
@@ -319,215 +337,222 @@ class GoogleCalendarRuntimeAdapter:
                 mapping_id=mapping_id,
             )
 
-        cal_path = f"/calendars/{quote(destination.calendar_id, safe='')}"
-        meta_resp = self._request("GET", cal_path, mapping_id=mapping_id)
-        if meta_resp.status_code == 403:
-            raise PermissionCheckError("publisher lacks access to destination calendar", mapping_id=mapping_id)
-        if meta_resp.status_code == 404:
-            raise PermissionCheckError("destination calendar does not exist", mapping_id=mapping_id)
-        if meta_resp.status_code != 200:
-            raise TransientOperationError(
-                f"unable to read destination calendar metadata (HTTP {meta_resp.status_code})",
+        try:
+            meta_body: object = self._execute(
+                lambda: self._service.calendars().get(calendarId=destination.calendar_id),
                 mapping_id=mapping_id,
             )
-        meta = _parse_json_mapping(meta_resp, context="calendar metadata", mapping_id=mapping_id)
+        except HttpError as exc:
+            status = _http_error_status(exc)
+            if status in {403, 404}:
+                raise PermissionCheckError(
+                    f"destination calendar inaccessible or missing (HTTP {status})",
+                    mapping_id=mapping_id,
+                ) from exc
+            raise TransientOperationError(
+                f"destination calendar metadata failed (HTTP {status})",
+                mapping_id=mapping_id,
+            ) from exc
 
-        observed_id = str(meta.get("id") or "").strip()
+        if not isinstance(meta_body, Mapping):
+            raise ProviderUncertaintyError("destination calendar metadata must be a JSON object", mapping_id=mapping_id)
+
+        observed_id = str(meta_body.get("id") or "").strip()
+        observed_owner = str(meta_body.get("dataOwner") or "").strip().lower()
+        observed_tz = str(meta_body.get("timeZone") or "").strip()
         if observed_id != destination.calendar_id:
             raise PermissionCheckError("destination calendar ID mismatch", mapping_id=mapping_id)
-
-        data_owner = str(meta.get("dataOwner") or "").strip().lower()
-        if not data_owner or data_owner != destination.expected_data_owner:
+        if not observed_owner or observed_owner != destination.expected_data_owner.lower():
             raise PermissionCheckError(
-                "destination calendar dataOwner does not match expected company owner",
+                "destination calendar dataOwner does not match configured company owner",
+                mapping_id=mapping_id,
+            )
+        if (
+            destination.ownership_mode is CalendarOwnershipMode.OWNED
+            and observed_tz
+            and observed_tz != self._config.timezone
+        ):
+            raise PermissionCheckError(
+                "owned destination calendar timezone does not match company timezone",
                 mapping_id=mapping_id,
             )
 
-        # Scope-vs-ownership check: calendar.events.owned only covers calendars owned by the runtime principal.
-        if data_owner == runtime_email and destination.ownership_mode is CalendarOwnershipMode.OWNED:
+        if observed_owner == runtime_email:
             if not (granted_scopes & {GOOGLE_RUNTIME_OWNED_SCOPE, GOOGLE_RUNTIME_ADOPTED_SCOPE}):
                 raise PermissionCheckError(
-                    "runtime publisher grant lacks event write scope for owned calendar",
+                    "runtime publisher grant lacks calendar event write scope for owned calendar",
                     mapping_id=mapping_id,
                 )
-        elif GOOGLE_RUNTIME_ADOPTED_SCOPE not in granted_scopes:
-            raise PermissionCheckError(
-                "runtime publisher grant requires calendar.events scope for calendars owned by another principal",
-                mapping_id=mapping_id,
-            )
-
-        cal_tz = str(meta.get("timeZone") or "").strip()
-        if cal_tz and cal_tz != self._config.timezone:
-            raise PermissionCheckError(
-                "destination calendar timezone does not match configured company timezone",
-                mapping_id=mapping_id,
-            )
-
-        acl_entries = self._list_acl(destination.calendar_id, mapping_id=mapping_id)
-        observed_readers: set[str] = set()
-        observed_writers: set[str] = set()
-        observed_owners: set[str] = set()
-
-        expected_readers = set(destination.expected_reader_groups)
-        expected_writers = set(destination.expected_writer_accounts)
-        allowed_owners = set(destination.allowed_owner_accounts) | {destination.expected_data_owner}
-        if destination.ownership_mode is CalendarOwnershipMode.OWNED:
-            allowed_owners.add(runtime_email)
-
-        for entry in acl_entries:
-            role = str(entry.get("role") or "").strip()
-            scope = entry.get("scope")
-            if not isinstance(scope, Mapping):
-                raise ProviderUncertaintyError("malformed Google Calendar ACL entry", mapping_id=mapping_id)
-            scope_type = str(scope.get("type") or "").strip()
-            scope_value = str(scope.get("value") or "").strip().lower()
-
-            if scope_type in {"default", "domain"}:
+        else:
+            if GOOGLE_RUNTIME_ADOPTED_SCOPE not in granted_scopes:
                 raise PermissionCheckError(
-                    f"destination calendar has overbroad '{scope_type}' ACL grant",
-                    mapping_id=mapping_id,
-                )
-            if role == "owner":
-                if scope_type != "user" or scope_value not in allowed_owners:
-                    raise PermissionCheckError(
-                        "destination calendar has unexpected owner ACL grant",
-                        mapping_id=mapping_id,
-                    )
-                observed_owners.add(scope_value)
-            elif role == "writer":
-                if scope_type != "user" or scope_value not in (expected_writers | allowed_owners):
-                    raise PermissionCheckError(
-                        "destination calendar has unexpected writer ACL grant",
-                        mapping_id=mapping_id,
-                    )
-                observed_writers.add(scope_value)
-            elif role in {"reader", "freeBusyReader"}:
-                if scope_type != "group" or scope_value not in expected_readers or role != "reader":
-                    raise PermissionCheckError(
-                        "destination calendar has unexpected or non-group reader ACL grant",
-                        mapping_id=mapping_id,
-                    )
-                observed_readers.add(scope_value)
-            else:
-                raise PermissionCheckError(
-                    f"destination calendar has unsupported ACL role '{role}'",
+                    "runtime publisher grant needs calendar.events scope to write to an admin-owned or adopted calendar",
                     mapping_id=mapping_id,
                 )
 
-        if not expected_readers.issubset(observed_readers):
-            raise PermissionCheckError(
-                "destination calendar is missing one or more expected audience reader groups",
-                mapping_id=mapping_id,
-            )
-        if runtime_email not in (observed_writers | observed_owners):
-            raise PermissionCheckError(
-                "authenticated runtime publisher principal lacks effective writer/owner ACL on destination calendar",
-                mapping_id=mapping_id,
-            )
-
-    def _confirm_calendar_accessible(self, calendar_id: str, *, mapping_id: str) -> None:
-        resp = self._request("GET", f"/calendars/{quote(calendar_id, safe='')}", mapping_id=mapping_id)
-        if resp.status_code in {403, 404}:
-            raise PermissionCheckError(
-                "destination calendar is no longer accessible to runtime publisher",
-                mapping_id=mapping_id,
-            )
-        if resp.status_code != 200:
-            raise TransientOperationError(
-                f"unable to confirm calendar accessibility (HTTP {resp.status_code})",
-                mapping_id=mapping_id,
-            )
-
-    def _list_acl(self, calendar_id: str, *, mapping_id: str) -> list[Mapping[str, object]]:
-        entries: list[Mapping[str, object]] = []
-        seen_tokens: set[str] = set()
+        # Paginate ACL rules completely and require terminal nextSyncToken.
+        acl_rules: list[Mapping[str, object]] = []
         page_token: str | None = None
-        path = f"/calendars/{quote(calendar_id, safe='')}/acl"
+        seen_tokens: set[str] = set()
         for _ in range(_MAX_PROVIDER_PAGES):
-            params: dict[str, str] = {"maxResults": "250"}
-            if page_token is not None:
-                params["pageToken"] = page_token
-            resp = self._request("GET", path, params=params, mapping_id=mapping_id)
-            if resp.status_code == 403:
-                raise PermissionCheckError(
-                    "publisher lacks permission to inspect destination calendar ACLs",
-                    mapping_id=mapping_id,
+            current_token = page_token
+
+            def _make_acl_req(tok: str | None = current_token) -> Any:
+                return self._service.acl().list(
+                    calendarId=destination.calendar_id,
+                    maxResults=250,
+                    **({"pageToken": tok} if tok is not None else {}),
                 )
-            if resp.status_code != 200:
+
+            try:
+                acl_body: object = self._execute(_make_acl_req, mapping_id=mapping_id)
+            except HttpError as exc:
+                status = _http_error_status(exc)
+                if status in {403, 404}:
+                    raise PermissionCheckError(
+                        f"unable to inspect destination calendar ACLs (HTTP {status})",
+                        mapping_id=mapping_id,
+                    ) from exc
                 raise TransientOperationError(
-                    f"unable to list destination calendar ACLs (HTTP {resp.status_code})",
+                    f"ACL inspection failed (HTTP {status})",
                     mapping_id=mapping_id,
-                )
-            body = _parse_json_mapping(resp, context="ACL list", mapping_id=mapping_id)
-            raw_items = body.get("items")
+                ) from exc
+
+            if not isinstance(acl_body, Mapping):
+                raise ProviderUncertaintyError("Google Calendar ACL list must be a JSON object", mapping_id=mapping_id)
+            raw_items = acl_body.get("items")
             if not isinstance(raw_items, list):
-                raise ProviderUncertaintyError("malformed ACL items list", mapping_id=mapping_id)
+                raise ProviderUncertaintyError("Google Calendar ACL list missing items array", mapping_id=mapping_id)
             for item in raw_items:
                 if not isinstance(item, Mapping):
-                    raise ProviderUncertaintyError("malformed ACL entry in page", mapping_id=mapping_id)
-                entries.append(item)
-            next_token = body.get("nextPageToken")
+                    raise ProviderUncertaintyError("Google Calendar ACL item is malformed", mapping_id=mapping_id)
+                acl_rules.append(item)
+            next_token = acl_body.get("nextPageToken")
             if not next_token:
-                if not body.get("nextSyncToken"):
+                if not acl_body.get("nextSyncToken"):
                     raise TransientOperationError(
-                        "Google Calendar ACL scan ended without terminal nextSyncToken",
+                        "Google Calendar ACL list ended without terminal nextSyncToken",
                         mapping_id=mapping_id,
                     )
-                return entries
+                break
             token_str = str(next_token)
             if token_str in seen_tokens:
                 raise TransientOperationError("Google Calendar ACL pagination looped", mapping_id=mapping_id)
             seen_tokens.add(token_str)
             page_token = token_str
-        raise TransientOperationError("Google Calendar ACL pagination exceeded bound", mapping_id=mapping_id)
+        else:
+            raise TransientOperationError("Google Calendar ACL pagination exceeded bound", mapping_id=mapping_id)
 
-    def list_events(self, calendar_id: str, *, mapping_id: str) -> tuple[ObservedEvent, ...]:
-        """Fetch complete paginated event inventory (showDeleted=true), requiring terminal nextSyncToken."""
-        events: list[ObservedEvent] = []
-        seen_ids: set[str] = set()
-        seen_tokens: set[str] = set()
-        page_token: str | None = None
-        path = f"/calendars/{quote(calendar_id, safe='')}/events"
+        allowed_groups = set(destination.expected_reader_groups)
+        allowed_writers = set(destination.expected_writer_accounts)
+        allowed_owners = set(destination.allowed_owner_accounts) | {destination.expected_data_owner.lower()}
+        seen_reader_groups: set[str] = set()
+        runtime_has_write_acl = False
 
-        for _ in range(_MAX_PROVIDER_PAGES):
-            params: dict[str, str] = {
-                "showDeleted": "true",
-                "singleEvents": "false",
-                "maxResults": "250",
-            }
-            if page_token is not None:
-                params["pageToken"] = page_token
-            resp = self._request("GET", path, params=params, mapping_id=mapping_id)
-            if resp.status_code == 403:
-                raise PermissionCheckError("publisher lacks read permission on calendar events", mapping_id=mapping_id)
-            if resp.status_code == 404:
-                raise PermissionCheckError("destination calendar not found or inaccessible", mapping_id=mapping_id)
-            if resp.status_code != 200:
-                raise TransientOperationError(
-                    f"failed to list Google Calendar events (HTTP {resp.status_code})",
+        for rule in acl_rules:
+            role = str(rule.get("role") or "").strip()
+            scope = rule.get("scope")
+            if not isinstance(scope, Mapping):
+                raise ProviderUncertaintyError("Google Calendar ACL entry missing scope", mapping_id=mapping_id)
+            scope_type = str(scope.get("type") or "").strip().lower()
+            scope_value = str(scope.get("value") or "").strip().lower()
+
+            if scope_type in {"default", "domain"}:
+                raise PermissionCheckError(
+                    f"destination calendar has forbidden broad ACL scope '{scope_type}'",
                     mapping_id=mapping_id,
                 )
-            body = _parse_json_mapping(resp, context="events list", mapping_id=mapping_id)
-            raw_items = body.get("items")
-            if not isinstance(raw_items, list):
-                raise ProviderUncertaintyError("malformed Google Calendar items array", mapping_id=mapping_id)
-            for item in raw_items:
-                if not isinstance(item, Mapping):
-                    raise ProviderUncertaintyError("malformed Google Calendar event item", mapping_id=mapping_id)
-                parsed = _parse_observed_event(item, mapping_id=mapping_id)
-                if parsed.event_id in seen_ids:
-                    raise TransientOperationError(
-                        "duplicate event_id encountered during paginated provider scan",
+            if scope_type == "group":
+                if role != "reader" or scope_value not in allowed_groups:
+                    raise PermissionCheckError(
+                        f"destination calendar has unexpected group ACL ({scope_value}: {role})",
                         mapping_id=mapping_id,
                     )
-                seen_ids.add(parsed.event_id)
-                events.append(parsed)
+                seen_reader_groups.add(scope_value)
+            elif scope_type == "user":
+                if role == "owner":
+                    if scope_value not in allowed_owners:
+                        raise PermissionCheckError(
+                            f"destination calendar has unexpected owner ACL ({scope_value})",
+                            mapping_id=mapping_id,
+                        )
+                    if scope_value == runtime_email:
+                        runtime_has_write_acl = True
+                elif role == "writer":
+                    if scope_value not in allowed_writers:
+                        raise PermissionCheckError(
+                            f"destination calendar has unexpected writer ACL ({scope_value})",
+                            mapping_id=mapping_id,
+                        )
+                    if scope_value == runtime_email:
+                        runtime_has_write_acl = True
+                else:
+                    raise PermissionCheckError(
+                        f"destination calendar has unexpected individual user ACL ({scope_value}: {role})",
+                        mapping_id=mapping_id,
+                    )
+            else:
+                raise PermissionCheckError(
+                    f"destination calendar has unsupported ACL scope type '{scope_type}'",
+                    mapping_id=mapping_id,
+                )
+
+        if not allowed_groups.issubset(seen_reader_groups):
+            raise PermissionCheckError(
+                "destination calendar is missing required audience reader group ACL(s)",
+                mapping_id=mapping_id,
+            )
+        if not runtime_has_write_acl:
+            raise PermissionCheckError(
+                "authenticated runtime publisher principal lacks writer or owner ACL on destination calendar",
+                mapping_id=mapping_id,
+            )
+
+    def list_events(self, calendar_id: str, *, mapping_id: str) -> tuple[ObservedEvent, ...]:
+        """Perform a complete paginated inventory of events (including deleted tombstones) with terminal nextSyncToken."""
+        events: list[ObservedEvent] = []
+        page_token: str | None = None
+        seen_tokens: set[str] = set()
+        for _ in range(_MAX_PROVIDER_PAGES):
+            current_token = page_token
+
+            def _make_list_req(tok: str | None = current_token) -> Any:
+                return self._service.events().list(
+                    calendarId=calendar_id,
+                    showDeleted=True,
+                    maxResults=250,
+                    **({"pageToken": tok} if tok is not None else {}),
+                )
+
+            try:
+                body: object = self._execute(_make_list_req, mapping_id=mapping_id)
+            except HttpError as exc:
+                status = _http_error_status(exc)
+                if status in {403, 404}:
+                    raise PermissionCheckError(
+                        f"unable to list calendar events (HTTP {status})",
+                        mapping_id=mapping_id,
+                    ) from exc
+                raise TransientOperationError(
+                    f"calendar event listing failed (HTTP {status})",
+                    mapping_id=mapping_id,
+                ) from exc
+
+            if not isinstance(body, Mapping):
+                raise ProviderUncertaintyError(
+                    "Google Calendar events list must be a JSON object", mapping_id=mapping_id
+                )
+            raw_items = body.get("items")
+            if not isinstance(raw_items, list):
+                raise ProviderUncertaintyError("Google Calendar events list missing items array", mapping_id=mapping_id)
+            for item in raw_items:
+                events.append(_parse_observed_event(item, mapping_id=mapping_id))
 
             next_token = body.get("nextPageToken")
             if not next_token:
                 if not body.get("nextSyncToken"):
                     raise TransientOperationError(
-                        "Google Calendar event scan ended without terminal nextSyncToken",
+                        "Google Calendar event listing ended without terminal nextSyncToken",
                         mapping_id=mapping_id,
                     )
                 return tuple(events)
@@ -536,22 +561,22 @@ class GoogleCalendarRuntimeAdapter:
                 raise TransientOperationError("Google Calendar event pagination looped", mapping_id=mapping_id)
             seen_tokens.add(token_str)
             page_token = token_str
-        raise TransientOperationError("Google Calendar event inventory exceeded page limit", mapping_id=mapping_id)
+        raise TransientOperationError("Google Calendar event pagination exceeded bound", mapping_id=mapping_id)
 
     def get_event(self, calendar_id: str, event_id: str, *, mapping_id: str) -> ObservedEvent | None:
         """Fetch a single event by ID (returns None on 404)."""
-        path = f"/calendars/{quote(calendar_id, safe='')}/events/{quote(event_id, safe='')}"
-        resp = self._request("GET", path, mapping_id=mapping_id)
-        if resp.status_code == 404:
-            return None
-        if resp.status_code == 403:
-            raise PermissionCheckError("publisher lacks permission to read event", mapping_id=mapping_id)
-        if resp.status_code != 200:
-            raise TransientOperationError(
-                f"failed to fetch event (HTTP {resp.status_code})",
+        try:
+            body: object = self._execute(
+                lambda: self._service.events().get(calendarId=calendar_id, eventId=event_id),
                 mapping_id=mapping_id,
             )
-        body = _parse_json_mapping(resp, context="event get", mapping_id=mapping_id)
+        except HttpError as exc:
+            status = _http_error_status(exc)
+            if status == 404:
+                return None
+            if status == 403:
+                raise PermissionCheckError("publisher lacks permission to read event", mapping_id=mapping_id) from exc
+            raise TransientOperationError(f"failed to fetch event (HTTP {status})", mapping_id=mapping_id) from exc
         return _parse_observed_event(body, mapping_id=mapping_id)
 
     def create_event_idempotent(
@@ -577,16 +602,31 @@ class GoogleCalendarRuntimeAdapter:
                 ownership_key=self._ownership_key,
                 tenant_digest=self._tenant_digest,
             )
-            path = f"/calendars/{quote(calendar_id, safe='')}/events"
-            try:
-                resp = self._request(
-                    "POST",
-                    path,
-                    params={"sendUpdates": "none"},
-                    json_body=body,
-                    retry_transient=False,
-                    mapping_id=desired.mapping_id,
+
+            def _make_insert_req(b: dict[str, object] = body) -> Any:
+                return self._service.events().insert(
+                    calendarId=calendar_id,
+                    body=b,
+                    sendUpdates="none",
+                    conferenceDataVersion=1,
+                    supportsAttachments=True,
                 )
+
+            try:
+                created_raw: object = self._execute(
+                    _make_insert_req,
+                    mapping_id=desired.mapping_id,
+                    retry_transient=False,
+                )
+                created = _parse_observed_event(created_raw, mapping_id=desired.mapping_id)
+                _verify_written_event(
+                    created,
+                    desired,
+                    ownership_key=self._ownership_key,
+                    calendar_id=calendar_id,
+                    tenant_digest=self._tenant_digest,
+                )
+                return created
             except TransientOperationError:
                 existing = self.get_event(calendar_id, event_id, mapping_id=desired.mapping_id)
                 if existing is not None:
@@ -595,54 +635,56 @@ class GoogleCalendarRuntimeAdapter:
                         return resolved
                     incarnation += 1
                     continue
-                resp = self._request(
-                    "POST",
-                    path,
-                    params={"sendUpdates": "none"},
-                    json_body=body,
-                    retry_transient=True,
-                    mapping_id=desired.mapping_id,
-                )
-
-            if resp.status_code in {200, 201}:
-                created_raw = _parse_json_mapping(resp, context="event insert", mapping_id=desired.mapping_id)
-                created = _parse_observed_event(created_raw, mapping_id=desired.mapping_id)
-                _verify_written_event(created, desired)
-                return created
-
-            if resp.status_code == 409:
-                existing = self.get_event(calendar_id, event_id, mapping_id=desired.mapping_id)
-                if existing is None:
-                    # Confirm calendar is still accessible before treating 409+404 as a tombstone.
-                    self._confirm_calendar_accessible(calendar_id, mapping_id=desired.mapping_id)
-                    incarnation += 1
-                    continue
-                resolved = self._resolve_existing_on_conflict(calendar_id, desired, existing, incarnation)
-                if resolved is not None:
-                    return resolved
-                incarnation += 1
-                continue
-
-            if resp.status_code == 403:
-                raise PermissionCheckError(
-                    "publisher lacks write permission on calendar", mapping_id=desired.mapping_id
-                )
-            if resp.status_code in _RETRYABLE_HTTP_CODES:
-                existing = self.get_event(calendar_id, event_id, mapping_id=desired.mapping_id)
-                if existing is not None:
+                try:
+                    retry_raw: object = self._execute(
+                        _make_insert_req,
+                        mapping_id=desired.mapping_id,
+                        retry_transient=True,
+                    )
+                    created = _parse_observed_event(retry_raw, mapping_id=desired.mapping_id)
+                    _verify_written_event(
+                        created,
+                        desired,
+                        ownership_key=self._ownership_key,
+                        calendar_id=calendar_id,
+                        tenant_digest=self._tenant_digest,
+                    )
+                    return created
+                except HttpError as retry_exc:
+                    if _http_error_status(retry_exc) == 409:
+                        existing = self.get_event(calendar_id, event_id, mapping_id=desired.mapping_id)
+                        if existing is None:
+                            self._confirm_calendar_accessible(calendar_id, mapping_id=desired.mapping_id)
+                            incarnation += 1
+                            continue
+                        resolved = self._resolve_existing_on_conflict(calendar_id, desired, existing, incarnation)
+                        if resolved is not None:
+                            return resolved
+                        incarnation += 1
+                        continue
+                    raise
+            except HttpError as exc:
+                status = _http_error_status(exc)
+                if status == 409:
+                    existing = self.get_event(calendar_id, event_id, mapping_id=desired.mapping_id)
+                    if existing is None:
+                        self._confirm_calendar_accessible(calendar_id, mapping_id=desired.mapping_id)
+                        incarnation += 1
+                        continue
                     resolved = self._resolve_existing_on_conflict(calendar_id, desired, existing, incarnation)
                     if resolved is not None:
                         return resolved
                     incarnation += 1
                     continue
-                raise TransientOperationError(
-                    f"Google Calendar insert transient failure (HTTP {resp.status_code})",
+                if status == 403:
+                    raise PermissionCheckError(
+                        "publisher lacks write permission on calendar",
+                        mapping_id=desired.mapping_id,
+                    ) from exc
+                raise ProviderUncertaintyError(
+                    f"Google Calendar insert returned HTTP {status}",
                     mapping_id=desired.mapping_id,
-                )
-            raise ProviderUncertaintyError(
-                f"Google Calendar insert returned HTTP {resp.status_code}",
-                mapping_id=desired.mapping_id,
-            )
+                ) from exc
         raise ProviderUncertaintyError(
             "exceeded deterministic tombstone incarnation bound",
             mapping_id=desired.mapping_id,
@@ -675,12 +717,7 @@ class GoogleCalendarRuntimeAdapter:
                 "conflicting managed event unexpectedly carries attendees",
                 mapping_id=desired.mapping_id,
             )
-        if (
-            existing.summary == desired.summary
-            and existing.start_date == desired.start_date.isoformat()
-            and existing.end_date == desired.end_date_exclusive.isoformat()
-            and existing.private_properties.get(PROP_CONTENT_HASH) == desired.content_hash
-        ):
+        if not event_needs_update(desired, existing):
             return existing
         return self.update_event_conditional(
             calendar_id,
@@ -697,7 +734,7 @@ class GoogleCalendarRuntimeAdapter:
         observed: ObservedEvent,
         incarnation: int,
     ) -> ObservedEvent:
-        """Conditionally update a managed event with mandatory If-Match; re-read and re-verify once on 412."""
+        """Conditionally update a managed event with If-Match, attachment/conference flags, and full read-back check."""
         current = observed
         for attempt in range(2):
             if not current.etag:
@@ -713,63 +750,74 @@ class GoogleCalendarRuntimeAdapter:
                 ownership_key=self._ownership_key,
                 tenant_digest=self._tenant_digest,
             )
-            path = f"/calendars/{quote(calendar_id, safe='')}/events/{quote(current.event_id, safe='')}"
-            resp = self._request(
-                "PUT",
-                path,
-                params={"sendUpdates": "none"},
-                json_body=body,
-                extra_headers={"If-Match": current.etag},
-                mapping_id=desired.mapping_id,
-            )
-            if resp.status_code == 200:
-                updated_raw = _parse_json_mapping(resp, context="event update", mapping_id=desired.mapping_id)
+            etag_to_match = current.etag
+            ev_id_to_update = current.event_id
+
+            def _make_put_req(b: dict[str, object] = body, eid: str = ev_id_to_update, et: str = etag_to_match) -> Any:
+                req = self._service.events().update(
+                    calendarId=calendar_id,
+                    eventId=eid,
+                    body=b,
+                    sendUpdates="none",
+                    conferenceDataVersion=1,
+                    supportsAttachments=True,
+                )
+                req.headers["If-Match"] = et
+                return req
+
+            try:
+                updated_raw: object = self._execute(_make_put_req, mapping_id=desired.mapping_id)
                 updated = _parse_observed_event(updated_raw, mapping_id=desired.mapping_id)
-                _verify_written_event(updated, desired)
-                return updated
-            if resp.status_code == 412 and attempt == 0:
-                reread = self.get_event(calendar_id, current.event_id, mapping_id=desired.mapping_id)
-                if reread is None:
-                    self._confirm_calendar_accessible(calendar_id, mapping_id=desired.mapping_id)
-                    return self.create_event_idempotent(
-                        calendar_id,
-                        desired,
-                        initial_incarnation=incarnation + 1,
-                    )
-                if reread.status == "cancelled":
-                    return self.create_event_idempotent(
-                        calendar_id,
-                        desired,
-                        initial_incarnation=incarnation + 1,
-                    )
-                is_ours, is_uncertain, lkey, _ = verify_ownership_properties(
-                    self._ownership_key,
+                _verify_written_event(
+                    updated,
+                    desired,
+                    ownership_key=self._ownership_key,
                     calendar_id=calendar_id,
-                    event_id=reread.event_id,
                     tenant_digest=self._tenant_digest,
-                    mapping_id=desired.mapping_id,
-                    properties=reread.private_properties,
                 )
-                if is_uncertain or not is_ours or lkey != desired.logical_key or reread.attendees_count > 0:
-                    raise ProviderUncertaintyError(
-                        "managed event ownership or participants changed concurrently",
+                return updated
+            except HttpError as exc:
+                status = _http_error_status(exc)
+                if status == 412 and attempt == 0:
+                    reread = self.get_event(calendar_id, current.event_id, mapping_id=desired.mapping_id)
+                    if reread is None:
+                        self._confirm_calendar_accessible(calendar_id, mapping_id=desired.mapping_id)
+                        return self.create_event_idempotent(
+                            calendar_id,
+                            desired,
+                            initial_incarnation=incarnation + 1,
+                        )
+                    if reread.status == "cancelled":
+                        return self.create_event_idempotent(
+                            calendar_id,
+                            desired,
+                            initial_incarnation=incarnation + 1,
+                        )
+                    is_ours, is_uncertain, lkey, _ = verify_ownership_properties(
+                        self._ownership_key,
+                        calendar_id=calendar_id,
+                        event_id=reread.event_id,
+                        tenant_digest=self._tenant_digest,
                         mapping_id=desired.mapping_id,
+                        properties=reread.private_properties,
                     )
-                current = reread
-                continue
-            if resp.status_code == 403:
-                raise PermissionCheckError(
-                    "publisher lacks update permission on calendar",
+                    if is_uncertain or not is_ours or lkey != desired.logical_key or reread.attendees_count > 0:
+                        raise ProviderUncertaintyError(
+                            "managed event ownership became uncertain after 412 conflict",
+                            mapping_id=desired.mapping_id,
+                        ) from exc
+                    current = reread
+                    continue
+                if status == 403:
+                    raise PermissionCheckError(
+                        "publisher lacks permission to update event",
+                        mapping_id=desired.mapping_id,
+                    ) from exc
+                raise ProviderUncertaintyError(
+                    f"conditional event update failed (HTTP {status})",
                     mapping_id=desired.mapping_id,
-                )
-            raise TransientOperationError(
-                f"Google Calendar conditional update failed (HTTP {resp.status_code})",
-                mapping_id=desired.mapping_id,
-            )
-        raise TransientOperationError(
-            "Google Calendar conditional update exhausted conflict retry",
-            mapping_id=desired.mapping_id,
-        )
+                ) from exc
+        raise ProviderUncertaintyError("conditional update failed after 412 retry", mapping_id=desired.mapping_id)
 
     def delete_event_conditional(
         self,
@@ -778,57 +826,42 @@ class GoogleCalendarRuntimeAdapter:
         *,
         mapping_id: str,
     ) -> None:
-        """Conditionally delete a verified managed event with mandatory If-Match and positive absence verification."""
-        current = observed
-        for attempt in range(2):
-            if not current.etag:
-                raise ProviderUncertaintyError(
-                    "managed event lacks ETag required for conditional deletion",
-                    mapping_id=mapping_id,
-                )
-            path = f"/calendars/{quote(calendar_id, safe='')}/events/{quote(current.event_id, safe='')}"
-            resp = self._request(
-                "DELETE",
-                path,
-                params={"sendUpdates": "none"},
-                extra_headers={"If-Match": current.etag},
+        """Conditionally delete a MAC-verified managed event with mandatory If-Match and verified 404 check."""
+        if not observed.etag:
+            raise ProviderUncertaintyError(
+                "managed event lacks ETag required for conditional delete",
                 mapping_id=mapping_id,
             )
-            if resp.status_code in {200, 204, 410}:
+
+        def _make_delete_req() -> Any:
+            req = self._service.events().delete(
+                calendarId=calendar_id,
+                eventId=observed.event_id,
+                sendUpdates="none",
+            )
+            req.headers["If-Match"] = observed.etag
+            return req
+
+        try:
+            self._execute(_make_delete_req, mapping_id=mapping_id)
+        except HttpError as exc:
+            status = _http_error_status(exc)
+            if status == 410:
                 return
-            if resp.status_code == 404:
-                # Google returns 404 for inaccessible calendars too; confirm access and event absence before succeeding.
+            if status == 404:
                 self._confirm_calendar_accessible(calendar_id, mapping_id=mapping_id)
-                after = self.get_event(calendar_id, current.event_id, mapping_id=mapping_id)
-                if after is None or after.status == "cancelled":
-                    return
-                raise ProviderUncertaintyError("event still present after 404 delete response", mapping_id=mapping_id)
-            if resp.status_code == 412 and attempt == 0:
-                reread = self.get_event(calendar_id, current.event_id, mapping_id=mapping_id)
-                if reread is None:
-                    self._confirm_calendar_accessible(calendar_id, mapping_id=mapping_id)
-                    return
-                if reread.status == "cancelled":
-                    return
-                is_ours, is_uncertain, _, _ = verify_ownership_properties(
-                    self._ownership_key,
-                    calendar_id=calendar_id,
-                    event_id=reread.event_id,
-                    tenant_digest=self._tenant_digest,
+                return
+            if status == 412:
+                raise ProviderUncertaintyError(
+                    "concurrent modification prevented conditional delete (412)",
                     mapping_id=mapping_id,
-                    properties=reread.private_properties,
-                )
-                if is_uncertain or not is_ours or reread.attendees_count > 0:
-                    raise ProviderUncertaintyError(
-                        "managed event ownership changed before deletion",
-                        mapping_id=mapping_id,
-                    )
-                current = reread
-                continue
-            if resp.status_code == 403:
-                raise PermissionCheckError("publisher lacks delete permission on calendar", mapping_id=mapping_id)
+                ) from exc
+            if status == 403:
+                raise PermissionCheckError(
+                    "publisher lacks permission to delete event",
+                    mapping_id=mapping_id,
+                ) from exc
             raise TransientOperationError(
-                f"Google Calendar delete failed (HTTP {resp.status_code})",
+                f"conditional event delete failed (HTTP {status})",
                 mapping_id=mapping_id,
-            )
-        raise TransientOperationError("Google Calendar conditional delete exhausted retry", mapping_id=mapping_id)
+            ) from exc

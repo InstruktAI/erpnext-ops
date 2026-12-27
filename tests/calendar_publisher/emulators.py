@@ -3,7 +3,9 @@
 import base64
 import hashlib
 import importlib
+import inspect
 import json
+import re
 import sys
 import threading
 import types
@@ -13,6 +15,8 @@ from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlsplit
+
+_FIELDS_ITEMS_RE = re.compile(r"items\(([^)]+)\)")
 
 
 class _FakeFrappePermissionError(Exception):
@@ -38,7 +42,7 @@ class _FrappeShimModule(types.ModuleType):
 
 
 def _install_frappe_shim() -> _FrappeShimModule:
-    """Install or return a minimal in-process Frappe shim used to invoke site_blueprint hooks and endpoints."""
+    """Install or return a minimal in-process Frappe shim mirroring whitelist registration and RPC state."""
     existing = sys.modules.get("frappe")
     if isinstance(existing, _FrappeShimModule):
         return existing
@@ -53,9 +57,10 @@ def _install_frappe_shim() -> _FrappeShimModule:
         raise exc(msg)
 
     def _whitelist(*, methods: list[str] | None = None) -> Any:
-        _ = methods
+        allowed = [m.upper() for m in (methods or ["GET", "POST"])]
 
         def _decorator(fn: Any) -> Any:
+            fn._frappe_whitelisted_methods = tuple(allowed)
             return fn
 
         return _decorator
@@ -83,7 +88,7 @@ def _resolve_site_blueprint_callable(dotted_path: str) -> Callable[..., object]:
 
 @dataclass
 class FrappeEmulatorState:
-    """In-memory synthetic ERPNext tenant state executing site_blueprint hooks.auth_hooks and calendar_source."""
+    """In-memory synthetic ERPNext tenant state executing site_blueprint hooks.auth_hooks and Frappe RPC dispatch."""
 
     site_fqdn: str
     users: dict[str, tuple[str, set[str]]] = field(default_factory=dict)  # token -> (user_email, roles)
@@ -155,7 +160,6 @@ class _FrappeRequestHandler(BaseHTTPRequestHandler):
 
             frappe_mod = _install_frappe_shim()
             hooks_mod = importlib.import_module("apps.site_blueprint.site_blueprint.hooks")
-            calendar_source = importlib.import_module("apps.site_blueprint.site_blueprint.calendar_source")
 
             def _get_all(
                 doctype: str,
@@ -213,7 +217,7 @@ class _FrappeRequestHandler(BaseHTTPRequestHandler):
                 self._send_json(200, {"data": list(state.leave_applications)})
                 return
 
-            # Execute every auth hook actually registered in site_blueprint/hooks.py.
+            # 1. Execute every auth hook actually registered in site_blueprint/hooks.py BEFORE routing.
             registered_auth_hooks: Sequence[str] = getattr(hooks_mod, "auth_hooks", [])
             try:
                 for hook_path in registered_auth_hooks:
@@ -222,23 +226,38 @@ class _FrappeRequestHandler(BaseHTTPRequestHandler):
                 self._send_json(403, {"exc_type": "PermissionError", "message": str(exc)})
                 return
 
-            # Mirror Frappe app.py: form_dict["cmd"] dispatches BEFORE /api/method path routing!
+            # 2. Mirror Frappe app.py: client-supplied form_dict["cmd"] dispatches BEFORE /api/method routing.
             if "cmd" in form_dict:
                 self._send_json(200, {"message": {"dispatched_cmd": str(form_dict["cmd"])}})
                 return
 
-            if parsed.path == calendar_source.PROJECTION_PATH and method == "GET":
+            # 3. Mirror Frappe api/v1.py + handler.py: set form_dict["cmd"] = method, check @frappe.whitelist, call with filtered kwargs!
+            if parsed.path.startswith("/api/method/"):
+                method_dotted = parsed.path.removeprefix("/api/method/").strip("/")
+                frappe_mod.local.form_dict["cmd"] = method_dotted
+                try:
+                    target_fn = _resolve_site_blueprint_callable(method_dotted)
+                except (ImportError, AttributeError, TypeError):
+                    self._send_json(404, {"exc_type": "DoesNotExistError"})
+                    return
+                allowed_methods: object = getattr(target_fn, "_frappe_whitelisted_methods", None)
+                if not isinstance(allowed_methods, tuple) or method.upper() not in allowed_methods:
+                    self._send_json(403, {"exc_type": "PermissionError", "message": "not whitelisted for method"})
+                    return
+
                 state.page_calls += 1
                 if state.mutate_on_second_page is not None and state.page_calls == 2:
                     state.leave_applications.append(state.mutate_on_second_page)
                     state.mutate_on_second_page = None
+
+                sig = inspect.signature(target_fn)
+                call_kwargs = {
+                    param: frappe_mod.local.form_dict[param]
+                    for param in sig.parameters
+                    if param in frappe_mod.local.form_dict
+                }
                 try:
-                    result = calendar_source.list_approved_absences(
-                        company=query.get("company"),
-                        after_name=query.get("after_name"),
-                        page_size=query.get("page_size"),
-                        expected_generation=query.get("expected_generation"),
-                    )
+                    result = target_fn(**call_kwargs)
                 except _FakeFrappePermissionError as exc:
                     self._send_json(403, {"exc_type": "PermissionError", "message": str(exc)})
                     return
@@ -246,7 +265,7 @@ class _FrappeRequestHandler(BaseHTTPRequestHandler):
                     status = 409 if "generation_mismatch" in str(exc) else 417
                     self._send_json(status, {"exc_type": "ValidationError", "message": str(exc)})
                     return
-                if state.truncate_first_page:
+                if state.truncate_first_page and isinstance(result, Mapping):
                     truncated = dict(result)
                     truncated["items"] = []
                     truncated["has_more"] = False
@@ -315,7 +334,7 @@ class GoogleCalendarRecord:
 
 @dataclass
 class GoogleEmulatorState:
-    """In-memory stateful Google OAuth 2.0 + Calendar v3 + Group ACL emulator enforcing real provider scopes."""
+    """In-memory stateful Google OAuth 2.0 + Calendar v3 + Group ACL emulator enforcing real provider semantics."""
 
     refresh_tokens: dict[str, dict[str, object]] = field(default_factory=dict)
     access_tokens: dict[str, dict[str, object]] = field(default_factory=dict)
@@ -448,6 +467,37 @@ def _can_read_events(caller: Mapping[str, object], cal: GoogleCalendarRecord) ->
     if "https://www.googleapis.com/auth/calendar.events.owned" in scopes:
         return cal.data_owner == str(caller["account_email"]).lower()
     return False
+
+
+def _project_event_for_caller(
+    ev: Mapping[str, object],
+    *,
+    role: str,
+    fields_param: str | None,
+) -> dict[str, object]:
+    """Enforce Google event visibility masking for readers and honor partial-response fields."""
+    if role == "reader" and str(ev.get("visibility") or "default") == "private":
+        projected: dict[str, object] = {
+            "id": ev.get("id", ""),
+            "etag": ev.get("etag", ""),
+            "status": ev.get("status", "confirmed"),
+            "summary": "Busy",
+            "description": "",
+            "start": ev.get("start"),
+            "end": ev.get("end"),
+            "visibility": "private",
+            "attendees": [],
+            "reminders": {"useDefault": False, "overrides": []},
+        }
+    else:
+        projected = dict(ev)
+
+    if fields_param:
+        match = _FIELDS_ITEMS_RE.search(fields_param)
+        if match:
+            requested = [f.strip() for f in match.group(1).split(",") if f.strip()]
+            return {k: projected[k] for k in requested if k in projected}
+    return projected
 
 
 class _GoogleRequestHandler(BaseHTTPRequestHandler):
@@ -704,13 +754,14 @@ class _GoogleRequestHandler(BaseHTTPRequestHandler):
                     self._send_json(409, {"error": "duplicate_id"})
                     return
                 stored = dict(payload)
+                if stored.get("conferenceData") is None:
+                    stored.pop("conferenceData", None)
                 stored["id"] = event_id
                 stored["status"] = "confirmed"
                 stored["etag"] = state.next_etag()
                 ev_cal.events[event_id] = stored
                 if event_id in state.ambiguous_insert_once:
                     state.ambiguous_insert_once.remove(event_id)
-                    # Simulate ambiguous timeout/502 AFTER the write succeeded on Google's side.
                     self._send_json(502, {"error": "ambiguous_gateway_timeout"})
                     return
                 self._send_json(201, stored)
@@ -824,12 +875,14 @@ class _GoogleRequestHandler(BaseHTTPRequestHandler):
                 if cal is None:
                     self._send_json(404, {"error": "not_found"})
                     return
-                if state.effective_role(cal_id, caller_email) is None or not _can_read_events(caller, cal):
+                role = state.effective_role(cal_id, caller_email)
+                if role is None or not _can_read_events(caller, cal):
                     self._send_json(403, {"error": "forbidden"})
                     return
                 show_deleted = query.get("showDeleted", "false").lower() == "true"
+                fields_param = query.get("fields")
                 all_events = [
-                    cal.events[k]
+                    _project_event_for_caller(cal.events[k], role=role, fields_param=fields_param)
                     for k in sorted(cal.events)
                     if show_deleted or cal.events[k].get("status") != "cancelled"
                 ]
@@ -840,6 +893,8 @@ class _GoogleRequestHandler(BaseHTTPRequestHandler):
                 offset = 0 if token_str == "empty-done" else int(token_str)
                 page = all_events[offset : offset + state.event_page_size]
                 body = {"items": page}
+                if query.get("timeZone"):
+                    body["timeZone"] = query["timeZone"]
                 if offset + state.event_page_size < len(all_events):
                     body["nextPageToken"] = str(offset + state.event_page_size)
                 elif not state.omit_next_sync_token:
@@ -853,10 +908,11 @@ class _GoogleRequestHandler(BaseHTTPRequestHandler):
                 if cal is None or event_id not in cal.events:
                     self._send_json(404, {"error": "not_found"})
                     return
-                if state.effective_role(cal_id, caller_email) is None or not _can_read_events(caller, cal):
+                role = state.effective_role(cal_id, caller_email)
+                if role is None or not _can_read_events(caller, cal):
                     self._send_json(403, {"error": "forbidden"})
                     return
-                self._send_json(200, cal.events[event_id])
+                self._send_json(200, _project_event_for_caller(cal.events[event_id], role=role, fields_param=None))
                 return
 
             self._send_json(404, {"error": "unknown_path"})
@@ -864,6 +920,7 @@ class _GoogleRequestHandler(BaseHTTPRequestHandler):
     def do_PUT(self) -> None:
         state = self.server.state
         parsed = urlsplit(self.path)
+        query = {k: v[-1] for k, v in parse_qs(parsed.query).items()}
         body_bytes = self._read_body()
         with state.lock:
             caller = self._authenticate()
@@ -891,8 +948,16 @@ class _GoogleRequestHandler(BaseHTTPRequestHandler):
                     state.conflict_412_count += 1
                     self._send_json(412, {"error": "precondition_failed"})
                     return
+                prior = cal.events[event_id]
                 payload: dict[str, object] = json.loads(body_bytes.decode("utf-8"))
                 stored = dict(payload)
+                # Mirror Google Calendar API v3 flag semantics for attachments & conferenceData!
+                if query.get("supportsAttachments", "").lower() != "true" and "attachments" in prior:
+                    stored["attachments"] = prior["attachments"]
+                if query.get("conferenceDataVersion") != "1" and "conferenceData" in prior:
+                    stored["conferenceData"] = prior["conferenceData"]
+                elif stored.get("conferenceData") is None:
+                    stored.pop("conferenceData", None)
                 stored["id"] = event_id
                 stored["status"] = "confirmed"
                 stored["etag"] = state.next_etag()
@@ -944,7 +1009,6 @@ class _GoogleRequestHandler(BaseHTTPRequestHandler):
                     state.conflict_412_count += 1
                     self._send_json(412, {"error": "precondition_failed"})
                     return
-                # Leave a real deleted tombstone matching Google Calendar v3 semantics.
                 tombstone = dict(cal.events[event_id])
                 tombstone["status"] = "cancelled"
                 tombstone["etag"] = state.next_etag()

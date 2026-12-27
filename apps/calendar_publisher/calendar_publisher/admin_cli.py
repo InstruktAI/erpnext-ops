@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import os
 import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -14,21 +15,23 @@ from calendar_publisher.google_admin import (
 )
 from calendar_publisher.google_auth import (
     GOOGLE_AUTH_URL,
+    GOOGLE_EMAIL_SCOPE,
+    GOOGLE_OPENID_SCOPE,
     GOOGLE_RUNTIME_ACL_READ_SCOPE,
     GOOGLE_RUNTIME_ADOPTED_SCOPE,
     GOOGLE_RUNTIME_CALENDAR_READ_SCOPE,
     GOOGLE_RUNTIME_OWNED_SCOPE,
+    GOOGLE_TOKEN_URL,
     OfflineTokenManager,
-    PkceChallenge,
-    build_authorization_url,
+    build_authorization_request,
     exchange_authorization_code,
-    generate_pkce_challenge,
     load_oauth_grant_file,
     persist_oauth_grant_file,
     revoke_oauth_token,
 )
 from calendar_publisher.models import (
     PACKAGE_NAME,
+    SYNTHETIC_LOOPBACK_ENV,
     ConfigValidationError,
     ExitCode,
     PublisherError,
@@ -45,7 +48,11 @@ def _read_secret_file(path: Path, *, label: str) -> str:
     return value
 
 
-def _load_admin_client(args: argparse.Namespace) -> tuple[OfflineTokenManager, GoogleCalendarAdminClient]:
+def _load_admin_client(
+    args: argparse.Namespace,
+    *,
+    allow_synthetic_loopback: bool,
+) -> tuple[OfflineTokenManager, GoogleCalendarAdminClient]:
     key = read_key_file(Path(args.envelope_key_file)) if args.envelope_key_file else None
     grant, _ = load_oauth_grant_file(
         Path(args.admin_grant_file),
@@ -55,15 +62,22 @@ def _load_admin_client(args: argparse.Namespace) -> tuple[OfflineTokenManager, G
         envelope_key=key,
         require_encrypted=not bool(args.plaintext_grant),
         require_runtime_scopes=False,
+        allow_synthetic_loopback=allow_synthetic_loopback,
         app_id=args.app_id,
     )
     tokens = OfflineTokenManager(grant, company_key=args.company_key, update_write_path=None)
-    admin = GoogleCalendarAdminClient(api_base_url=args.api_base_url, token_manager=tokens)
+    admin = GoogleCalendarAdminClient(
+        api_base_url=args.api_base_url,
+        token_manager=tokens,
+        allow_synthetic_loopback=allow_synthetic_loopback,
+    )
     return tokens, admin
 
 
-def _load_acl_inventory(path: Path) -> dict[str, list[AclGrantRecord]]:
+def _load_acl_inventory(path: Path, *, must_exist: bool = False) -> dict[str, list[AclGrantRecord]]:
     if not path.exists():
+        if must_exist:
+            raise ConfigValidationError(f"managed ACL inventory file does not exist: {path}")
         return {}
     try:
         raw_obj: object = json.loads(path.read_text(encoding="utf-8"))
@@ -101,7 +115,7 @@ def _add_admin_auth_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--company-key", required=True)
     parser.add_argument("--expected-admin-account", required=True)
     parser.add_argument("--api-base-url", default="https://www.googleapis.com/calendar/v3")
-    parser.add_argument("--token-url", default="https://oauth2.googleapis.com/token")
+    parser.add_argument("--token-url", default=GOOGLE_TOKEN_URL)
     parser.add_argument("--envelope-key-file")
     parser.add_argument(
         "--plaintext-grant",
@@ -124,10 +138,11 @@ def _build_parser() -> argparse.ArgumentParser:
     auth_url.add_argument("--mode", choices=["owned", "adopted"], default="adopted")
     auth_url.add_argument("--state-output-file", required=True, help="Private 0600 file to store PKCE verifier/state.")
     auth_url.add_argument("--auth-url", default=GOOGLE_AUTH_URL)
+    auth_url.add_argument("--token-url", default=GOOGLE_TOKEN_URL)
     auth_url.add_argument("--login-hint")
 
     exchange = sub.add_parser("exchange-code", help="Exchange PKCE code using private secret/state files.")
-    exchange.add_argument("--token-url", default="https://oauth2.googleapis.com/token")
+    exchange.add_argument("--token-url", default=GOOGLE_TOKEN_URL)
     exchange.add_argument("--userinfo-url", default="https://openidconnect.googleapis.com/v1/userinfo")
     exchange.add_argument("--client-id", required=True)
     exchange.add_argument("--client-secret-file", required=True)
@@ -150,7 +165,7 @@ def _build_parser() -> argparse.ArgumentParser:
     revoke.add_argument("--company-key", required=True)
     revoke.add_argument("--expected-account", required=True)
     revoke.add_argument("--revoke-url", default="https://oauth2.googleapis.com/revoke")
-    revoke.add_argument("--token-url", default="https://oauth2.googleapis.com/token")
+    revoke.add_argument("--token-url", default=GOOGLE_TOKEN_URL)
     revoke.add_argument("--envelope-key-file")
     revoke.add_argument("--plaintext-grant", action="store_true")
     revoke.add_argument("--app-id", default=PACKAGE_NAME)
@@ -189,21 +204,34 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def main(
+    argv: Sequence[str] | None = None,
+    *,
+    env: Mapping[str, str] | None = None,
+) -> int:
     parser = _build_parser()
     args = parser.parse_args(list(argv) if argv is not None else None)
+    environ = env if env is not None else os.environ
+    allow_synthetic_loopback = environ.get(SYNTHETIC_LOOPBACK_ENV) == "1"
+
     try:
         if args.action == "authorize-url":
-            pkce: PkceChallenge = generate_pkce_challenge()
             event_scope = GOOGLE_RUNTIME_OWNED_SCOPE if args.mode == "owned" else GOOGLE_RUNTIME_ADOPTED_SCOPE
-            scopes = (event_scope, GOOGLE_RUNTIME_CALENDAR_READ_SCOPE, GOOGLE_RUNTIME_ACL_READ_SCOPE)
-            url = build_authorization_url(
+            scopes = (
+                GOOGLE_OPENID_SCOPE,
+                GOOGLE_EMAIL_SCOPE,
+                event_scope,
+                GOOGLE_RUNTIME_CALENDAR_READ_SCOPE,
+                GOOGLE_RUNTIME_ACL_READ_SCOPE,
+            )
+            url, pkce = build_authorization_request(
                 client_id=args.client_id,
                 redirect_uri=args.redirect_uri,
                 scopes=scopes,
-                pkce=pkce,
                 login_hint=args.login_hint,
                 auth_endpoint=args.auth_url,
+                token_endpoint=args.token_url,
+                allow_synthetic_loopback=allow_synthetic_loopback,
             )
             state_path = Path(args.state_output_file)
             state_payload = {
@@ -211,6 +239,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 "code_verifier": pkce.code_verifier,
                 "mode": args.mode,
                 "redirect_uri": args.redirect_uri,
+                "scopes": list(scopes),
                 "state": pkce.state,
             }
             atomic_write_private_file(
@@ -245,10 +274,16 @@ def main(argv: Sequence[str] | None = None) -> int:
             code_verifier = str(raw_state.get("code_verifier") or "").strip()
             expected_state = str(raw_state.get("state") or "").strip()
             redirect_uri = str(raw_state.get("redirect_uri") or "").strip()
+            raw_scopes = raw_state.get("scopes")
+            exchange_scopes: tuple[str, ...] = (
+                tuple(str(s) for s in raw_scopes)
+                if isinstance(raw_scopes, list) and all(isinstance(s, str) for s in raw_scopes)
+                else (GOOGLE_OPENID_SCOPE, GOOGLE_EMAIL_SCOPE)
+            )
             if not code_verifier or not expected_state or not redirect_uri:
                 raise ConfigValidationError("pkce-state-file is missing code_verifier, state, or redirect_uri")
 
-            grant = exchange_authorization_code(
+            grant, oauth_calls = exchange_authorization_code(
                 token_url=args.token_url,
                 userinfo_url=args.userinfo_url,
                 client_id=args.client_id,
@@ -259,6 +294,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 expected_state=expected_state,
                 received_state=args.received_state,
                 expected_account=args.expected_account,
+                scopes=exchange_scopes,
+                allow_synthetic_loopback=allow_synthetic_loopback,
             )
             key = read_key_file(Path(args.envelope_key_file)) if args.envelope_key_file else None
             persist_oauth_grant_file(
@@ -273,6 +310,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 json.dumps(
                     {
                         "account_email": grant.account_email,
+                        "api_calls": {"admin": 0, "oauth": oauth_calls},
                         "encrypted": key is not None,
                         "status": "stored",
                     },
@@ -291,50 +329,70 @@ def main(argv: Sequence[str] | None = None) -> int:
                 envelope_key=key,
                 require_encrypted=not bool(args.plaintext_grant),
                 require_runtime_scopes=False,
+                allow_synthetic_loopback=allow_synthetic_loopback,
                 app_id=args.app_id,
             )
-            revoke_oauth_token(revoke_url=args.revoke_url, token=grant.refresh_token)
-            print(json.dumps({"account_email": grant.account_email, "status": "revoked"}, sort_keys=True))
-            return int(ExitCode.OK)
-
-        if args.action == "discover":
-            tokens, admin = _load_admin_client(args)
-            try:
-                calendars = admin.discover_calendars()
-            finally:
-                admin.close()
-                tokens.close()
+            oauth_calls = revoke_oauth_token(
+                revoke_url=args.revoke_url,
+                token=grant.refresh_token,
+                allow_synthetic_loopback=allow_synthetic_loopback,
+            )
             print(
                 json.dumps(
-                    [
-                        {
-                            "access_role": c.access_role,
-                            "calendar_id": c.calendar_id,
-                            "data_owner": c.data_owner,
-                            "summary": c.summary,
-                            "timezone": c.timezone,
-                        }
-                        for c in calendars
-                    ],
+                    {
+                        "account_email": grant.account_email,
+                        "api_calls": {"admin": 0, "oauth": oauth_calls},
+                        "status": "revoked",
+                    },
                     sort_keys=True,
                 )
             )
             return int(ExitCode.OK)
 
-        if args.action == "adopt":
-            tokens, admin = _load_admin_client(args)
+        if args.action == "discover":
+            tokens, admin = _load_admin_client(args, allow_synthetic_loopback=allow_synthetic_loopback)
             try:
-                cal = admin.adopt_calendar(
-                    args.calendar_id,
-                    expected_data_owner=args.expected_data_owner,
-                    expected_timezone=args.expected_timezone,
-                )
+                calendars = admin.discover_calendars()
+                calls = {"admin": admin.api_calls, "oauth": tokens.api_calls}
             finally:
                 admin.close()
                 tokens.close()
             print(
                 json.dumps(
                     {
+                        "api_calls": calls,
+                        "calendars": [
+                            {
+                                "access_role": c.access_role,
+                                "calendar_id": c.calendar_id,
+                                "data_owner": c.data_owner,
+                                "summary": c.summary,
+                                "timezone": c.timezone,
+                            }
+                            for c in calendars
+                        ],
+                    },
+                    sort_keys=True,
+                )
+            )
+            return int(ExitCode.OK)
+
+        if args.action == "adopt":
+            tokens, admin = _load_admin_client(args, allow_synthetic_loopback=allow_synthetic_loopback)
+            try:
+                cal = admin.adopt_calendar(
+                    args.calendar_id,
+                    expected_data_owner=args.expected_data_owner,
+                    expected_timezone=args.expected_timezone,
+                )
+                calls = {"admin": admin.api_calls, "oauth": tokens.api_calls}
+            finally:
+                admin.close()
+                tokens.close()
+            print(
+                json.dumps(
+                    {
+                        "api_calls": calls,
                         "calendar_id": cal.calendar_id,
                         "data_owner": cal.data_owner,
                         "ownership_mode": "adopted",
@@ -347,15 +405,17 @@ def main(argv: Sequence[str] | None = None) -> int:
             return int(ExitCode.OK)
 
         if args.action == "create":
-            tokens, admin = _load_admin_client(args)
+            tokens, admin = _load_admin_client(args, allow_synthetic_loopback=allow_synthetic_loopback)
             try:
                 cal = admin.create_calendar(summary=args.summary, timezone=args.timezone)
+                calls = {"admin": admin.api_calls, "oauth": tokens.api_calls}
             finally:
                 admin.close()
                 tokens.close()
             print(
                 json.dumps(
                     {
+                        "api_calls": calls,
                         "calendar_id": cal.calendar_id,
                         "data_owner": cal.data_owner,
                         "ownership_mode": "owned",
@@ -368,27 +428,36 @@ def main(argv: Sequence[str] | None = None) -> int:
             return int(ExitCode.OK)
 
         if args.action == "sync-acl":
-            tokens, admin = _load_admin_client(args)
+            inv_path = Path(args.inventory_file) if args.inventory_file else None
+            inventory = _load_acl_inventory(inv_path, must_exist=False) if inv_path is not None else {}
+
+            def _record_incrementally(rec: AclGrantRecord) -> None:
+                if inv_path is None:
+                    return
+                existing = {r.rule_id: r for r in inventory.get(args.calendar_id, [])}
+                existing[rec.rule_id] = rec
+                inventory[args.calendar_id] = list(existing.values())
+                _save_acl_inventory(inv_path, inventory)
+
+            tokens, admin = _load_admin_client(args, allow_synthetic_loopback=allow_synthetic_loopback)
             try:
                 managed = admin.sync_audience_acls(
                     args.calendar_id,
                     reader_groups=args.reader_group,
                     writer_accounts=args.writer_account,
+                    on_grant_created=_record_incrementally,
                 )
+                calls = {"admin": admin.api_calls, "oauth": tokens.api_calls}
             finally:
                 admin.close()
                 tokens.close()
-            if args.inventory_file:
-                inv_path = Path(args.inventory_file)
-                inventory = _load_acl_inventory(inv_path)
-                existing = {rec.rule_id: rec for rec in inventory.get(args.calendar_id, [])}
-                for rec in managed:
-                    existing[rec.rule_id] = rec
-                inventory[args.calendar_id] = list(existing.values())
+            if inv_path is not None and args.calendar_id not in inventory:
+                inventory[args.calendar_id] = []
                 _save_acl_inventory(inv_path, inventory)
             print(
                 json.dumps(
                     {
+                        "api_calls": calls,
                         "calendar_id": args.calendar_id,
                         "managed_grants": [rec.to_dict() for rec in managed],
                     },
@@ -399,11 +468,16 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         if args.action == "revoke-acl":
             inv_path = Path(args.inventory_file)
-            inventory = _load_acl_inventory(inv_path)
-            recorded = inventory.get(args.calendar_id, [])
-            tokens, admin = _load_admin_client(args)
+            inventory = _load_acl_inventory(inv_path, must_exist=True)
+            if args.calendar_id not in inventory:
+                raise ConfigValidationError(
+                    f"managed ACL inventory has no record for calendar '{args.calendar_id}'; refusing uncertain revocation"
+                )
+            recorded = inventory[args.calendar_id]
+            tokens, admin = _load_admin_client(args, allow_synthetic_loopback=allow_synthetic_loopback)
             try:
                 revoked, skipped = admin.revoke_managed_acls(args.calendar_id, recorded)
+                calls = {"admin": admin.api_calls, "oauth": tokens.api_calls}
             finally:
                 admin.close()
                 tokens.close()
@@ -416,6 +490,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(
                 json.dumps(
                     {
+                        "api_calls": calls,
                         "calendar_id": args.calendar_id,
                         "revoked": list(revoked),
                         "skipped_changed": list(skipped),
@@ -427,14 +502,16 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         if args.action == "subscribe":
             member_token = _read_secret_file(Path(args.member_token_file), label="member-token")
-            sub_result = subscribe_member_calendar(
+            sub_result, calls_count = subscribe_member_calendar(
                 api_base_url=args.api_base_url,
                 member_token=member_token,
                 calendar_id=args.calendar_id,
+                allow_synthetic_loopback=allow_synthetic_loopback,
             )
             print(
                 json.dumps(
                     {
+                        "api_calls": {"admin": calls_count, "oauth": 0},
                         "calendar_id": str(sub_result.get("id") or args.calendar_id),
                         "status": "subscribed",
                     },

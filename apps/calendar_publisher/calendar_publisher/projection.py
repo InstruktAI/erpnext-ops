@@ -243,8 +243,8 @@ def project_absence_occurrences(
             )
 
         segments: list[tuple[SegmentRole, date, date, str]] = []
-        full_summary = mapping.full_day_template.format(display_name=display_name)
-        partial_summary = mapping.partial_day_template.format(display_name=display_name)
+        full_summary = f"{display_name} {mapping.away_label.value}"
+        partial_summary = f"{display_name} {mapping.partial_day_label.value}"
 
         if not absence.half_day:
             if absence.half_day_date is not None:
@@ -309,6 +309,11 @@ def project_absence_occurrences(
             )
     desired.sort(key=lambda item: (item.start_date, item.end_date_exclusive, item.logical_key))
     return tuple(desired)
+
+
+def event_needs_update(desired: DesiredOccurrence, observed: ObservedEvent) -> bool:
+    """Return True if any allowed or forbidden field on observed differs from desired."""
+    return not _event_matches_desired(observed, desired)
 
 
 def _event_matches_desired(observed: ObservedEvent, desired: DesiredOccurrence) -> bool:

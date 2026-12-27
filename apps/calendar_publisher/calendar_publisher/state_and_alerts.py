@@ -1,10 +1,11 @@
-"""Minimal earned durable state (unresolved cleanup backlog), redacted result writer, and bounded alert sink."""
+"""Minimal earned durable state (unresolved cleanup backlog), redacted result writer, and bounded alert sinks."""
 
 import json
 import subprocess
+import sys
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Protocol
+from typing import Protocol, TextIO
 
 from calendar_publisher.crypto import atomic_write_private_file
 from calendar_publisher.models import (
@@ -28,7 +29,7 @@ class AlertSink(Protocol):
 
 
 class CollectingAlertSink:
-    """In-memory alert sink used by callers and tests that inspect emitted redacted alerts."""
+    """In-memory alert sink used by in-process callers that inspect emitted redacted alerts."""
 
     def __init__(self) -> None:
         self.alerts: list[RedactedAlert] = []
@@ -38,12 +39,52 @@ class CollectingAlertSink:
         return True
 
 
+def format_redacted_alert_logfmt(alert: RedactedAlert, *, delivery_failed: bool = False) -> str:
+    """Format one redacted logfmt diagnostic line containing zero business or secret fields."""
+    parts = [
+        "event=calendar_publisher_alert",
+        f"episode_key={alert.episode_key}",
+        f"company_key={alert.company_key}",
+        f"mapping_id={alert.mapping_id}",
+        f"failure_class={alert.failure_class.value}",
+        f"retryable={str(alert.retryable).lower()}",
+        f"freshness={alert.freshness}",
+        f"recovery_action={alert.recovery_action}",
+    ]
+    if delivery_failed:
+        parts.append("alert_delivery_failed=true")
+    return " ".join(parts)
+
+
+class StderrRedactedAlertSink:
+    """Default production CLI sink emitting structured redacted logfmt alerts to stderr."""
+
+    def __init__(self, *, stream: TextIO | None = None) -> None:
+        self._stream = stream
+
+    def emit(self, alert: RedactedAlert) -> bool:
+        target = self._stream if self._stream is not None else sys.stderr
+        try:
+            target.write(format_redacted_alert_logfmt(alert) + "\n")
+            target.flush()
+        except OSError:
+            return False
+        return True
+
+
 class InstruktEventsAlertSink:
     """Redacted alert sink forwarding to `instrukt events alert` via bounded argv invocation without shell."""
 
-    def __init__(self, *, binary: str = "instrukt", timeout_seconds: float = ALERT_COMMAND_TIMEOUT_SECONDS) -> None:
+    def __init__(
+        self,
+        *,
+        binary: str = "instrukt",
+        timeout_seconds: float = ALERT_COMMAND_TIMEOUT_SECONDS,
+        fallback_stream: TextIO | None = None,
+    ) -> None:
         self._binary = binary
         self._timeout = timeout_seconds
+        self._fallback_stream = fallback_stream
 
     def emit(self, alert: RedactedAlert) -> bool:
         # `instrukt events alert` has no Python binding; invoke via explicit argv list with a strict timeout.
@@ -52,6 +93,7 @@ class InstruktEventsAlertSink:
             f"mapping={alert.mapping_id} retryable={str(alert.retryable).lower()} "
             f"freshness={alert.freshness} action={alert.recovery_action}"
         )
+        delivered = False
         try:
             proc = subprocess.run(
                 [
@@ -68,9 +110,17 @@ class InstruktEventsAlertSink:
                 text=True,
                 timeout=self._timeout,
             )
+            delivered = proc.returncode == 0
         except (OSError, subprocess.TimeoutExpired):
-            return False
-        return proc.returncode == 0
+            delivered = False
+        if not delivered:
+            target = self._fallback_stream if self._fallback_stream is not None else sys.stderr
+            try:
+                target.write(format_redacted_alert_logfmt(alert, delivery_failed=True) + "\n")
+                target.flush()
+            except OSError:
+                pass
+        return delivered
 
 
 def build_redacted_alert(

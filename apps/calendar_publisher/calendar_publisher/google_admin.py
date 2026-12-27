@@ -1,15 +1,18 @@
-"""Separate administrative Google Calendar provisioner (discovery, adoption/creation, managed ACLs, subscription, retirement)."""
+"""Separate administrative Google Calendar provisioner built on google-api-python-client."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from urllib.parse import quote
+from typing import Any
 
-import requests
+import httplib2
+from googleapiclient.discovery import build
+from googleapiclient.errors import HttpError
 
 from calendar_publisher.google_auth import OfflineTokenManager
 from calendar_publisher.models import (
     AuthorizationError,
     CalendarOwnershipMode,
+    GoogleEndpointRole,
     PermissionCheckError,
     ProviderUncertaintyError,
     TransientOperationError,
@@ -55,6 +58,42 @@ class ProvisionedCalendar:
     managed_grants: tuple[AclGrantRecord, ...]
 
 
+class _StaticBearerHttp:
+    """httplib2 transport attaching a single member bearer token with follow_redirects=False."""
+
+    def __init__(self, *, bearer_token: str, timeout_seconds: float, ca_cert_path: str | None) -> None:
+        self._bearer = bearer_token
+        self._http = httplib2.Http(timeout=timeout_seconds, ca_certs=ca_cert_path)
+        self._http.follow_redirects = False
+        self.calls = 0
+
+    def close(self) -> None:
+        self._http.close()
+
+    def request(
+        self,
+        uri: str,
+        method: str = "GET",
+        body: object = None,
+        headers: dict[str, str] | None = None,
+        redirections: int = 0,
+        connection_type: object = None,
+    ) -> tuple[Any, bytes]:
+        _ = redirections
+        req_headers = dict(headers) if headers is not None else {}
+        req_headers["Authorization"] = f"Bearer {self._bearer}"
+        self.calls += 1
+        resp, content = self._http.request(
+            uri,
+            method=method,
+            body=body,
+            headers=req_headers,
+            redirections=0,
+            connection_type=connection_type,
+        )
+        return resp, bytes(content)
+
+
 def subscribe_member_calendar(
     *,
     api_base_url: str,
@@ -62,44 +101,51 @@ def subscribe_member_calendar(
     calendar_id: str,
     timeout_seconds: float = 15.0,
     ca_cert_path: str | None = None,
-) -> Mapping[str, object]:
-    """Subscribe a member's CalendarList to a shared calendar without administrative credentials."""
-    validated_base = validate_google_origin(api_base_url, label="api_base_url")
-    session = requests.Session()
-    session.headers.update({"Accept": "application/json"})
-    if ca_cert_path:
-        session.verify = ca_cert_path
+    allow_synthetic_loopback: bool = False,
+) -> tuple[Mapping[str, object], int]:
+    """Subscribe a member's CalendarList to a shared calendar via google-api-python-client."""
+    validated_base = validate_google_origin(
+        api_base_url,
+        role=GoogleEndpointRole.CALENDAR_API,
+        label="api_base_url",
+        allow_synthetic_loopback=allow_synthetic_loopback,
+    )
+    transport = _StaticBearerHttp(
+        bearer_token=member_token,
+        timeout_seconds=timeout_seconds,
+        ca_cert_path=ca_cert_path,
+    )
+    service: Any = build(
+        "calendar",
+        "v3",
+        http=transport,
+        static_discovery=True,
+        client_options={"api_endpoint": validated_base},
+    )
     try:
-        resp = session.post(
-            f"{validated_base}/users/me/calendarList",
-            json={"id": calendar_id},
-            headers={"Authorization": f"Bearer {member_token}"},
-            timeout=timeout_seconds,
-            allow_redirects=False,
-        )
-    except requests.RequestException as exc:
+        body: object = service.calendarList().insert(body={"id": calendar_id}).execute(num_retries=0)
+    except HttpError as exc:
+        status = int(exc.resp.status)
+        if 300 <= status < 400:
+            raise PermissionCheckError("Google Calendar subscription endpoint unexpectedly redirected request") from exc
+        if status == 401:
+            raise AuthorizationError("member credentials rejected during calendar subscription") from exc
+        if status == 403:
+            raise PermissionCheckError(
+                "member lacks access or CalendarList write scope to subscribe to calendar"
+            ) from exc
+        raise TransientOperationError(f"calendar subscription failed (HTTP {status})") from exc
+    except (OSError, httplib2.HttpLib2Error) as exc:
         raise TransientOperationError("Google Calendar subscription endpoint unreachable") from exc
     finally:
-        session.close()
-    if 300 <= resp.status_code < 400:
-        raise PermissionCheckError("Google Calendar subscription endpoint unexpectedly redirected request")
-    if resp.status_code == 401:
-        raise AuthorizationError("member credentials rejected during calendar subscription")
-    if resp.status_code == 403:
-        raise PermissionCheckError("member lacks access or CalendarList write scope to subscribe to calendar")
-    if resp.status_code not in {200, 201}:
-        raise TransientOperationError(f"calendar subscription failed (HTTP {resp.status_code})")
-    try:
-        body: object = resp.json()
-    except ValueError as exc:
-        raise TransientOperationError("Google Calendar subscription returned non-JSON response") from exc
+        service.close()
     if not isinstance(body, Mapping):
         raise ProviderUncertaintyError("malformed calendarList insert response")
-    return body
+    return body, transport.calls
 
 
 class GoogleCalendarAdminClient:
-    """Administrative Google Calendar client strictly isolated from runtime event publication."""
+    """Administrative Google Calendar client built on google-api-python-client, isolated from runtime sync."""
 
     def __init__(
         self,
@@ -108,47 +154,49 @@ class GoogleCalendarAdminClient:
         token_manager: OfflineTokenManager,
         timeout_seconds: float = 15.0,
         ca_cert_path: str | None = None,
+        allow_synthetic_loopback: bool = False,
     ) -> None:
-        self._base_url = validate_google_origin(api_base_url, label="api_base_url")
+        self._base_url = validate_google_origin(
+            api_base_url,
+            role=GoogleEndpointRole.CALENDAR_API,
+            label="api_base_url",
+            allow_synthetic_loopback=allow_synthetic_loopback,
+        )
         self._tokens = token_manager
         self._timeout = timeout_seconds
-        self._session = requests.Session()
-        self._session.headers.update({"Accept": "application/json"})
-        if ca_cert_path:
-            self._session.verify = ca_cert_path
+        self._ca_cert_path = ca_cert_path
         self.api_calls = 0
+        self._http = token_manager.build_authorized_http(on_request=self._record_admin_call)
+        self._service: Any = build(
+            "calendar",
+            "v3",
+            http=self._http,
+            static_discovery=True,
+            client_options={"api_endpoint": self._base_url},
+        )
+
+    def _record_admin_call(self) -> None:
+        self.api_calls += 1
 
     def close(self) -> None:
-        self._session.close()
+        self._service.close()
 
-    def _request(
-        self,
-        method: str,
-        path: str,
-        *,
-        params: Mapping[str, str] | None = None,
-        json_body: Mapping[str, object] | None = None,
-    ) -> requests.Response:
-        token = self._tokens.get_access_token()
-        url = f"{self._base_url}{path}"
-        self.api_calls += 1
+    def _exec(self, request: Any) -> Any:
         try:
-            resp = self._session.request(
-                method,
-                url,
-                params=params,
-                json=json_body,
-                headers={"Authorization": f"Bearer {token}"},
-                timeout=self._timeout,
-                allow_redirects=False,
-            )
-        except requests.RequestException as exc:
+            return request.execute(num_retries=0)
+        except AuthorizationError:
+            raise
+        except HttpError as exc:
+            status = int(exc.resp.status)
+            if 300 <= status < 400:
+                raise PermissionCheckError(
+                    "Google Calendar administrative API unexpectedly redirected request"
+                ) from exc
+            if status == 401:
+                raise AuthorizationError("Google administrative credentials rejected (401)") from exc
+            raise
+        except (OSError, httplib2.HttpLib2Error) as exc:
             raise TransientOperationError("Google Calendar administrative API unreachable") from exc
-        if 300 <= resp.status_code < 400:
-            raise PermissionCheckError("Google Calendar administrative API unexpectedly redirected request")
-        if resp.status_code == 401:
-            raise AuthorizationError("Google administrative credentials rejected (401)")
-        return resp
 
     def discover_calendars(self) -> tuple[CalendarSummary, ...]:
         """List accessible calendars from CalendarList with immutable IDs and dataOwner."""
@@ -156,13 +204,15 @@ class GoogleCalendarAdminClient:
         page_token: str | None = None
         seen_tokens: set[str] = set()
         for _ in range(100):
-            params: dict[str, str] = {"maxResults": "250"}
-            if page_token is not None:
-                params["pageToken"] = page_token
-            resp = self._request("GET", "/users/me/calendarList", params=params)
-            if resp.status_code != 200:
-                raise TransientOperationError(f"calendar discovery failed (HTTP {resp.status_code})")
-            body: object = resp.json()
+            try:
+                body: object = self._exec(
+                    self._service.calendarList().list(
+                        maxResults=250,
+                        **({"pageToken": page_token} if page_token is not None else {}),
+                    )
+                )
+            except HttpError as exc:
+                raise TransientOperationError(f"calendar discovery failed (HTTP {exc.resp.status})") from exc
             if not isinstance(body, Mapping):
                 raise ProviderUncertaintyError("malformed calendarList response")
             raw_items = body.get("items", [])
@@ -198,14 +248,15 @@ class GoogleCalendarAdminClient:
         expected_timezone: str,
     ) -> CalendarSummary:
         """Adopt an existing secondary calendar strictly by immutable ID after verifying ownership and timezone."""
-        resp = self._request("GET", f"/calendars/{quote(calendar_id, safe='')}")
-        if resp.status_code == 404:
-            raise PermissionCheckError("target calendar for adoption does not exist")
-        if resp.status_code == 403:
-            raise PermissionCheckError("administrative identity lacks access to adopt target calendar")
-        if resp.status_code != 200:
-            raise TransientOperationError(f"failed to inspect calendar for adoption (HTTP {resp.status_code})")
-        body: object = resp.json()
+        try:
+            body: object = self._exec(self._service.calendars().get(calendarId=calendar_id))
+        except HttpError as exc:
+            status = int(exc.resp.status)
+            if status == 404:
+                raise PermissionCheckError("target calendar for adoption does not exist") from exc
+            if status == 403:
+                raise PermissionCheckError("administrative identity lacks access to adopt target calendar") from exc
+            raise TransientOperationError(f"failed to inspect calendar for adoption (HTTP {status})") from exc
         if not isinstance(body, Mapping):
             raise ProviderUncertaintyError("malformed calendar metadata")
         observed_id = str(body.get("id") or "").strip()
@@ -227,12 +278,13 @@ class GoogleCalendarAdminClient:
 
     def create_calendar(self, *, summary: str, timezone: str) -> CalendarSummary:
         """Create a new company-owned secondary Google Calendar."""
-        resp = self._request("POST", "/calendars", json_body={"summary": summary, "timeZone": timezone})
-        if resp.status_code == 403:
-            raise PermissionCheckError("administrative identity lacks permission to create calendars")
-        if resp.status_code not in {200, 201}:
-            raise TransientOperationError(f"calendar creation failed (HTTP {resp.status_code})")
-        body: object = resp.json()
+        try:
+            body: object = self._exec(self._service.calendars().insert(body={"summary": summary, "timeZone": timezone}))
+        except HttpError as exc:
+            status = int(exc.resp.status)
+            if status == 403:
+                raise PermissionCheckError("administrative identity lacks permission to create calendars") from exc
+            raise TransientOperationError(f"calendar creation failed (HTTP {status})") from exc
         if not isinstance(body, Mapping):
             raise ProviderUncertaintyError("malformed create calendar response")
         return CalendarSummary(
@@ -248,17 +300,20 @@ class GoogleCalendarAdminClient:
         existing: dict[str, AclGrantRecord] = {}
         page_token: str | None = None
         seen_tokens: set[str] = set()
-        path = f"/calendars/{quote(calendar_id, safe='')}/acl"
         for _ in range(100):
-            params: dict[str, str] = {"maxResults": "250"}
-            if page_token is not None:
-                params["pageToken"] = page_token
-            resp = self._request("GET", path, params=params)
-            if resp.status_code == 403:
-                raise PermissionCheckError("administrative identity lacks ACL read permission")
-            if resp.status_code != 200:
-                raise TransientOperationError(f"ACL list failed (HTTP {resp.status_code})")
-            body: object = resp.json()
+            try:
+                body: object = self._exec(
+                    self._service.acl().list(
+                        calendarId=calendar_id,
+                        maxResults=250,
+                        **({"pageToken": page_token} if page_token is not None else {}),
+                    )
+                )
+            except HttpError as exc:
+                status = int(exc.resp.status)
+                if status == 403:
+                    raise PermissionCheckError("administrative identity lacks ACL read permission") from exc
+                raise TransientOperationError(f"ACL list failed (HTTP {status})") from exc
             if not isinstance(body, Mapping):
                 raise ProviderUncertaintyError("malformed ACL list response")
             raw_items = body.get("items")
@@ -293,8 +348,9 @@ class GoogleCalendarAdminClient:
         *,
         reader_groups: Sequence[str],
         writer_accounts: Sequence[str],
+        on_grant_created: Callable[[AclGrantRecord], None] | None = None,
     ) -> tuple[AclGrantRecord, ...]:
-        """Ensure audience reader groups and publisher writer grants exist; return ONLY newly added managed grants."""
+        """Pre-validate all desired ACL rules before mutating, insert missing grants, and notify per confirmed grant."""
         existing = self.list_acls(calendar_id)
         existing_by_target = {(r.scope_type, r.scope_value): r for r in existing.values()}
 
@@ -302,41 +358,48 @@ class GoogleCalendarAdminClient:
             ("reader", "group", group.strip().lower()) for group in reader_groups
         ] + [("writer", "user", account.strip().lower()) for account in writer_accounts]
 
-        newly_managed: list[AclGrantRecord] = []
-        path = f"/calendars/{quote(calendar_id, safe='')}/acl"
+        # Phase 1: Validate every desired rule against existing ACLs BEFORE performing ANY write.
+        to_insert: list[tuple[str, str, str]] = []
         for role, scope_type, scope_value in desired_rules:
             preexisting = existing_by_target.get((scope_type, scope_value))
             if preexisting is not None:
                 if preexisting.role == role:
-                    # Preserve pre-existing grant without claiming it as publisher-managed.
                     continue
                 raise PermissionCheckError(
                     f"pre-existing ACL grant for {scope_type}:{scope_value} has role '{preexisting.role}' instead of '{role}'"
                 )
-            resp = self._request(
-                "POST",
-                path,
-                params={"sendNotifications": "false"},
-                json_body={
-                    "role": role,
-                    "scope": {"type": scope_type, "value": scope_value},
-                },
-            )
-            if resp.status_code == 403:
-                raise PermissionCheckError("administrative identity lacks ACL write permission")
-            if resp.status_code not in {200, 201}:
-                raise TransientOperationError(f"ACL grant failed (HTTP {resp.status_code})")
-            body: object = resp.json()
+            to_insert.append((role, scope_type, scope_value))
+
+        # Phase 2: Insert missing grants and invoke on_grant_created immediately upon each confirmed insert.
+        newly_managed: list[AclGrantRecord] = []
+        for role, scope_type, scope_value in to_insert:
+            try:
+                body: object = self._exec(
+                    self._service.acl().insert(
+                        calendarId=calendar_id,
+                        sendNotifications=False,
+                        body={
+                            "role": role,
+                            "scope": {"type": scope_type, "value": scope_value},
+                        },
+                    )
+                )
+            except HttpError as exc:
+                status = int(exc.resp.status)
+                if status == 403:
+                    raise PermissionCheckError("administrative identity lacks ACL write permission") from exc
+                raise TransientOperationError(f"ACL grant failed (HTTP {status})") from exc
             if not isinstance(body, Mapping):
                 raise ProviderUncertaintyError("malformed ACL insert response")
-            newly_managed.append(
-                AclGrantRecord(
-                    rule_id=str(body.get("id") or f"{scope_type}:{scope_value}"),
-                    role=role,
-                    scope_type=scope_type,
-                    scope_value=scope_value,
-                )
+            record = AclGrantRecord(
+                rule_id=str(body.get("id") or f"{scope_type}:{scope_value}"),
+                role=role,
+                scope_type=scope_type,
+                scope_value=scope_value,
             )
+            newly_managed.append(record)
+            if on_grant_created is not None:
+                on_grant_created(record)
         return tuple(newly_managed)
 
     def revoke_managed_acls(
@@ -344,10 +407,7 @@ class GoogleCalendarAdminClient:
         calendar_id: str,
         grants: Sequence[AclGrantRecord],
     ) -> tuple[tuple[str, ...], tuple[str, ...]]:
-        """Remove only current ACL rules still matching recorded managed grants.
-
-        Returns (revoked_rule_ids, skipped_changed_rule_ids).
-        """
+        """Remove only current ACL rules still matching recorded managed grants."""
         current = self.list_acls(calendar_id)
         revoked: list[str] = []
         skipped: list[str] = []
@@ -360,32 +420,13 @@ class GoogleCalendarAdminClient:
                 or observed.scope_type != grant.scope_type
                 or observed.scope_value != grant.scope_value
             ):
-                # Grant was modified externally; do not blindly revoke.
                 skipped.append(grant.rule_id)
                 continue
-            path = f"/calendars/{quote(calendar_id, safe='')}/acl/{quote(grant.rule_id, safe='')}"
-            resp = self._request("DELETE", path)
-            if resp.status_code not in {200, 204, 404}:
-                raise TransientOperationError(f"ACL revocation failed (HTTP {resp.status_code})")
+            try:
+                self._exec(self._service.acl().delete(calendarId=calendar_id, ruleId=grant.rule_id))
+            except HttpError as exc:
+                status = int(exc.resp.status)
+                if status != 404:
+                    raise TransientOperationError(f"ACL revocation failed (HTTP {status})") from exc
             revoked.append(grant.rule_id)
         return tuple(revoked), tuple(skipped)
-
-    def subscribe_member_calendar(self, *, member_token: str, calendar_id: str) -> Mapping[str, object]:
-        """Subscribe a member's CalendarList to a shared calendar (separate from group ACL grant)."""
-        url = f"{self._base_url}/users/me/calendarList"
-        self.api_calls += 1
-        resp = self._session.post(
-            url,
-            json={"id": calendar_id},
-            headers={"Authorization": f"Bearer {member_token}"},
-            timeout=self._timeout,
-            allow_redirects=False,
-        )
-        if resp.status_code == 403:
-            raise PermissionCheckError("member lacks access or CalendarList write scope to subscribe to calendar")
-        if resp.status_code not in {200, 201}:
-            raise TransientOperationError(f"calendar subscription failed (HTTP {resp.status_code})")
-        body: object = resp.json()
-        if not isinstance(body, Mapping):
-            raise ProviderUncertaintyError("malformed calendarList insert response")
-        return body

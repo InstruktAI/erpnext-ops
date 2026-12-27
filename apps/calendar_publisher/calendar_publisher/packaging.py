@@ -1,13 +1,18 @@
-"""Immutable wheelhouse release bundle (.tar.gz) builder and SHA-256 + hash-verified app-package.json v1 verifier."""
+"""Cache-independent PEP 427 wheelhouse release builder and dependency-complete app-package.json v1 verifier."""
 
+import ast
+import base64
 import hashlib
 import importlib.metadata
 import io
 import json
+import os
+import platform
 import re
-import subprocess
+import sys
 import tarfile
 import tempfile
+import tomllib
 import zipfile
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -32,6 +37,7 @@ _SEMVER_RE = re.compile(r"^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)
 _SLOT_NAME_RE = re.compile(r"^[a-z][a-z0-9_-]*$")
 _ALLOWED_COMMANDS = frozenset({"check", "preview", "run", "migrate", "cleanup"})
 _REQ_HASH_RE = re.compile(r"--hash=sha256:([0-9a-f]{64})")
+_REQ_DIST_NAME_RE = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*)")
 
 
 @dataclass(frozen=True)
@@ -43,6 +49,131 @@ class ReleaseBundleSummary:
     package: str
     version: str
     manifest: Mapping[str, object]
+
+
+@dataclass(frozen=True)
+class _ParsedWheelMetadata:
+    name: str
+    normalized_name: str
+    version: str
+    requires_dist: tuple[str, ...]
+    console_scripts: frozenset[str]
+
+
+def _normalize_dist_name(name: str) -> str:
+    return re.sub(r"[-_.]+", "-", name.strip()).lower()
+
+
+def _parse_version_tuple(raw: str) -> tuple[int, ...]:
+    parts: list[int] = []
+    for segment in raw.strip().split("."):
+        digits = "".join(ch for ch in segment if ch.isdigit())
+        if digits:
+            parts.append(int(digits))
+    return tuple(parts)
+
+
+def _marker_env() -> dict[str, str]:
+    vi = sys.version_info
+    return {
+        "os_name": os.name,
+        "sys_platform": sys.platform,
+        "platform_machine": platform.machine(),
+        "platform_python_implementation": platform.python_implementation(),
+        "platform_release": platform.release(),
+        "platform_system": platform.system(),
+        "platform_version": platform.version(),
+        "python_version": f"{vi.major}.{vi.minor}",
+        "python_full_version": f"{vi.major}.{vi.minor}.{vi.micro}",
+        "implementation_name": sys.implementation.name,
+        "implementation_version": f"{vi.major}.{vi.minor}.{vi.micro}",
+        "extra": "",
+    }
+
+
+def _eval_marker_node(node: ast.AST, env: Mapping[str, str]) -> bool:
+    if isinstance(node, ast.BoolOp):
+        values = [_eval_marker_node(v, env) for v in node.values]
+        if isinstance(node.op, ast.And):
+            return all(values)
+        if isinstance(node.op, ast.Or):
+            return any(values)
+        return True
+    if isinstance(node, ast.Compare) and len(node.ops) == 1 and len(node.comparators) == 1:
+        left_node = node.left
+        right_node = node.comparators[0]
+        is_version = (isinstance(left_node, ast.Name) and "version" in left_node.id) or (
+            isinstance(right_node, ast.Name) and "version" in right_node.id
+        )
+
+        def _resolve(item: ast.AST) -> str | None:
+            if isinstance(item, ast.Name):
+                return env.get(item.id)
+            if isinstance(item, ast.Constant) and isinstance(item.value, str):
+                return item.value
+            return None
+
+        lhs = _resolve(left_node)
+        rhs = _resolve(right_node)
+        if lhs is None or rhs is None:
+            return True
+        op = node.ops[0]
+        if is_version and not isinstance(op, (ast.In, ast.NotIn)):
+            lv = _parse_version_tuple(lhs)
+            rv = _parse_version_tuple(rhs)
+            if isinstance(op, ast.Eq):
+                return lv == rv
+            if isinstance(op, ast.NotEq):
+                return lv != rv
+            if isinstance(op, ast.Lt):
+                return lv < rv
+            if isinstance(op, ast.LtE):
+                return lv <= rv
+            if isinstance(op, ast.Gt):
+                return lv > rv
+            if isinstance(op, ast.GtE):
+                return lv >= rv
+            return True
+        if isinstance(op, ast.Eq):
+            return lhs == rhs
+        if isinstance(op, ast.NotEq):
+            return lhs != rhs
+        if isinstance(op, ast.Lt):
+            return lhs < rhs
+        if isinstance(op, ast.LtE):
+            return lhs <= rhs
+        if isinstance(op, ast.Gt):
+            return lhs > rhs
+        if isinstance(op, ast.GtE):
+            return lhs >= rhs
+        if isinstance(op, ast.In):
+            return lhs in rhs
+        if isinstance(op, ast.NotIn):
+            return lhs not in rhs
+    return True
+
+
+def _marker_applies(marker: str) -> bool:
+    """Safely evaluate a PEP 508 environment marker against the current Python environment (with no extras)."""
+    cleaned = marker.strip()
+    if not cleaned:
+        return True
+    try:
+        parsed = ast.parse(cleaned, mode="eval")
+    except SyntaxError:
+        return True
+    return _eval_marker_node(parsed.body, _marker_env())
+
+
+def _parse_required_dist_name(spec: str) -> str | None:
+    """Return normalized distribution name for applicable runtime Requires-Dist entries (skipping extras)."""
+    head, _, marker = spec.partition(";")
+    if marker and not _marker_applies(marker):
+        return None
+    match = _REQ_DIST_NAME_RE.match(head.strip())
+    if not match:
+        return None
+    return _normalize_dist_name(match.group(1))
 
 
 def sha256_bytes(data: bytes) -> str:
@@ -150,7 +281,7 @@ def _validate_archive_member_path(name: str) -> None:
         raise ConfigValidationError(f"archive member contains parent traversal: {name}")
 
 
-def _parse_wheel_name_version(wheel_bytes: bytes, *, filename: str) -> tuple[str, str]:
+def _parse_wheel_metadata(wheel_bytes: bytes, *, filename: str) -> _ParsedWheelMetadata:
     try:
         with zipfile.ZipFile(io.BytesIO(wheel_bytes)) as zf:
             names = zf.namelist()
@@ -158,21 +289,175 @@ def _parse_wheel_name_version(wheel_bytes: bytes, *, filename: str) -> tuple[str
             if len(metadata_paths) != 1:
                 raise ConfigValidationError(f"wheel '{filename}' lacks a single .dist-info/METADATA file")
             meta_text = zf.read(metadata_paths[0]).decode("utf-8")
+            ep_paths = [n for n in names if n.endswith(".dist-info/entry_points.txt")]
+            ep_text = zf.read(ep_paths[0]).decode("utf-8") if ep_paths else ""
     except (zipfile.BadZipFile, UnicodeDecodeError) as exc:
         raise ConfigValidationError(f"wheel '{filename}' is corrupt: {exc}") from exc
 
     pkg_name = ""
     pkg_version = ""
+    requires_dist: list[str] = []
     for line in meta_text.splitlines():
         if line.startswith("Name: "):
             pkg_name = line.removeprefix("Name: ").strip()
         elif line.startswith("Version: "):
             pkg_version = line.removeprefix("Version: ").strip()
-        if pkg_name and pkg_version:
-            break
+        elif line.startswith("Requires-Dist: "):
+            req_name = _parse_required_dist_name(line.removeprefix("Requires-Dist: ").strip())
+            if req_name is not None:
+                requires_dist.append(req_name)
     if not pkg_name or not pkg_version:
         raise ConfigValidationError(f"wheel '{filename}' METADATA lacks Name or Version")
-    return pkg_name, pkg_version
+
+    console_scripts: set[str] = set()
+    in_console = False
+    for raw_line in ep_text.splitlines():
+        stripped = raw_line.strip()
+        if stripped.startswith("[") and stripped.endswith("]"):
+            in_console = stripped == "[console_scripts]"
+            continue
+        if in_console and "=" in stripped:
+            console_scripts.add(stripped.split("=", 1)[0].strip())
+
+    return _ParsedWheelMetadata(
+        name=pkg_name,
+        normalized_name=_normalize_dist_name(pkg_name),
+        version=pkg_version,
+        requires_dist=tuple(sorted(set(requires_dist))),
+        console_scripts=frozenset(console_scripts),
+    )
+
+
+def build_package_wheel(package_source_dir: Path, out_dir: Path) -> Path:
+    """Build a deterministic PEP 427 pure-Python wheel directly from pyproject.toml without external cache."""
+    pyproject_path = package_source_dir / "pyproject.toml"
+    raw = tomllib.loads(pyproject_path.read_text(encoding="utf-8"))
+    project = raw.get("project")
+    if not isinstance(project, Mapping):
+        raise ConfigValidationError("pyproject.toml missing [project] table")
+    pkg_name = str(project["name"]).strip()
+    pkg_version = str(project["version"]).strip()
+    description = str(project.get("description") or "").strip()
+    requires_python = str(project.get("requires-python") or ">=3.12").strip()
+    dependencies = [str(dep).strip() for dep in project.get("dependencies", [])]
+    scripts = project.get("scripts", {})
+    module_name = str(raw.get("tool", {}).get("flit", {}).get("module", {}).get("name") or pkg_name.replace("-", "_"))
+    module_dir = package_source_dir / module_name
+    if not module_dir.is_dir():
+        raise ConfigValidationError(f"package module directory not found: {module_dir}")
+
+    dist_norm = re.sub(r"[-_.]+", "_", pkg_name)
+    dist_info = f"{dist_norm}-{pkg_version}.dist-info"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    wheel_path = out_dir / f"{dist_norm}-{pkg_version}-py3-none-any.whl"
+
+    metadata_lines = [
+        "Metadata-Version: 2.1",
+        f"Name: {pkg_name}",
+        f"Version: {pkg_version}",
+        f"Summary: {description}",
+        f"Requires-Python: {requires_python}",
+        *[f"Requires-Dist: {dep}" for dep in dependencies],
+    ]
+    metadata_bytes = ("\n".join(metadata_lines) + "\n").encode("utf-8")
+    wheel_meta_bytes = (
+        b"Wheel-Version: 1.0\nGenerator: calendar-publisher-packaging\nRoot-Is-Purelib: true\nTag: py3-none-any\n"
+    )
+
+    ep_lines = ["[console_scripts]"]
+    if isinstance(scripts, Mapping):
+        for script_name, target in sorted(scripts.items()):
+            ep_lines.append(f"{script_name} = {target}")
+    ep_bytes = ("\n".join(ep_lines) + "\n").encode("utf-8")
+
+    entries: list[tuple[str, bytes]] = []
+    for py_file in sorted(module_dir.rglob("*.py")):
+        rel = py_file.relative_to(package_source_dir).as_posix()
+        entries.append((rel, py_file.read_bytes()))
+    entries.extend(
+        [
+            (f"{dist_info}/METADATA", metadata_bytes),
+            (f"{dist_info}/WHEEL", wheel_meta_bytes),
+            (f"{dist_info}/entry_points.txt", ep_bytes),
+        ]
+    )
+
+    record_lines: list[str] = []
+    with zipfile.ZipFile(wheel_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for arcname, payload in entries:
+            info = zipfile.ZipInfo(filename=arcname, date_time=(1980, 1, 1, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.external_attr = 0o644 << 16
+            zf.writestr(info, payload)
+            digest_b64 = base64.urlsafe_b64encode(hashlib.sha256(payload).digest()).decode("ascii").rstrip("=")
+            record_lines.append(f"{arcname},sha256={digest_b64},{len(payload)}")
+        record_name = f"{dist_info}/RECORD"
+        record_lines.append(f"{record_name},,")
+        rec_info = zipfile.ZipInfo(filename=record_name, date_time=(1980, 1, 1, 0, 0, 0))
+        rec_info.compress_type = zipfile.ZIP_DEFLATED
+        rec_info.external_attr = 0o644 << 16
+        zf.writestr(rec_info, ("\n".join(record_lines) + "\n").encode("utf-8"))
+    return wheel_path
+
+
+def resolve_runtime_dependency_closure(package_source_dir: Path) -> tuple[str, ...]:
+    """Walk the transitive runtime dependency closure declared in pyproject.toml using installed metadata."""
+    pyproject_path = package_source_dir / "pyproject.toml"
+    raw = tomllib.loads(pyproject_path.read_text(encoding="utf-8"))
+    project = raw.get("project", {})
+    direct = [str(dep).strip() for dep in project.get("dependencies", [])]
+
+    visited: set[str] = set()
+    queue: list[str] = []
+    for dep in direct:
+        parsed = _parse_required_dist_name(dep)
+        if parsed is not None:
+            queue.append(parsed)
+
+    while queue:
+        current = queue.pop(0)
+        if current in visited:
+            continue
+        visited.add(current)
+        dist = importlib.metadata.distribution(current)
+        for req in dist.requires or []:
+            child = _parse_required_dist_name(req)
+            if child is not None and child not in visited:
+                queue.append(child)
+    return tuple(sorted(visited))
+
+
+def pack_installed_dependency_wheels(
+    out_dir: Path,
+    *,
+    dist_names: Sequence[str],
+) -> tuple[Path, ...]:
+    """Repack installed pinned distributions from the active environment into deterministic PEP 427 wheels."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    wheels: list[Path] = []
+    for dist_name in sorted(set(dist_names)):
+        dist = importlib.metadata.distribution(dist_name)
+        wheel_text = dist.read_text("WHEEL") or ""
+        tags = [line.removeprefix("Tag:").strip() for line in wheel_text.splitlines() if line.startswith("Tag:")]
+        tag = next((t for t in tags if "py3" in t or "cp3" in t), tags[0] if tags else "py3-none-any")
+        norm_name = re.sub(r"[-_.]+", "_", dist.metadata["Name"]).strip("_")
+        wheel_filename = f"{norm_name}-{dist.version}-{tag}.whl"
+        wheel_path = out_dir / wheel_filename
+        files = dist.files or []
+        with zipfile.ZipFile(wheel_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            for rel_file in sorted(files, key=lambda p: p.as_posix()):
+                abs_path = Path(str(dist.locate_file(rel_file)))
+                if not abs_path.is_file():
+                    continue
+                arcname = rel_file.as_posix()
+                if arcname.startswith(("..", "/")):
+                    continue
+                info = zipfile.ZipInfo(filename=arcname, date_time=(1980, 1, 1, 0, 0, 0))
+                info.compress_type = zipfile.ZIP_DEFLATED
+                info.external_attr = (abs_path.stat().st_mode & 0xFFFF) << 16
+                zf.writestr(info, abs_path.read_bytes())
+        wheels.append(wheel_path)
+    return tuple(wheels)
 
 
 def build_release_bundle(
@@ -191,9 +476,9 @@ def build_release_bundle(
     wheel_payloads: list[tuple[str, bytes]] = []
     for wheel in sorted(wheels, key=lambda p: p.name):
         data = wheel.read_bytes()
-        pkg_name, pkg_ver = _parse_wheel_name_version(data, filename=wheel.name)
+        parsed = _parse_wheel_metadata(data, filename=wheel.name)
         digest = sha256_bytes(data)
-        req_lines.append(f"{pkg_name}=={pkg_ver} --hash=sha256:{digest}")
+        req_lines.append(f"{parsed.name}=={parsed.version} --hash=sha256:{digest}")
         wheel_payloads.append((f"wheels/{wheel.name}", data))
 
     output_archive.parent.mkdir(parents=True, exist_ok=True)
@@ -228,85 +513,31 @@ def build_release_bundle(
     )
 
 
-_RUNTIME_DEPENDENCY_DISTS = (
-    "certifi",
-    "cffi",
-    "charset-normalizer",
-    "cryptography",
-    "idna",
-    "pycparser",
-    "requests",
-    "tenacity",
-    "urllib3",
-)
-
-
-def pack_installed_dependency_wheels(
-    out_dir: Path,
-    *,
-    dist_names: Sequence[str] = _RUNTIME_DEPENDENCY_DISTS,
-) -> tuple[Path, ...]:
-    """Repack installed pinned binary distributions from the active environment into deterministic PEP 427 wheels."""
-    out_dir.mkdir(parents=True, exist_ok=True)
-    wheels: list[Path] = []
-    for dist_name in sorted(dist_names):
-        dist = importlib.metadata.distribution(dist_name)
-        wheel_text = dist.read_text("WHEEL") or ""
-        tags = [line.removeprefix("Tag:").strip() for line in wheel_text.splitlines() if line.startswith("Tag:")]
-        tag = tags[0] if tags else "py3-none-any"
-        norm_name = re.sub(r"[-_.]+", "_", dist.metadata["Name"]).strip("_")
-        wheel_filename = f"{norm_name}-{dist.version}-{tag}.whl"
-        wheel_path = out_dir / wheel_filename
-        files = dist.files or []
-        with zipfile.ZipFile(wheel_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-            for rel_file in sorted(files, key=lambda p: p.as_posix()):
-                abs_path = Path(str(dist.locate_file(rel_file)))
-                if not abs_path.is_file():
-                    continue
-                arcname = rel_file.as_posix()
-                if arcname.startswith(("..", "/")):
-                    continue
-                info = zipfile.ZipInfo(filename=arcname, date_time=(1980, 1, 1, 0, 0, 0))
-                info.compress_type = zipfile.ZIP_DEFLATED
-                info.external_attr = (abs_path.stat().st_mode & 0xFFFF) << 16
-                zf.writestr(info, abs_path.read_bytes())
-        wheels.append(wheel_path)
-    return tuple(wheels)
-
-
 def build_wheelhouse_release(
     *,
     package_source_dir: Path,
     output_archive: Path,
     extra_wheels: Sequence[Path] = (),
-    include_installed_dependencies: bool = False,
+    include_installed_dependencies: bool = True,
     version: str = PACKAGE_VERSION,
 ) -> ReleaseBundleSummary:
-    """Build the real calendar_publisher wheel using `uv build --wheel` and package it into a verified .tar.gz."""
+    """Build the primary wheel cleanly from pyproject.toml and package it with its dependency wheelhouse."""
     with tempfile.TemporaryDirectory(prefix="calendar-publisher-wheel-") as tmp:
-        wheels_out = Path(tmp) / "wheels"
-        # `uv build --wheel` has no Python library API; invoke explicitly without shell interpolation.
-        subprocess.run(
-            ["uv", "build", "--wheel", "--offline", str(package_source_dir), "--out-dir", str(wheels_out)],
-            check=True,
-            capture_output=True,
-            text=True,
-        )
-        built_wheels = sorted(wheels_out.glob("*.whl"))
-        if len(built_wheels) != 1:
-            raise ConfigValidationError(f"expected 1 built wheel from {package_source_dir}, got {len(built_wheels)}")
-        dep_wheels = (
-            pack_installed_dependency_wheels(Path(tmp) / "dep-wheels") if include_installed_dependencies else ()
-        )
+        tmp_path = Path(tmp)
+        primary_wheel = build_package_wheel(package_source_dir, tmp_path / "primary")
+        dep_wheels: tuple[Path, ...] = ()
+        if not extra_wheels and include_installed_dependencies:
+            closure = resolve_runtime_dependency_closure(package_source_dir)
+            dep_wheels = pack_installed_dependency_wheels(tmp_path / "deps", dist_names=closure)
         return build_release_bundle(
             output_archive=output_archive,
-            wheels=(*built_wheels, *dep_wheels, *extra_wheels),
+            wheels=(primary_wheel, *dep_wheels, *extra_wheels),
             version=version,
         )
 
 
 def verify_release_bundle(archive_path: Path, *, expected_sha256: str) -> ReleaseBundleSummary:
-    """Verify SHA-256 digest, safe archive members, app-package.json v1, wheel metadata, and every requirement hash."""
+    """Verify SHA-256 digest, archive safety, app-package.json v1, primary version/entrypoint, hashes, and complete transitive dependencies."""
     if not _SHA256_HEX_RE.match(expected_sha256):
         raise ConfigValidationError("expected_sha256 must be a 64-character lowercase hex digest")
     if not archive_path.is_file():
@@ -315,7 +546,6 @@ def verify_release_bundle(archive_path: Path, *, expected_sha256: str) -> Releas
     if actual != expected_sha256:
         raise ConfigValidationError("release archive SHA-256 digest mismatch")
 
-    manifest_raw: Mapping[str, object] | None = None
     files: dict[str, bytes] = {}
     try:
         with tarfile.open(archive_path, mode="r:gz") as tar:
@@ -341,47 +571,74 @@ def verify_release_bundle(archive_path: Path, *, expected_sha256: str) -> Releas
         raise ConfigValidationError("app-package.json is not valid JSON") from exc
     if not isinstance(parsed_manifest, Mapping):
         raise ConfigValidationError("app-package.json must be a JSON object")
-    manifest_raw = parsed_manifest
-    validate_manifest(manifest_raw)
+    validate_manifest(parsed_manifest)
 
-    runtime = manifest_raw["runtime"]
+    runtime = parsed_manifest["runtime"]
     if isinstance(runtime, Mapping) and runtime.get("kind") == "python-wheelhouse":
         req_name = str(runtime["requirements"])
         wheels_dir = str(runtime["wheels_dir"]).rstrip("/")
+        entrypoint_script = Path(str(runtime["entrypoint"])).name
         if req_name not in files:
             raise ConfigValidationError(f"release archive missing declared requirements file '{req_name}'")
-        wheel_hashes: set[str] = set()
-        has_primary_entrypoint = False
-        for name, data in files.items():
-            if name.startswith(f"{wheels_dir}/") and name.endswith(".whl"):
-                pkg_name, _ = _parse_wheel_name_version(data, filename=name)
-                wheel_hashes.add(sha256_bytes(data))
-                if pkg_name == manifest_raw["package"]:
-                    with zipfile.ZipFile(io.BytesIO(data)) as zf:
-                        ep_files = [n for n in zf.namelist() if n.endswith(".dist-info/entry_points.txt")]
-                        if ep_files and str(manifest_raw["package"]) in zf.read(ep_files[0]).decode("utf-8"):
-                            has_primary_entrypoint = True
-        if not wheel_hashes:
-            raise ConfigValidationError(f"release archive contains no wheel files under '{wheels_dir}/'")
-        if not has_primary_entrypoint:
-            raise ConfigValidationError("release archive primary wheel lacks declared console entrypoint")
-        req_text = files[req_name].decode("utf-8")
+        wheel_members = {k: v for k, v in files.items() if k.startswith(f"{wheels_dir}/") and k.endswith(".whl")}
+        if not wheel_members:
+            raise ConfigValidationError(f"release archive contains no wheels under '{wheels_dir}/'")
+
+        wheel_hashes: dict[str, _ParsedWheelMetadata] = {}
+        wheels_by_dist: dict[str, _ParsedWheelMetadata] = {}
+        for name, payload in wheel_members.items():
+            parsed = _parse_wheel_metadata(payload, filename=name)
+            digest = sha256_bytes(payload)
+            wheel_hashes[digest] = parsed
+            wheels_by_dist[parsed.normalized_name] = parsed
+
+        expected_pkg = _normalize_dist_name(str(parsed_manifest["package"]))
+        expected_version = str(parsed_manifest["version"])
+        primary = wheels_by_dist.get(expected_pkg)
+        if primary is None:
+            raise ConfigValidationError(f"release archive missing primary wheel for '{expected_pkg}'")
+        if primary.version != expected_version:
+            raise ConfigValidationError(
+                f"primary wheel version '{primary.version}' does not match manifest version '{expected_version}'"
+            )
+        if entrypoint_script not in primary.console_scripts:
+            raise ConfigValidationError(
+                f"primary wheel entry_points.txt does not expose declared entrypoint '{entrypoint_script}'"
+            )
+
         req_lines = [
-            line.strip() for line in req_text.splitlines() if line.strip() and not line.strip().startswith("#")
+            line.strip()
+            for line in files[req_name].decode("utf-8").splitlines()
+            if line.strip() and not line.strip().startswith("#")
         ]
         if not req_lines:
-            raise ConfigValidationError("requirements file is empty")
+            raise ConfigValidationError("requirements.txt must not be empty")
+        req_covered_dists: set[str] = set()
         for line in req_lines:
             hashes = _REQ_HASH_RE.findall(line)
             if not hashes:
-                raise ConfigValidationError(f"requirement line lacks --hash=sha256: {line}")
-            if not any(h in wheel_hashes for h in hashes):
-                raise ConfigValidationError("requirement hash does not match any wheel packaged in archive")
+                raise ConfigValidationError(f"requirements.txt line missing --hash=sha256: {line}")
+            for h in hashes:
+                matched_wheel = wheel_hashes.get(h)
+                if matched_wheel is None:
+                    raise ConfigValidationError(f"requirements.txt hash {h} does not match any packaged wheel")
+                req_covered_dists.add(matched_wheel.normalized_name)
+
+        # Verify complete transitive runtime dependency closure is packaged AND hash-pinned.
+        missing_deps: set[str] = set()
+        for wheel_meta in wheels_by_dist.values():
+            for dep in wheel_meta.requires_dist:
+                if dep not in wheels_by_dist or dep not in req_covered_dists:
+                    missing_deps.add(dep)
+        if missing_deps:
+            raise ConfigValidationError(
+                f"release wheelhouse is incomplete; missing required dependencies: {', '.join(sorted(missing_deps))}"
+            )
 
     return ReleaseBundleSummary(
         archive_path=archive_path,
         sha256=actual,
-        package=str(manifest_raw["package"]),
-        version=str(manifest_raw["version"]),
-        manifest=manifest_raw,
+        package=str(parsed_manifest["package"]),
+        version=str(parsed_manifest["version"]),
+        manifest=parsed_manifest,
     )

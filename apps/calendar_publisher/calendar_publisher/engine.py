@@ -43,7 +43,7 @@ from calendar_publisher.projection import plan_cleanup, plan_reconciliation, pro
 from calendar_publisher.source_erpnext import ErpNextSourceClient, load_erp_api_credentials
 from calendar_publisher.state_and_alerts import (
     AlertSink,
-    CollectingAlertSink,
+    StderrRedactedAlertSink,
     build_redacted_alert,
     ensure_state_dir_clean,
     load_state,
@@ -65,6 +65,7 @@ class RuntimePaths:
     host_lock_held: bool = False
     envelope_key_file: Path | None = None
     app_id: str = PACKAGE_NAME
+    allow_synthetic_loopback: bool = False
 
 
 def _iso_now(now_fn: Callable[[], datetime]) -> str:
@@ -93,6 +94,56 @@ def _format_preview_lines(
     return lines
 
 
+def _build_token_manager(
+    config: PublisherConfig,
+    paths: RuntimePaths,
+    *,
+    now_fn: Callable[[], datetime],
+) -> OfflineTokenManager:
+    """Load runtime Google OAuth grant enforcing strict custody separation.
+
+    - Hosted guest tmpfs custody (host_lock_held=True): accepts protected 0400 tmpfs grant
+      and writes rotated payloads to INSTRUKT_APP_CREDENTIAL_UPDATES_DIR for host re-encryption.
+    - Standalone encrypted custody (host_lock_held=False): requires AES-GCM encrypted grant
+      and ALWAYS re-encrypts grant_path in place (never writing plaintext to updates dir).
+    """
+    envelope_key = read_key_file(paths.envelope_key_file) if paths.envelope_key_file is not None else None
+    grant_path = paths.credentials_dir / CREDENTIAL_SLOT_GOOGLE_OAUTH_GRANT
+    standalone_mode = not paths.host_lock_held
+    grant, was_encrypted = load_oauth_grant_file(
+        grant_path,
+        company_key=config.company_key,
+        expected_account=config.expected_google_account,
+        expected_token_uri=config.google_oauth_token_url,
+        envelope_key=envelope_key,
+        require_encrypted=standalone_mode,
+        require_runtime_scopes=True,
+        allow_synthetic_loopback=config.allow_synthetic_loopback,
+        app_id=paths.app_id,
+    )
+    if standalone_mode:
+        update_path: Path | None = grant_path
+        encrypt_on_write = True
+    else:
+        update_path = (
+            paths.credential_updates_dir / CREDENTIAL_SLOT_GOOGLE_OAUTH_GRANT
+            if paths.credential_updates_dir is not None
+            else (grant_path if was_encrypted else None)
+        )
+        encrypt_on_write = was_encrypted and paths.credential_updates_dir is None
+
+    return OfflineTokenManager(
+        grant,
+        company_key=config.company_key,
+        update_write_path=update_path,
+        encrypt_on_write=encrypt_on_write,
+        envelope_key=envelope_key,
+        timeout_seconds=config.request_timeout_seconds,
+        ca_cert_path=config.ca_cert_path,
+        now_fn=now_fn,
+    )
+
+
 def _load_runtime_credentials(
     config: PublisherConfig,
     paths: RuntimePaths,
@@ -102,34 +153,7 @@ def _load_runtime_credentials(
 ) -> tuple[ErpNextSourceClient, OfflineTokenManager, bytes]:
     erp_creds = load_erp_api_credentials(paths.credentials_dir / CREDENTIAL_SLOT_ERP_API_TOKEN)
     ownership_key = read_key_file(paths.credentials_dir / CREDENTIAL_SLOT_OWNERSHIP_KEY)
-    envelope_key = read_key_file(paths.envelope_key_file) if paths.envelope_key_file is not None else None
-    grant_path = paths.credentials_dir / CREDENTIAL_SLOT_GOOGLE_OAUTH_GRANT
-    grant, was_encrypted = load_oauth_grant_file(
-        grant_path,
-        company_key=config.company_key,
-        expected_account=config.expected_google_account,
-        expected_token_uri=config.google_oauth_token_url,
-        envelope_key=envelope_key,
-        require_encrypted=not paths.host_lock_held,
-        require_runtime_scopes=True,
-        app_id=paths.app_id,
-    )
-    update_path: Path | None = None
-    if paths.credential_updates_dir is not None:
-        update_path = paths.credential_updates_dir / CREDENTIAL_SLOT_GOOGLE_OAUTH_GRANT
-    elif was_encrypted:
-        update_path = grant_path
-
-    token_manager = OfflineTokenManager(
-        grant,
-        company_key=config.company_key,
-        update_write_path=update_path,
-        encrypt_on_write=was_encrypted and paths.credential_updates_dir is None,
-        envelope_key=envelope_key,
-        timeout_seconds=config.request_timeout_seconds,
-        ca_cert_path=config.ca_cert_path,
-        now_fn=now_fn,
-    )
+    token_manager = _build_token_manager(config, paths, now_fn=now_fn)
     source_client = ErpNextSourceClient(config, erp_creds, sleep_fn=sleep_fn)
     return source_client, token_manager, ownership_key
 
@@ -169,11 +193,11 @@ def execute_command(
 ) -> CommandOutcome:
     """Execute one bounded publisher command with exclusive locking, isolation, and redacted reporting."""
     clock = now_fn or (lambda: datetime.now(UTC))
-    sink = alert_sink or CollectingAlertSink()
+    sink = alert_sink or StderrRedactedAlertSink()
     now_iso = _iso_now(clock)
 
     try:
-        config = load_config(paths.config_file)
+        config = load_config(paths.config_file, allow_synthetic_loopback=paths.allow_synthetic_loopback)
     except PublisherError as exc:
         result = BoundedResult(
             status=ResultStatus.FAILED,
@@ -319,6 +343,7 @@ def _run_rotate_key(
         envelope_key=old_key,
         require_encrypted=True,
         require_runtime_scopes=True,
+        allow_synthetic_loopback=config.allow_synthetic_loopback,
         app_id=paths.app_id,
     )
     if not was_encrypted:
@@ -487,7 +512,6 @@ def _run_preview(
                     )
                 elif action.kind is ActionKind.DELETE and action.observed is not None:
                     m_deleted += 1
-                    # Never echo uncontrolled provider text in deletion previews; emit sanitized metadata only.
                     entry_lines.append(
                         f"  - [{action.observed.start_date}..{action.observed.end_date}) "
                         f"managed absence entry (id={action.observed.event_id})"
@@ -780,33 +804,7 @@ def _run_cleanup(
 ) -> CommandOutcome:
     prior_state = load_state(paths.state_dir)
     ownership_key = read_key_file(paths.credentials_dir / CREDENTIAL_SLOT_OWNERSHIP_KEY)
-    envelope_key = read_key_file(paths.envelope_key_file) if paths.envelope_key_file is not None else None
-    grant_path = paths.credentials_dir / CREDENTIAL_SLOT_GOOGLE_OAUTH_GRANT
-    grant, was_encrypted = load_oauth_grant_file(
-        grant_path,
-        company_key=config.company_key,
-        expected_account=config.expected_google_account,
-        expected_token_uri=config.google_oauth_token_url,
-        envelope_key=envelope_key,
-        require_encrypted=not paths.host_lock_held,
-        require_runtime_scopes=True,
-        app_id=paths.app_id,
-    )
-    update_path = (
-        paths.credential_updates_dir / CREDENTIAL_SLOT_GOOGLE_OAUTH_GRANT
-        if paths.credential_updates_dir is not None
-        else (grant_path if was_encrypted else None)
-    )
-    token_manager = OfflineTokenManager(
-        grant,
-        company_key=config.company_key,
-        update_write_path=update_path,
-        encrypt_on_write=was_encrypted and paths.credential_updates_dir is None,
-        envelope_key=envelope_key,
-        timeout_seconds=config.request_timeout_seconds,
-        ca_cert_path=config.ca_cert_path,
-        now_fn=now_fn,
-    )
+    token_manager = _build_token_manager(config, paths, now_fn=now_fn)
     provider = GoogleCalendarRuntimeAdapter(
         config,
         token_manager,

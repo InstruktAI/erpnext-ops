@@ -10,6 +10,7 @@ from pathlib import Path
 from calendar_publisher.engine import RuntimePaths, execute_command
 from calendar_publisher.models import (
     PACKAGE_NAME,
+    SYNTHETIC_LOOPBACK_ENV,
     BoundedResult,
     CommandName,
     ExitCode,
@@ -19,8 +20,8 @@ from calendar_publisher.models import (
 )
 from calendar_publisher.state_and_alerts import (
     AlertSink,
-    CollectingAlertSink,
     InstruktEventsAlertSink,
+    StderrRedactedAlertSink,
     write_result_file,
 )
 
@@ -52,6 +53,9 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--new-envelope-key-file", help="Replacement AES-GCM key file for rotate-key.")
     parser.add_argument("--dry-run", action="store_true", help="Preview cleanup without deleting events.")
     parser.add_argument("--emit-instrukt-alerts", action="store_true", help="Emit failures to `instrukt events alert`.")
+    parser.add_argument(
+        "--alert-binary", default="instrukt", help="Alert CLI binary when --emit-instrukt-alerts is set."
+    )
     return parser
 
 
@@ -75,6 +79,7 @@ def main(
     envelope_key_file = _resolve_path(args.envelope_key_file, environ, "ERPNEXT_CALENDAR_PUBLISHER_KEY_FILE")
     new_key_file = Path(args.new_envelope_key_file) if args.new_envelope_key_file else None
     host_lock_held = environ.get("INSTRUKT_APP_LOCK_HELD") == "1"
+    allow_synthetic_loopback = environ.get(SYNTHETIC_LOOPBACK_ENV) == "1"
     app_id = environ.get("INSTRUKT_APP_PACKAGE") or PACKAGE_NAME
 
     if config_file is None or credentials_dir is None or state_dir is None:
@@ -102,11 +107,16 @@ def main(
         host_lock_held=host_lock_held,
         envelope_key_file=envelope_key_file,
         app_id=app_id,
+        allow_synthetic_loopback=allow_synthetic_loopback,
     )
     sink: AlertSink = (
         alert_sink
         if alert_sink is not None
-        else (InstruktEventsAlertSink() if args.emit_instrukt_alerts else CollectingAlertSink())
+        else (
+            InstruktEventsAlertSink(binary=args.alert_binary)
+            if args.emit_instrukt_alerts
+            else StderrRedactedAlertSink()
+        )
     )
     outcome = execute_command(
         CommandName(args.command),
@@ -118,5 +128,5 @@ def main(
     if outcome.preview_lines:
         print("\n".join(outcome.preview_lines))
     else:
-        print(json.dumps(outcome.result.to_dict(), sort_keys=True))
+        print(json.dumps(outcome.to_cli_summary(), sort_keys=True))
     return int(outcome.exit_code)

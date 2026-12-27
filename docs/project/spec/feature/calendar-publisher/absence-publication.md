@@ -112,21 +112,21 @@ Scenario: Company organizer sees rescheduled, amended, cancelled, and unapproved
 ### UC-CP5:
 
 ```gherkin
-Scenario: Operator recovers published calendar integrity across ambiguous writes, tombstones, external drift, conditional conflicts, and cold state loss while preserving unrelated events
+Scenario: Operator recovers published calendar integrity across ambiguous writes, external field drift with conflicts, and deleted-event tombstones while preserving unrelated events
   Given a destination calendar containing unrelated manual events alongside managed absence entries
-  When an operator's reconciliation encounters an ambiguous insert timeout, a deleted-event tombstone on reappearance, external field drift with a concurrent modification conflict, and a cold restart after state loss
-  Then ambiguous retries create zero duplicates, reappearing absences publish past tombstones, drifted managed entries repair after conditional conflict re-read, and cold recovery reconstructs ownership without duplicating entries
+  When an operator's reconciliation encounters an ambiguous insert failure, external drift including injected links, attachments, or conferencing data with a concurrent modification conflict, and a deleted-event tombstone on reappearance
+  Then ambiguous retries create zero duplicates, drifted managed entries repair and strip forbidden fields after conditional conflict re-read, and reappearing absences publish cleanly past tombstones
   And every unrelated calendar entry remains unmodified
 ```
 
 ### UC-CP6:
 
 ```gherkin
-Scenario: Operator receives redacted failure alerts and mapping isolation across provider outages, rotated grants, revoked authorization, and concurrent lock contention
-  Given an active company publisher installation with encrypted offline authorization, multiple mappings, and exclusive run locking
-  When a bounded run encounters a failing destination ahead of a healthy mapping, a rotated refresh grant, revoked authorization, or an already-held exclusive lock
-  Then transient outages isolate without affecting ERPNext or subsequent healthy mappings, rotated grants persist atomically through the protected update boundary, and revoked grants or lock contention stop cleanly with typed exit status
-  And emitted results and alerts contain only redacted operational metadata without names, titles, raw payloads, or credentials
+Scenario: Operator observes redacted failure alerts and sibling-mapping isolation when a destination calendar suffers a provider outage
+  Given an active company publisher installation with a failing destination mapping configured ahead of a healthy sibling mapping
+  When the operator runs bounded reconciliation and also exercises a failing external alert command
+  Then the transient outage isolates the failing mapping while the healthy sibling mapping completes reconciliation and ERPNext remains untouched
+  And the operator observes redacted per-mapping alert metadata, per-caller API counts, and explicit alert-delivery failure counts without exposing names, titles, payloads, or credentials
 ```
 
 ### UC-CP7:
@@ -167,6 +167,33 @@ Scenario: Synthetic audience lifecycle verifies member enrollment, reader-only s
   When a synthetic member enrolls in an audience group and subscribes to the calendar, checks desktop and mobile reader payloads and attempts a write, changes roles to another audience, and is later offboarded
   Then enrolled members read sanitized all-day payloads without private fields and are refused calendar writes
   And role changes and offboarding immediately reflect in effective reader access across the respective audience calendars
+```
+
+### UC-CP11:
+
+```gherkin
+Scenario: Operator performs cold recovery after losing local state without duplicating published absences or modifying unrelated entries
+  Given a destination calendar already holding published managed absences alongside unrelated company events and an empty or corrupt local state directory
+  When the operator runs bounded reconciliation with the intact installation ownership key
+  Then the publisher reconstructs ownership from authenticated provider metadata without creating duplicates or altering unrelated events
+```
+
+### UC-CP12:
+
+```gherkin
+Scenario: Operator retains uninterrupted access across rotated refresh grants under encrypted standalone and hosted custody and fails closed on revoked authorization
+  Given a company publisher installation operating under encrypted standalone custody or hosted tmpfs custody
+  When Google rotates the offline refresh token during a run and a later grant is revoked
+  Then standalone custody re-encrypts the active grant in place so subsequent runs authenticate cleanly without writing plaintext, hosted custody writes the rotated payload to the protected update slot, and revoked authorization fails closed with exit status 30
+```
+
+### UC-CP13:
+
+```gherkin
+Scenario: Operator's concurrent invocation stops cleanly when another run already holds the exclusive lock
+  Given a company publisher installation whose default standalone exclusive lock outside state_dir is already held by an active run
+  When the operator starts a second overlapping invocation
+  Then the overlapping run exits immediately with retryable contention status without mutating credentials, state, or destination calendars
 ```
 
 ## Known caveats
