@@ -25,8 +25,11 @@ and the details their colleagues need to work with them.
 
 ### 1. Establish who joins and that they are not there yet
 
-Take the person's name, the e-mail address their mail goes to, their job, the day they
-start, and which days they usually work, from when until when. Search the staff records and the logins for that name and address
+Take the person's name, the e-mail address their mail goes to, their job, the agreement
+they work under, such as employee or freelancer, the day they start, and which days they
+usually work, from when until when. The address is the one they have in the company's
+messaging app or are invited there with (`erpnext/spec/company-layout`): the company's
+address for someone who gets one, their own address for someone who does not. Search the staff records and the logins for that name and address
 (`erpnext/procedure/resume-from-native-state`). A staff record that exists is continued from
 where it stands.
 
@@ -45,6 +48,8 @@ colleagues to know. Offer to record a few lines about themselves for their colle
 Create the staff record for the company with what steps 1 and 2 gave, ensuring
 `Create User Permission` (`create_user_permission`) is **never set** (left off / `0`), and
 read it back (`erpnext/principle/role-based-access`, `erpnext/spec/access-profiles`).
+Record the agreement as the staff record's employment type, with the type the site has
+for it, and add that type where the site has none.
 
 ### 4. Record their working days
 
