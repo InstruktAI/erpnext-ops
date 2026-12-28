@@ -37,10 +37,14 @@ together with the image:
 6. **Look at the addresses of `Administrator` and `Guest`.** The migration stops with "These users
    would share an email" when one of them has an address that belongs to another login and no
    replacement is free. Give it another address and migrate again.
+7. **Look for access that was changed by hand.** Every migration returns the `Worker` and
+   `Company Admin` role profiles, and the permissions and field levels of each record type that
+   has a file in `apps/site_blueprint/site_blueprint/site_blueprint/custom/`, to what the image
+   ships. Write down a change that has to stay, and make it again after the migration.
 
 ### The migration
 
-7. Stop the workers and the scheduler, run `bench --site all migrate` on the new image, and start
+8. Stop the workers and the scheduler, run `bench --site all migrate` on the new image, and start
    them again.
 
 ### What changes for people
