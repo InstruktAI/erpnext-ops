@@ -2138,6 +2138,9 @@ def test_worker_refused_unauthorized_edits_financial_access_and_rename(
     ca_profile = ca_client.call_method(f"{profile}.get_profile", json_body={"employee": worker_b_emp})
     assert ca_profile.status_code == 200, ca_profile.text[:300]
     assert "documents" in ca_profile.json()["message"]["private"]
+    # Frappe HR's own grant for this list does not reach a site that is older than the list.
+    assert ca_client.list_docs_response("Employee Document Type").status_code == 200
+    assert worker_a.list_docs_response("Employee Document Type").status_code == 403
 
     # 8. Create Project or Task -> refused
     assert (
