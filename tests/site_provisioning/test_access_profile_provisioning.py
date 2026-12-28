@@ -4684,5 +4684,8 @@ def test_worker_reaches_only_what_was_accepted_for_the_installed_release(
     _, worker_email, _ = _create_worker_via_company_admin(
         admin_client, admin_client, cleanup, company=company, prefix="w13", password=f"W13Pw!{_uid()}"
     )
-    assert json.loads(admin_client.run_site_python(_REACH_SCRIPT, worker_email)) == snapshot
+    reach = json.loads(admin_client.run_site_python(_REACH_SCRIPT, worker_email))
+    # The snapshot report stops a hundred lines after the first difference; a review needs all of them.
+    print(json.dumps(reach, indent=1))
+    assert reach == snapshot
     assert json.loads(admin_client.run_site_python(_UNGUARDED_ROUTES_SCRIPT)) == []
