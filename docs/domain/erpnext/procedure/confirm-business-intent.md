@@ -84,6 +84,5 @@ owns ERPNext mechanics.
 
 ## See Also
 
-- [erpnext/concept/composable-business-procedures](../concept/composable-business-procedures.md)
 - [erpnext/concept/business-activity-trail](../concept/business-activity-trail.md)
 - [erpnext/spec/agent-surface](../spec/agent-surface.md)

@@ -117,7 +117,6 @@ owns it.
 
 ## See Also
 
-- [erpnext/concept/composable-business-procedures](../concept/composable-business-procedures.md)
 - [erpnext/procedure/customer-invoice-and-payment](customer-invoice-and-payment.md)
 - [erpnext/procedure/customer-receipt-allocation](customer-receipt-allocation.md)
 - [erpnext/procedure/resume-from-native-state](resume-from-native-state.md)

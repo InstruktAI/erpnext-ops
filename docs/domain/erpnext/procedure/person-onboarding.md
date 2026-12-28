@@ -1,5 +1,6 @@
 ---
 description: Onboard a person onto a company's ERPNext site with permission-scoped access.
+visibility: local
 activation_trigger: Use when a human user needs ERPNext login access, roles, and permissions on a company's site.
 ---
 

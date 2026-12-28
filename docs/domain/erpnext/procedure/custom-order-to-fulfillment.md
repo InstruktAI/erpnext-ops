@@ -6,7 +6,6 @@ activation_trigger: Use when a business sells custom or batch-produced goods tha
 
 ## Required reads
 
-- [erpnext/concept/composable-business-procedures](../concept/composable-business-procedures.md)
 - [erpnext/concept/business-activity-trail](../concept/business-activity-trail.md)
 - [erpnext/policy/operating-disciplines](../policy/operating-disciplines.md)
 

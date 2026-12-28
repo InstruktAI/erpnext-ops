@@ -1,5 +1,5 @@
 ---
-source_sha256: d9b23ebc72dc69c6a4429141fe2f7a95f11fdf37915c2dba8883074fab30ae7c
+source_sha256: 107e819ea1ebdea49f91a6170e10b8c68ca1df06300c0d0c33eba56fbf59d65e
 model: gemini-4-neon
 ---
 - MUST compare expectations with evidenced reality under the scoped company mandate on human input, events or elapsed time -- continuing responsibility needs no fresh request.

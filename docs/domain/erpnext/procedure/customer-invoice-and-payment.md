@@ -8,7 +8,6 @@ activation_trigger: Use when a real customer billing event must become a submitt
 
 - [erpnext/policy/operating-disciplines](../policy/operating-disciplines.md)
 - [erpnext/principle/business-input-traceability](../principle/business-input-traceability.md)
-- [erpnext/concept/composable-business-procedures](../concept/composable-business-procedures.md)
 - [erpnext/procedure/resume-from-native-state](resume-from-native-state.md)
 
 ## Goal

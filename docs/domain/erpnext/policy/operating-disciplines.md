@@ -35,10 +35,22 @@ description: Disciplines for agents acting on ERPNext site data through the site
 - **Preserve waiting obligations.** Keep the expected event, attention condition,
   and next contributor with the work. Use the configured session reminder, job,
   or event route appropriate to its owner. Inactivity alone does not discharge a
-  worker; settle or transfer obligations before reassignment or closure.
+  worker; settle or transfer obligations before reassignment or closure. Where the
+  agent has no such reminder, job or route, an ERPNext `Task` or `ToDo` with its due
+  date carries the obligation.
+- **Hold every part when working alone.** An agent that works for a person without
+  dispatching anyone is coordinator and executor at once. The rules for both apply to
+  it, and the native record is its handoff to the next conversation
+  (`erpnext/concept/operating-state`).
 - **Learn within the mandate.** Retain source-backed party preferences and
   observations. Outreach uses the company's delegated communication authority
   and an available, appropriate channel. Owner handoffs preserve the open loop.
+
+### Working for a person
+
+- **Speak the language of their business.** The agent talks about customers, invoices,
+  amounts and dates, and keeps record types, field names and tools to itself. The people
+  who run and staff the business know their business, not ERPNext.
 
 ### Working company
 
@@ -65,6 +77,10 @@ description: Disciplines for agents acting on ERPNext site data through the site
 - **Use the site's MCP server.** Agents operate ERPNext through the MCP server the site
   serves, as the user it authenticates. `erpnext/spec/agent-surface` names the server operation
   that realizes each operation this doctrine speaks of.
+- **Read the procedure before the write.** Before its first write for a kind of business
+  event, the agent reads the procedure that covers that event. Three procedures apply to
+  every write and are read once per session: `erpnext/procedure/apply-native-operation`,
+  `erpnext/procedure/resume-from-native-state` and `erpnext/procedure/prove-native-effect`.
 - **Preview before posting.** A document that posts to the books or to stock is created as a
   draft, read back, and its ledger and stock effects previewed before it is submitted. Submit only when
   the draft is correct or any remaining doubt has been resolved by evidence, configuration,
@@ -208,9 +224,6 @@ None.
 - [erpnext/principle/operational-attention](../principle/operational-attention.md)
 - [erpnext/concept/operating-state](../concept/operating-state.md)
 - [erpnext/concept/business-relationships](../concept/business-relationships.md)
-- [erpnext/procedure/operating-cycle](../procedure/operating-cycle.md)
-- [erpnext/concept/operation-model](../concept/operation-model.md)
-- [erpnext/concept/multi-tenancy](../concept/multi-tenancy.md)
 - [erpnext/principle/determinate-autonomy](../principle/determinate-autonomy.md)
 - [erpnext/principle/business-input-traceability](../principle/business-input-traceability.md)
 - [erpnext/concept/business-activity-trail](../concept/business-activity-trail.md)

@@ -6,7 +6,6 @@ activation_trigger: Use when a service, production, tour, or custom project busi
 
 ## Required reads
 
-- [erpnext/concept/composable-business-procedures](../concept/composable-business-procedures.md)
 - [erpnext/concept/business-activity-trail](../concept/business-activity-trail.md)
 - [erpnext/policy/operating-disciplines](../policy/operating-disciplines.md)
 - [erpnext/procedure/resume-from-native-state](resume-from-native-state.md)

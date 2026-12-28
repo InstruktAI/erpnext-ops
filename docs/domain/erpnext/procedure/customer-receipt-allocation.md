@@ -104,7 +104,6 @@ rest.
 ## See Also
 
 - [erpnext/policy/operating-disciplines](../policy/operating-disciplines.md)
-- [erpnext/concept/composable-business-procedures](../concept/composable-business-procedures.md)
 - [erpnext/procedure/customer-invoice-and-payment](customer-invoice-and-payment.md)
 - [erpnext/procedure/customer-payment-difference](customer-payment-difference.md)
 - [erpnext/procedure/customer-advance-to-invoice](customer-advance-to-invoice.md)

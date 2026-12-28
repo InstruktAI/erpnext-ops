@@ -108,7 +108,6 @@ and prove the ledger after either completion or compensation.
 ## See Also
 
 - [erpnext/policy/operating-disciplines](../policy/operating-disciplines.md)
-- [erpnext/concept/composable-business-procedures](../concept/composable-business-procedures.md)
 - [erpnext/procedure/customer-invoice-and-payment](customer-invoice-and-payment.md)
 - [erpnext/procedure/customer-credit-and-refund](customer-credit-and-refund.md)
 - [erpnext/procedure/project-work-to-invoice](project-work-to-invoice.md)

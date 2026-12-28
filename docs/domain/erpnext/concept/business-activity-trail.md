@@ -60,6 +60,5 @@ confirmed business state.
 
 - [erpnext/concept/operating-state](operating-state.md)
 - [erpnext/concept/business-relationships](business-relationships.md)
-- [erpnext/concept/composable-business-procedures](composable-business-procedures.md)
 - [erpnext/policy/operating-disciplines](../policy/operating-disciplines.md)
 - [erpnext/spec/agent-surface](../spec/agent-surface.md)

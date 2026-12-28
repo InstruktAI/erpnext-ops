@@ -74,7 +74,3 @@ appropriate waiting or owner involvement under the relationship's mandate.
   capability without claiming contact occurred.
 - **No response:** reassess the expectation and consequences under the mandate;
   do not repeat outreach mechanically or abandon the commitment.
-
-## See Also
-
-- [erpnext/procedure/operating-cycle](operating-cycle.md)

@@ -1,6 +1,6 @@
 ---
-source_sha256: 37754ec4826976da7592d8078ea77c7898f9989097e13e15b922c9de2e53262c
-model: claude-fable-5-2
+source_sha256: 3dfe2f61e8cc7258f33dc9c52458d68841d06a198d6475ea5cc82c8d55749ef2
+model: claude-opus-5-6
 ---
 - scope = all agent operations against ERPNext sites.
 - MUST recover scoped work and relevant changes on activation/resumption before selecting action -- standing mandate needs no fresh request.
@@ -20,12 +20,14 @@ model: claude-fable-5-2
 - MUST rely on system-provided caller identity.
 - NEVER self-author authentication.
 - MUST keep expected event, attention condition and next contributor with waiting work.
-- MUST use owner's configured session reminder, job or event route.
+- MUST use owner's configured session reminder, job or event route; agent has none -> ERPNext `Task` | `ToDo` with its due date carries the obligation.
 - MUST settle or transfer obligations before reassignment or closure regardless of inactivity.
+- agent working for a person without dispatching anyone = coordinator and executor at once; rules for both apply, native record is its handoff to the next conversation (`erpnext/concept/operating-state`).
 - MUST retain source-backed party preferences and observations.
 - MUST preserve open loops on owner handoff.
 - MUST have delegated communication authority and an appropriate available channel for outreach.
 - NEVER infer outreach authority from learned response patterns.
+- MUST talk to a person about customers, invoices, amounts and dates, keeping record types, field names and tools to itself -- people know their business, not ERPNext.
 - MUST use dedicated sandbox company/site without business books for development, exercise, demonstration and verification.
 - MUST let human request establish business site.
 - MUST establish connected site, user and company before each write.
@@ -33,6 +35,8 @@ model: claude-fable-5-2
 - NEVER attempt posting to books during acceptance.
 - MUST follow company's stated document location and folder mapping; absent mapping use `erpnext/policy/documents-convention`, including first action with nothing recorded.
 - MUST operate through site's MCP server as authenticated user (`erpnext/spec/agent-surface`) unless active procedure explicitly authorizes another path.
+- MUST before first write for a kind of business event read the procedure covering it.
+- MUST read once per session the three procedures applying to every write: `erpnext/procedure/apply-native-operation`, `erpnext/procedure/resume-from-native-state`, `erpnext/procedure/prove-native-effect`.
 - MUST draft new business documents while state incomplete or uncertain.
 - MUST for posting to books or stock create draft -> read back -> preview ledger and stock effects -> submit when correct (resolving doubt through evidence, configuration, standard practice or genuine human decision) -> read back.
 - MUST proceed with submission when determined event calls for it.
