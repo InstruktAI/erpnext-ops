@@ -5,3 +5,6 @@ github:
   repository: InstruktAI/erpnext-ops
 modules:
   todos: true
+runner:
+  # One todo's verification runs a whole ERPNext stack in containers.
+  max_active_todos: 1
