@@ -17,7 +17,7 @@ operating knowledge in this repository.
 | `tools/` | The builder that turns the documents into an agent plugin, and the release tasks. |
 | `plugins/erpnext/` | The released plugin, built by CI. Not edited by hand. |
 | `apps/site_blueprint/` | The Frappe site blueprint application delivering uniform `Company Admin` and `Worker` access profiles, field permission rules, automatic `Worker` profile assignment on staff-login creation, and login-rename protection. |
-| `image/` | The ERPNext image the sites run, with the staff-administration and site blueprint applications added. |
+| `image/` | The ERPNext image the sites run, with the staff-administration and site blueprint applications added. `image/docker-bake.hcl` holds every version in it. |
 | `verification/` | The live check: it builds a disposable ERPNext with two invented companies from this checkout, uses it as a person would, and removes it again. |
 
 ## How it fits together
@@ -59,7 +59,13 @@ pull request that changes the site applications, the image, the tests or the che
 runs it on CI.
 `docs/project/spec/verification-substrate.md` describes it.
 
-A release is cut by running the `release` workflow with a version such as `v1.2.3`.
+A release of the plugin is cut by running the `release` workflow with a version such as
+`v1.2.3`.
+
+The image is released under its own number, `morriz/erpnext-hrms:<major.minor.patch>`, when a
+change to it reaches `main`. Its labels name the versions inside and the commit it was built from.
+Renovate proposes new versions; `docs/project/procedure/upgrade-bench-image.md` says how one
+becomes a release, and `UPGRADING.md` what a deployment has to do for it.
 
 ## License
 

@@ -9,9 +9,9 @@ company's team chat and its assistant, that mail also says what happens next.
 
 ## Prerequisites
 
-- Frappe v16 (`v16.56.0`+)
-- ERPNext v16 (`erpnext`)
-- Frappe HR v16 (`hrms`)
+- Frappe v16, ERPNext (`erpnext`) and Frappe HR (`hrms`)
+
+`pyproject.toml` names the exact version of each that the access rules were reviewed against. `bench validate-dependencies` refuses others.
 
 ## Usage
 

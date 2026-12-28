@@ -35,10 +35,18 @@ establish that user.
 
 ### MCP endpoint discovery
 
+<!-- planned-change:refresh-erpnext-stack-image -->
 - **Resource metadata for the MCP endpoint.** A site that serves its MCP endpoint and shows
   protected-resource metadata serves metadata specific to that endpoint, identifying the
   endpoint at the canonical address as the protected resource and the canonical issuer as its
   authorization server.
+<!-- change:refresh-erpnext-stack-image -->
+- **Resource metadata for the MCP endpoint.** A site that serves its MCP endpoint and shows
+  protected-resource metadata serves metadata specific to that endpoint, identifying the
+  endpoint at the canonical address as the protected resource and the canonical issuer as its
+  authorization server. It names one scope to ask for, which gives access to that endpoint and
+  to nothing else on the site.
+<!-- /planned-change:refresh-erpnext-stack-image -->
 - **Challenge points at it.** A request to the MCP endpoint that lacks valid authorization is
   challenged with a pointer to that endpoint-specific metadata at the canonical address.
 - **Site-root resource unchanged.** The site-root protected-resource metadata keeps

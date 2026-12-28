@@ -91,11 +91,19 @@ secret per site is never shared across tenants. Site creation is complete only w
 verifiably answers; handing an unverified site to business onboarding wastes the next agent's
 session on infra diagnosis.
 
+<!-- planned-change:refresh-erpnext-stack-image -->
 Sign-in issuer and MCP-endpoint resource discovery are carried in the bench image rather than
 in per-site state: rolling out a new image updates every site on the bench together (verify
 every site's `host_name` before rollout), rolling back is restarting on the previous image,
 and `bench --site all migrate` is idempotent with no effect on sign-in or discovery
 (`project/erpnext-ops/design/architecture/sign-in-provider`).
+<!-- change:refresh-erpnext-stack-image -->
+Sign-in issuer and MCP-endpoint resource discovery are carried in the bench image rather than
+in per-site state: rolling out a new image updates every site on the bench together (verify
+every site's `host_name` before rollout, and follow the release's section in `UPGRADING.md`,
+which also says how to go back), and `bench --site all migrate` is idempotent with no effect on sign-in or discovery
+(`project/erpnext-ops/design/architecture/sign-in-provider`).
+<!-- /planned-change:refresh-erpnext-stack-image -->
 
 ## See Also
 

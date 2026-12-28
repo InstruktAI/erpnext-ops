@@ -3,6 +3,69 @@
 Steps required when upgrading running ERPNext installations to a new image release where
 `bench --site all migrate` alone cannot prepare or repair the site.
 
+## Image `1.0.0`
+
+Frappe 16.68.0, ERPNext 16.64.1, Frappe HR 16.62.0 and `site_blueprint` 0.3.0. From this release
+on the image has a number of its own (`major.minor.patch`), and the labels on the image name the
+versions inside it. A tool that follows image tags does not get from the earlier composed tags to
+`1.0.0` by itself; set that tag by hand once. A new major number always comes with a section here.
+
+### The containers
+
+The start scripts come from a newer frappe_docker and expect this from the deployment. Change it
+together with the image:
+
+1. **The websocket server needs the address of the backend.** It refuses to start unless
+   `webserver_host` and `webserver_port` in the bench's `common_site_config.json` equal the host
+   and port in its `BACKEND` variable. Let the container that writes the common site
+   configuration set both from the same `BACKEND`, as frappe_docker's own `compose.yaml` does, and
+   give the websocket container that variable.
+2. **The frontend ignores the outer proxy's scheme unless told to trust it.** Where a proxy in
+   front of the frontend ends https, set `TRUST_UPSTREAM_FORWARDED_PROTO=on` on the frontend.
+   Without it the sites see plain http and refuse every OAuth sign-in. The frontend then takes
+   the scheme from any caller, so it may be reachable only through that proxy.
+3. **Stop the frontend with `SIGQUIT`** and a grace period of at least ten seconds, so that
+   requests in progress finish.
+
+### Before the migration
+
+4. **Make a backup of every site with its files**, and keep each site's `site_config.json` with it:
+   it holds the key to the passwords stored in the database. It is the only way back.
+5. **Look for logins whose e-mail address differs from their name.** The migration sets every
+   login's address to its name, in lower case. Rename a login whose name is not the address its
+   mail should go to.
+6. **Look at the addresses of `Administrator` and `Guest`.** The migration stops with "These users
+   would share an email" when one of them has an address that belongs to another login and no
+   replacement is free. Give it another address and migrate again.
+
+### The migration
+
+7. Stop the workers and the scheduler, run `bench --site all migrate` on the new image, and start
+   them again.
+
+### What changes for people
+
+- People stay signed in, and connected MCP clients keep working.
+- A site now names one scope for its MCP endpoint. An MCP client that was registered before and
+  asks for that scope later is refused. Remove its connection and add it again.
+- Nobody can create a login for themselves on a site where that was never decided: the migration
+  switches sign-up off and tells the system managers.
+- A login restricted to IP addresses keeps its restriction in another notation. The system
+  managers get a message about every entry that could not be converted; those logins stay shut
+  until it is corrected.
+- A login can no longer get an address that ends in `.invalid`. Existing ones keep working.
+- Frappe HR's page with a person's own profile, and its requests for another bank account or a
+  company asset, are for those who run the business and not for a `Worker`.
+- Frappe HR's organization chart stays hidden from staff on existing sites and is visible on new
+  ones. `HR Settings` decides.
+
+### Going back
+
+The previous image does not run on a migrated database. Switch the containers back to it, empty the
+site's `public/files` and `private/files`, and restore the backup of step 4 with `bench restore` and
+both file archives into the same site. What was entered since the backup is lost. Then run
+`bench --site <site> clear-cache`.
+
 ## Image `v16.55.0-hrms16.53.2-blueprint0.2.6-signin1`
 
 The mail that welcomes a new person can tell them what happens after their password: an
