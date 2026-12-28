@@ -1,12 +1,14 @@
 {
  "actions": [],
  "creation": "2026-12-27 20:00:00.000000",
- "description": "The mail that welcomes a new person tells them what happens next: a second email invites them to the team chat, and the company's assistant writes to them there. It does so only when both names are filled in.",
+ "description": "The mail that welcomes a new person tells them what happens next: how they get into the team chat, and that the company's assistant writes to them there. It does so only when the team chat and the assistant are both filled in. A person with an address at the mail domain is told to join at the join address, once both of those are filled in too. Everyone else is told that a second email invites them.",
  "doctype": "DocType",
  "engine": "InnoDB",
  "field_order": [
   "team_chat",
-  "assistant"
+  "assistant",
+  "mail_domain",
+  "join_address"
  ],
  "fields": [
   {
@@ -20,16 +22,33 @@
    "fieldname": "assistant",
    "fieldtype": "Data",
    "label": "Assistant"
+  },
+  {
+   "description": "The company's own mail domain, such as example.com, when the team chat lets people with an address there join without an invitation. Leave it empty when it does not.",
+   "fieldname": "mail_domain",
+   "fieldtype": "Data",
+   "label": "Mail Domain"
+  },
+  {
+   "description": "The web address where people on that mail domain join the team chat, such as its sign-in page.",
+   "fieldname": "join_address",
+   "fieldtype": "Data",
+   "label": "Join Address",
+   "options": "URL"
   }
  ],
  "issingle": 1,
  "links": [],
- "modified": "2026-12-27 20:00:00.000000",
+ "modified": "2026-12-28 06:00:00.000000",
  "modified_by": "Administrator",
  "module": "Site Blueprint",
  "name": "Welcome Mail Settings",
  "owner": "Administrator",
  "permissions": [
+  {
+   "read": 1,
+   "role": "HR Manager"
+  },
   {
    "create": 1,
    "read": 1,

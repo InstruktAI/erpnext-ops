@@ -96,6 +96,11 @@ after the password (`project/erpnext-ops/spec/feature/site-provisioning/new-pers
 Leave them empty while the company has no team chat or no agent that welcomes people in it,
 and fill them in once it has both.
 
+Ask whoever administers the team chat whether it lets everyone at the company's own mail
+domain join without an invitation. If it does, fill in that domain and the web address where
+people join too, and the mail tells a person on such an address to join by themselves.
+Otherwise leave those two empty.
+
 Onboard the confirmed `Company Admin` recipient(s) from step 1 and assign them the
 `Company Admin` Role Profile (`erpnext/procedure/person-onboarding`,
 `erpnext/spec/access-profiles`). Do not create per-person `User Permission` records.
