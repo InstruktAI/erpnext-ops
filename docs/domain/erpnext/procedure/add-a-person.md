@@ -105,6 +105,21 @@ mail arrived. If the company admin explicitly asks to grant `Company Admin` inst
 `Worker`, record that wish as a to-do for the system administrator
 (`erpnext/policy/operating-disciplines`).
 
+<!-- planned:welcome-mail-join-step-for-company-addresses -->
+The mail with that link can also tell the person how they get into the company's team chat.
+Read the site's `Welcome Mail Settings` to know what it told this person:
+
+- **It says nothing about the team chat** when `team_chat` or `assistant` is empty.
+- **It tells them to join by themselves** when `mail_domain` and `join_address` are filled in
+  too and the person's address is at that domain. The mail gives them the web address and says
+  to sign up there with this email address, so nobody has to invite them or tell them where to
+  join.
+- **It tells them to wait for an invitation** in every other case, which includes everyone on
+  an address of their own. ERPNext does not send that invitation: a colleague invites them.
+
+Where the site does not let you read that record, the mail tells nobody to join by themselves.
+
+<!-- /planned:welcome-mail-join-step-for-company-addresses -->
 Then welcome the person: where the company has a procedure for welcoming someone, continue
 with it. It tells them what the company expects of them and what they can set up themselves.
 

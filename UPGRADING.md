@@ -3,6 +3,19 @@
 Steps required when upgrading running ERPNext installations to a new image release where
 `bench --site all migrate` alone cannot prepare or repair the site.
 
+## Image `v16.55.0-hrms16.53.2-blueprint0.2.8-signin1`
+
+The mail that welcomes a new person can tell people on the company's own mail domain to join
+the team chat by themselves, instead of having them wait for an invitation. Migration adds the
+two settings for it without values, and every person keeps getting the mail as it was until
+they are filled in.
+
+After the migration, take this step only for a company whose team chat lets everyone at its
+mail domain join without an invitation. Whoever administers the team chat can tell. On that
+company's site, fill in `Welcome Mail Settings` as a system administrator: the mail domain, and
+the web address where people join the team chat. The mail uses them once the names of the team
+chat and the assistant are filled in too, as the section on `blueprint0.2.6` below describes.
+
 ## Image `v16.55.0-hrms16.53.2-blueprint0.2.6-signin1`
 
 The mail that welcomes a new person can tell them what happens after their password: an

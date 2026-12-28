@@ -5,7 +5,9 @@ per-DocType custom permission sets, field permission-level Property Setters, aut
 Role Profile assignment on staff-linked login creation, and `User.allow_rename = 0` on company
 ERPNext sites. It also carries the mail that welcomes a new person in their company's name, and
 lets the password link in it work for one day. Where a site's `Welcome Mail Settings` name the
-company's team chat and its assistant, that mail also says what happens next.
+company's team chat and its assistant, that mail also says what happens next. Where they hold the
+mail domain the team chat admits and the address to join at, a person on that domain is told to
+join by themselves.
 
 ## Prerequisites
 
