@@ -16,7 +16,7 @@ import requests
 
 ALPHA = os.environ["VERIFY_ALPHA_URL"]
 PASSWORD = os.environ["VERIFY_PASSWORD"]
-WORKER = "kim@sandbox.invalid"
+WORKER = "kim@sandbox.test"
 CALLBACK = "http://127.0.0.1:33418/callback"
 OAUTH = f"{ALPHA}/api/method/frappe.integrations.oauth2"
 TODAY = date.today().isoformat()

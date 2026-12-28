@@ -11,7 +11,7 @@ import requests
 
 ALPHA = os.environ["VERIFY_ALPHA_URL"]
 PASSWORD = os.environ["VERIFY_PASSWORD"]
-WORKER = "kim@sandbox.invalid"
+WORKER = "kim@sandbox.test"
 
 
 def sign_in(user: str) -> requests.Session:

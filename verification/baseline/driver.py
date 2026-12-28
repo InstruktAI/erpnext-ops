@@ -12,7 +12,7 @@ import requests
 ALPHA = os.environ["VERIFY_ALPHA_URL"]
 BETA = os.environ["VERIFY_BETA_URL"]
 MAIL = os.environ["VERIFY_MAIL_URL"]
-WORKER = "robin@sandbox.invalid"
+WORKER = "robin@sandbox.test"
 MAIL_DEADLINE_SECONDS = 120
 
 
@@ -38,7 +38,7 @@ def welcome_link() -> str:
 
 
 def test_a_worker_is_taken_on_and_signs_in_to_their_own_company_only() -> None:
-    admin, status = sign_in(ALPHA, "admin@alpha.sandbox.invalid", os.environ["VERIFY_PASSWORD"])
+    admin, status = sign_in(ALPHA, "admin@alpha.sandbox.test", os.environ["VERIFY_PASSWORD"])
     assert status == 200
 
     employed = admin.post(
@@ -93,7 +93,7 @@ def test_a_client_without_a_login_is_shown_where_to_sign_in() -> None:
 
 
 def test_the_desk_gets_live_updates_only_on_its_own_origin() -> None:
-    admin, status = sign_in(ALPHA, "admin@alpha.sandbox.invalid", os.environ["VERIFY_PASSWORD"])
+    admin, status = sign_in(ALPHA, "admin@alpha.sandbox.test", os.environ["VERIFY_PASSWORD"])
     assert status == 200
     room = ALPHA.removeprefix("https://")
     live = f"{ALPHA}/socket.io/"

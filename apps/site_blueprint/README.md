@@ -36,15 +36,15 @@ is refused to that user. A binding without `sources` gives approved absences onl
 ```json
 {
   "calendar_publisher_bindings": {
-    "calendar-publisher@example.invalid": {
+    "calendar-publisher@example.com": {
       "company": "Example Co",
-      "site_fqdn": "erp.example.invalid",
+      "site_fqdn": "erp.example.com",
       "display_name_field": "first_name",
       "absences": true,
       "sources": {
         "closures": {
           "kind": "company_closure",
-          "reader_groups": ["everyone@example.invalid"],
+          "reader_groups": ["everyone@example.com"],
           "select": {"holiday_lists": ["Example 2027"], "closed_on": ["2027-05-05", "2027-12-27"]},
           "details": ["title"],
           "links": false

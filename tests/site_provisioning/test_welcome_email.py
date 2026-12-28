@@ -35,7 +35,7 @@ def welcome_kim(admin_client: FrappeSandboxClient, cleanup: CleanupTracker) -> s
         "Email Account",
         {
             "email_account_name": f"Welcome test {uuid.uuid4().hex[:8]}",
-            "email_id": f"office-{uuid.uuid4().hex[:8]}@sandbox.invalid",
+            "email_id": f"office-{uuid.uuid4().hex[:8]}@sandbox.test",
             "enable_outgoing": 1,
             "default_outgoing": 1,
             "smtp_server": "127.0.0.1",
@@ -44,7 +44,7 @@ def welcome_kim(admin_client: FrappeSandboxClient, cleanup: CleanupTracker) -> s
         },
     )
     cleanup.track_doc("Email Account", str(account["name"]))
-    address = f"kim-{uuid.uuid4().hex[:8]}@sandbox.invalid"
+    address = f"kim-{uuid.uuid4().hex[:8]}@sandbox.test"
     admin_client.create_doc("User", {"email": address, "first_name": "Kim", "send_welcome_email": 1})
     cleanup.track_doc("User", address)
 

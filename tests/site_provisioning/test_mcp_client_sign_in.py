@@ -2,6 +2,7 @@
 
 import base64
 import hashlib
+import json
 import re
 import secrets
 import uuid
@@ -166,7 +167,7 @@ def _create_worker(
     roles: list[str] | None = None,
 ) -> tuple[str, FrappeSandboxClient]:
     uid = _uid()
-    email = f"mcp-worker-{uid}@sandbox.invalid"
+    email = f"mcp-worker-{uid}@sandbox.test"
     password = f"Worker-{secrets.token_urlsafe(12)}!9a"
     assigned_roles = roles if roles is not None else ["Stock User"]
     admin.create_doc(
@@ -297,15 +298,29 @@ def _assert_bearer_worker_identity_and_mcp(
     *,
     access_token: str,
     worker_email: str,
+    scope: str,
 ) -> None:
-    profile_resp = anon.request(
-        "GET",
-        OPENID_PROFILE_PATH,
-        headers={"Authorization": f"Bearer {access_token}"},
+    if "openid" in scope.split():
+        profile_resp = anon.request(
+            "GET",
+            OPENID_PROFILE_PATH,
+            headers={"Authorization": f"Bearer {access_token}"},
+        )
+        assert profile_resp.status_code == 200, profile_resp.text
+        profile = _as_dict(profile_resp.json(), "openid_profile")
+        assert profile.get("email") == worker_email
+
+    whoami_resp = _mcp_rpc(
+        anon,
+        access_token=access_token,
+        method="tools/call",
+        params={"name": "call_method", "arguments": {"method": "frappe.auth.get_logged_user", "args": {}}},
+        req_id=3,
     )
-    assert profile_resp.status_code == 200, profile_resp.text
-    profile = _as_dict(profile_resp.json(), "openid_profile")
-    assert profile.get("email") == worker_email
+    assert whoami_resp.status_code == 200, whoami_resp.text
+    whoami = _as_dict(_as_dict(whoami_resp.json(), "mcp call_method").get("result"), "mcp call_method result")
+    assert whoami.get("isError") is not True
+    assert worker_email in json.dumps(whoami)
 
     tools_resp = _mcp_rpc(anon, access_token=access_token, method="tools/list", req_id=1)
     assert tools_resp.status_code == 200, tools_resp.text
@@ -409,6 +424,8 @@ def test_worker_signs_in_from_mcp_client_with_issuer_and_discovery(
     assert pr_meta.get("resource") == f"{canonical}{MCP_ENDPOINT}"
     auth_servers = _as_str_list(pr_meta.get("authorization_servers"), "authorization_servers")
     assert auth_servers[0] == canonical
+    # A client that knows only the endpoint asks for what the endpoint names.
+    advertised_scope = " ".join(_as_str_list(pr_meta.get("scopes_supported"), "scopes_supported"))
 
     as_resp = anon.request("GET", AUTH_SERVER_METADATA_PATH)
     assert as_resp.status_code == 200
@@ -426,7 +443,9 @@ def test_worker_signs_in_from_mcp_client_with_issuer_and_discovery(
     redirect_uri = "https://client.sandbox.invalid/callback?keep=1"
 
     # Example row 1: approves access on the consent screen.
-    client_id_consent = _register_public_client(anon, admin_client, cleanup, redirect_uri=redirect_uri)
+    client_id_consent = _register_public_client(
+        anon, admin_client, cleanup, redirect_uri=redirect_uri, scope=advertised_scope
+    )
     verifier_1, challenge_1 = _pkce_pair()
     state_1 = f"st-consent-{_uid()}"
     consent_resp = worker.request(
@@ -436,7 +455,7 @@ def test_worker_signs_in_from_mcp_client_with_issuer_and_discovery(
             "response_type": "code",
             "client_id": client_id_consent,
             "redirect_uri": redirect_uri,
-            "scope": "all openid",
+            "scope": advertised_scope,
             "state": state_1,
             "code_challenge": challenge_1,
             "code_challenge_method": "S256",
@@ -474,7 +493,9 @@ def test_worker_signs_in_from_mcp_client_with_issuer_and_discovery(
     )
     assert token_resp_1.status_code == 200, token_resp_1.text
     token_1 = _as_str(_as_dict(token_resp_1.json(), "token 1").get("access_token"), "access_token 1")
-    _assert_bearer_worker_identity_and_mcp(anon, access_token=token_1, worker_email=worker_email)
+    _assert_bearer_worker_identity_and_mcp(
+        anon, access_token=token_1, worker_email=worker_email, scope=advertised_scope
+    )
 
     # Example row 2: the site skips the consent screen because the client is pre-authorized.
     client_id_preauth = _register_public_client(
@@ -521,7 +542,7 @@ def test_worker_signs_in_from_mcp_client_with_issuer_and_discovery(
     )
     assert token_resp_2.status_code == 200, token_resp_2.text
     token_2 = _as_str(_as_dict(token_resp_2.json(), "token 2").get("access_token"), "access_token 2")
-    _assert_bearer_worker_identity_and_mcp(anon, access_token=token_2, worker_email=worker_email)
+    _assert_bearer_worker_identity_and_mcp(anon, access_token=token_2, worker_email=worker_email, scope="all openid")
 
 
 @pytest.mark.integration

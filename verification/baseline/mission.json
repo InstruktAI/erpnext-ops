@@ -5,17 +5,17 @@
   "observations": [
     {
       "tenant": "alpha",
-      "sql": "select e.employee_name, e.company, u.enabled, p.role_profile from tabEmployee e join tabUser u on u.name = e.user_id join `tabUser Role Profile` p on p.parent = u.name where e.user_id = 'robin@sandbox.invalid'",
+      "sql": "select e.employee_name, e.company, u.enabled, p.role_profile from tabEmployee e join tabUser u on u.name = e.user_id join `tabUser Role Profile` p on p.parent = u.name where e.user_id = 'robin@sandbox.test'",
       "expect": [["Robin Baseline", "Sandbox Co", "1", "Worker"]]
     },
     {
       "tenant": "alpha",
-      "sql": "select count(*) from `tabUser Permission` where user = 'robin@sandbox.invalid'",
+      "sql": "select count(*) from `tabUser Permission` where user = 'robin@sandbox.test'",
       "expect": [["0"]]
     },
     {
       "tenant": "beta",
-      "sql": "select (select count(*) from tabEmployee), (select count(*) from tabUser where name = 'robin@sandbox.invalid')",
+      "sql": "select (select count(*) from tabEmployee), (select count(*) from tabUser where name = 'robin@sandbox.test')",
       "expect": [["0", "0"]]
     }
   ]

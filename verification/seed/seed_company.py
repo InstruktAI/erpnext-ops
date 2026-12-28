@@ -144,7 +144,7 @@ def seed_company(site: Site, tenant: Tenant) -> None:
 
 def seed_people(site: Site, tenant: Tenant) -> None:
     """Give the tenant a company administrator, the person a black-box mission acts as."""
-    address = f"admin@{tenant}.sandbox.invalid"
+    address = f"admin@{tenant}.sandbox.test"
     site.insert(
         {
             "doctype": "User",
