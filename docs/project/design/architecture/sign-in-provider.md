@@ -16,18 +16,6 @@ and site migration change on a site.
 
 ### Inputs
 
-<!-- planned-change:refresh-erpnext-stack-image -->
-- **Pinned Frappe version** — `FRAPPE_VERSION` in `image/image.env`, the Frappe release the
-  image build installs.
-- **Patch set for that version** — `image/frappe-patches/<frappe-version>/`, the reviewed
-  version-bound Frappe patches for exactly that release: for this design, the changes to
-  Frappe's OAuth provider module (`frappe/integrations/oauth2.py`) and its authentication
-  challenge (`frappe/app.py`), kept beside other version-bound Frappe patches owned by
-  `site-provisioning` (such as query, filter-lookup, and form-navigation permission
-  enforcement in `frappe/database/query.py`, `frappe/client.py`, and
-  `frappe/desk/form/utils.py`, described in
-  `project/erpnext-ops/design/architecture/site-blueprint-packaging`).
-<!-- change:refresh-erpnext-stack-image -->
 - **Pinned Frappe version** — `FRAPPE_VERSION` in `image/docker-bake.hcl`, the Frappe release
   the image build installs.
 - **Patch set for that version** — `image/frappe-patches/<frappe-version>/`, the reviewed
@@ -37,7 +25,6 @@ and site migration change on a site.
   `site-provisioning` (query and filter-lookup permission enforcement in
   `frappe/database/query.py` and `frappe/client.py`, described in
   `project/erpnext-ops/design/architecture/site-blueprint-packaging`).
-<!-- /planned-change:refresh-erpnext-stack-image -->
 - **Site configuration per request** — the site's configured public address (`host_name`),
   Frappe's legacy `hostname` key, the `frappe` Social Login Key base URL when one exists,
   `Enable MCP` in System Settings, and the OAuth Settings metadata flags.
@@ -105,26 +92,6 @@ and site migration change on a site.
   without that field. Which documents are served stays as stock: the authorization-server
   document behind `Show Auth Server Metadata`, the OpenID discovery document as Frappe serves
   it.
-<!-- planned-change:refresh-erpnext-stack-image -->
-- **MCP endpoint resource metadata.** A request for exactly
-  `/.well-known/oauth-protected-resource/api/v2/mcp`, when `Show Protected Resource Metadata`
-  and `Enable MCP` are on and the issuer is trusted, receives the site-root
-  protected-resource document with its resource replaced by the canonical issuer followed by
-  `/api/v2/mcp` and the canonical issuer as the site's own authorization server, keeping any
-  further authorization servers the site-root document lists. Otherwise that path keeps its
-  stock answer, the site-root document. No other
-  path changes, and no MCP scope is added.
-- **MCP endpoint challenge.** When a response to a request for exactly `/api/v2/mcp` carries an
-  authentication challenge, `Enable MCP` is on and the issuer is trusted, the challenge points
-  at the endpoint's resource metadata at the canonical issuer; every other challenge stays
-  stock. The challenge is set while Frappe processes the response, after the request's own
-  error handling, so it never raises.
-- **Aligned with upstream.** The endpoint metadata derivation (same path, resource = site
-  root + `/api/v2/mcp`) and the challenge pointer have the shape Frappe's `develop` branch
-  uses since commit `636c73ce8b`, so a later Frappe release carrying it is reconciled by
-  shrinking that version's patch set. Site-configured MCP access roles and the MCP scope stay
-  outside this design.
-<!-- change:refresh-erpnext-stack-image -->
 - **MCP endpoint resource metadata.** Frappe serves metadata of its own for
   `/.well-known/oauth-protected-resource/api/v2/mcp`: the site-root protected-resource document
   with the MCP endpoint as its resource and Frappe's MCP scope as the one scope to ask for. The
@@ -142,23 +109,15 @@ and site migration change on a site.
   and nowhere else, and a client is registered for that scope alone or for other scopes. Both
   are Frappe's rules. A client registered for the general scopes keeps working at the endpoint
   with the tokens it holds, and registers again to ask for the MCP scope.
-<!-- /planned-change:refresh-erpnext-stack-image -->
 
 ## Primary flows
 
 ### Bench image build
 
-<!-- planned-change:refresh-erpnext-stack-image -->
-1. `.github/workflows/image.yml` passes `FRAPPE_VERSION` from `image/image.env` and the
-   `image` build context to `image/Containerfile`.
-2. In the `builder` stage, `bench init` installs Frappe at the pinned version together with the
-   applications in `image/apps.json`.
-<!-- change:refresh-erpnext-stack-image -->
 1. `image/docker-bake.hcl` passes `FRAPPE_VERSION` and the `image` build context to
    `image/Containerfile`.
 2. In the `builder` stage, `bench init` installs Frappe at the pinned version together with
    ERPNext and Frappe HR.
-<!-- /planned-change:refresh-erpnext-stack-image -->
 3. The patch step reads the installed Frappe version, refuses unless it equals the pinned
    version and `image/frappe-patches/<frappe-version>/` exists, checks that every patch in it
    applies cleanly, and applies them to the installed Frappe source.
@@ -202,12 +161,8 @@ sequenceDiagram
 2. Restarting the stack on the new image changes every site at once; nothing per site is
    enabled. The stack's migration step, which runs on every deploy, changes nothing for this
    behavior and repeats without effect.
-<!-- planned-change:refresh-erpnext-stack-image -->
-3. Rolling back is restarting on the previous image.
-<!-- change:refresh-erpnext-stack-image -->
 3. The earlier image brings the earlier behavior back. Whether it can run on a migrated database
    depends on the release, and `UPGRADING.md` says so.
-<!-- /planned-change:refresh-erpnext-stack-image -->
 
 ## Failure modes
 

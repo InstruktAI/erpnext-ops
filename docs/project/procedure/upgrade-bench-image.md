@@ -1,6 +1,5 @@
 ---
 description: Carry a new version of Frappe, ERPNext, Frappe HR or another input of the bench image through to a published release — versions, patches, access review, the upgrade run and the notes a deployment needs.
-delivered_by: [refresh-erpnext-stack-image]
 ---
 
 # Upgrade the Bench Image — Procedure

@@ -107,29 +107,6 @@ Scenario: Worker views shared site-work context and records own work without see
   And payroll, bank, private HR, material request price, and financial or valuation rate fields are hidden from the worker while remaining visible to a Company Admin login
 ```
 
-<!-- planned-change:refresh-erpnext-stack-image -->
-
-### UC-APP6:
-
-```gherkin
-Scenario Outline: Worker is refused unauthorized reads, edits, financial access, and login renaming
-  Given a company site provisioned with the site access blueprint
-  And a login holding the Worker profile
-  When the worker attempts to <restricted_action>
-  Then ERPNext refuses the action
-
-  Examples:
-    | restricted_action |
-    | read another worker's hours or timesheet detail rows |
-    | change, cancel, or delete another worker's hours, draft material entry, draft material request, calendar entry, or leave request |
-    | submit a material entry, submit, stop, re-open, or cancel a material request, or approve their own leave request |
-    | rename their own login to an unused valid email address |
-    | read an invoice, payment, or ledger entry |
-    | read another person's private attendance record |
-    | create a project or a task |
-```
-
-<!-- change:refresh-erpnext-stack-image -->
 
 ### UC-APP6:
 
@@ -155,7 +132,6 @@ Scenario Outline: Worker is refused unauthorized reads, edits, financial access,
     | create a project or a task |
 ```
 
-<!-- /planned-change:refresh-erpnext-stack-image -->
 
 ### UC-APP7:
 
@@ -179,20 +155,6 @@ Scenario: Stock valuation and cost helpers withhold cost rates from a Worker whi
   And Company Admin, stock and purchase roles, and System Manager logins receive the item's current valuation and cost rates from those same helpers
 ```
 
-<!-- planned-change:refresh-erpnext-stack-image -->
-
-### UC-APP9:
-
-```gherkin
-Scenario: Stock-value, item-detail, and customer-detail helpers refuse a Worker while keeping privileged values and supplier lookups usable
-  Given a company site provisioned with the site access blueprint
-  And a stocked item with known stock value, valuation, selling, and purchase rates, a customer with a default commission rate and sales team, and a supplier
-  When a Worker login calls quick stock balance details, the item-group stock-value chart, item master details, or customer party details over REST and over MCP
-  Then ERPNext refuses those calls for the Worker login without returning stock values, hidden item prices or rates, or customer commission and sales-team details, while keeping Worker supplier party lookups usable
-  And Company Admin, the permitted stock, purchase, and sales roles, and System Manager logins receive the current stock values, item rates, and customer commission and sales-team details from those same helpers
-```
-
-<!-- change:refresh-erpnext-stack-image -->
 
 ### UC-APP9:
 
@@ -206,7 +168,6 @@ Scenario: Stock-value, item-detail, customer-detail, project-costing, and goal-g
   And the Worker login reads the company without its credit limit, sales target and turnover
 ```
 
-<!-- /planned-change:refresh-erpnext-stack-image -->
 
 ### UC-APP10:
 
@@ -244,7 +205,6 @@ Scenario: The calendar-publisher identity reads only the business records its co
   And removing a grant from the binding ends access to that source
 ```
 
-<!-- planned:refresh-erpnext-stack-image -->
 
 ### UC-APP13:
 
@@ -255,7 +215,6 @@ Scenario: System administrator moves a company site to a newer ERPNext release w
   Then a login holding the Worker profile reaches exactly the record types, actions and shared-record fields accepted for that release
 ```
 
-<!-- /planned:refresh-erpnext-stack-image -->
 
 ## Known caveats
 

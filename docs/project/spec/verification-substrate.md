@@ -59,14 +59,6 @@ docker compose -p <slot> down --volumes --remove-orphans
 
 ### Images
 
-<!-- planned-change:refresh-erpnext-stack-image -->
-Both images are built from the candidate in every run and tagged with a hash of
-the files that define them: the bench image under test from `image/` and
-`apps/site_blueprint/`, and the driver image from `verification/Dockerfile.verify`
-and the locked Python packages. They stay on the machine that built them,
-because publishing them would take a credential and this workflow holds none.
-Every other image is pinned by digest.
-<!-- change:refresh-erpnext-stack-image -->
 Both images are built from the candidate in every run and tagged with a hash of
 the files that define them: the bench image under test from the definition its
 publisher uses, `image/docker-bake.hcl`, and the driver image from
@@ -74,7 +66,6 @@ publisher uses, `image/docker-bake.hcl`, and the driver image from
 machine that built them, because publishing them would take a credential and
 this workflow holds none. An upgrade starts from the published image of the
 previous release. That image and every other one is pinned by digest.
-<!-- /planned-change:refresh-erpnext-stack-image -->
 
 ### Seeding
 
@@ -96,13 +87,6 @@ are defined in `verification/mission.py`. It carries:
   reaches the https origins and the mailbox and has no access to Docker or the
   databases. `verification/docker-compose.verify.yml` lists the addresses and
   logins it receives, and `verification/baseline/driver.py` is a working example;
-<!-- planned-change:refresh-erpnext-stack-image -->
-- observations, database reads made after the driver has finished, with the rows
-  they must return;
-- a suite, a selection of the candidate's own integration tests. These reach
-  into the bench through Docker, so they count as the candidate's evidence and
-  never replace a driver.
-<!-- change:refresh-erpnext-stack-image -->
 - observations, database reads made after the driver has finished, with the rows
   they must return;
 - a suite, a selection of the candidate's own integration tests. These reach
@@ -113,7 +97,6 @@ are defined in `verification/mission.py`. It carries:
   candidate, returns them to the previous image by restoring their backup, and
   takes them to the candidate again. The mission's driver runs after the return
   and after the last upgrade, so it sees the same records on both releases.
-<!-- /planned-change:refresh-erpnext-stack-image -->
 
 An independent, code-blind session writes the driver from the goal and the
 addresses alone, on the verifier's side. It acts through the dispatch and reads
@@ -122,10 +105,6 @@ execution takes a credential.
 
 ### Runs and evidence
 
-<!-- planned-change:refresh-erpnext-stack-image -->
-- **Pull request:** the checked-in baseline mission at the pull request's head
-  commit: one person's first day, and the whole integration suite.
-<!-- change:refresh-erpnext-stack-image -->
 - **Pull request:** the checked-in missions at the pull request's head commit.
   `baseline` is one person's first day at a fresh company and the whole
   integration suite. `upgrade` is a company at work on the previous release,
@@ -133,7 +112,6 @@ execution takes a credential.
   the default branch and fails when it changed without a new release number, or
   when the upgrade does not start from the release it replaces
   (`project/erpnext-ops/procedure/upgrade-bench-image`).
-<!-- /planned-change:refresh-erpnext-stack-image -->
 - **Dispatch on the default branch:** that branch's harness against
   `candidate_ref` and `candidate_sha`. The run refuses a commit that is not on
   the named branch. A candidate that changes the harness itself is also dispatched on
@@ -157,23 +135,13 @@ These are blind spots. A run cannot show:
 - a live company's site, its data, customizations and size;
 - how Google Calendar or another vendor's desktop and mobile clients render and
   propagate what an application publishes;
-<!-- planned-change:refresh-erpnext-stack-image -->
-- the Desk in a real browser, and live updates over the websocket, which the
-  slot does not run;
-<!-- change:refresh-erpnext-stack-image -->
 - the Desk in a real browser;
-<!-- /planned-change:refresh-erpnext-stack-image -->
 - work started by the bench scheduler, which the slot does not run;
 - the public route to a site: DNS, ingress and publicly trusted certificates;
 - delivery to real mailboxes;
-<!-- planned-change:refresh-erpnext-stack-image -->
-- the published bench image. A run builds the same sources, and the upstream
-  base images it starts from can have changed since publication.
-<!-- change:refresh-erpnext-stack-image -->
 - the published bench image byte for byte. The publisher builds the same
   definition from the same pinned images and sources, and system packages that
   the build installs can have changed in between.
-<!-- /planned-change:refresh-erpnext-stack-image -->
 
 ## See Also
 
