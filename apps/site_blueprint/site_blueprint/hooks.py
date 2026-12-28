@@ -161,6 +161,10 @@ override_whitelisted_methods: dict[str, str] = {
     "erpnext.setup.doctype.employee.employee.get_contact_details": (
         "site_blueprint.timesheet_contact_hooks.get_contact_details"
     ),
+    "frappe.utils.goal.get_monthly_goal_graph_data": "site_blueprint.goal_graph_hooks.get_monthly_goal_graph_data",
+    "frappe.tests.test_goal.get_monthly_goal_graph_data": (
+        "site_blueprint.goal_graph_hooks.get_monthly_goal_graph_data"
+    ),
     "erpnext.projects.doctype.project.costing.project_costing.get_project_costing": (
         "site_blueprint.project_costing_hooks.get_project_costing"
     ),

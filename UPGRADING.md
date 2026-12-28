@@ -76,8 +76,14 @@ together with the image:
   the old name, and the login can be neither renamed again nor deleted.
 - Frappe HR's page with a person's own profile, and its requests for another bank account or a
   company asset, are for those who run the business and not for a `Worker`.
-- Frappe HR's organization chart stays hidden from staff on existing sites and is visible on new
-  ones. `HR Settings` decides.
+- A `Worker` no longer sees a company's credit limit, sales target and turnover, nor the expense
+  claims booked on a project or task.
+- A `Worker` no longer opens salary components, and changes or deletes only the non-conformance
+  reports they made themselves. On their own timesheet in another currency they no longer see the
+  exchange rate, which ERPNext still fills in.
+- Frappe HR's organization chart now opens for people who may read every staff record. The
+  `Worker` and `Company Admin` profiles may, unless a `User Permission` limits which staff
+  somebody sees. For everyone else `HR Settings` decides: off on existing sites, on for new ones.
 
 ### Going back
 

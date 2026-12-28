@@ -54,17 +54,16 @@ which every Worker holds. Compare the two versions of ERPNext and Frappe HR on:
   `erpnext/spec/access-profiles`;
 - new whitelisted methods that return such fields after a check on the record type alone, or
   that write with permissions ignored;
-- methods the site blueprint wraps: their arguments, and the modules that import them.
+- methods the site blueprint wraps: their arguments. The image build finds the modules that
+  import them and stops at one whose path has no guard.
 
 Close or guard what falls outside the Worker's contract in `apps/site_blueprint/`, then set the
 versions it was reviewed against in that application's `pyproject.toml`.
 
-The acceptance test of `UC-APP13` reads the same from the running release: everything a Worker
-reaches, compared with the accepted snapshot, and every route that goes around a guard. It lists
-the actions on every record type, and the fields of the types the blueprint has rules for. On a
-type without such rules a Worker reads the fields Frappe leaves open to every reader; a new type
-that needs less gets its rules here. Judge each line of a changed snapshot against the access
-contract before accepting it.
+The acceptance test of `UC-APP13` reads the first two from the running release: every record type
+a Worker reaches, with the actions and the readable fields, compared with the accepted snapshot.
+Judge each line of a changed snapshot against the access contract before accepting it. That the
+previous release allowed the same is no reason to accept a line.
 
 ### 4. Give the release its number
 
@@ -106,6 +105,9 @@ release, needs its section of `UPGRADING.md` first.
 
 - **The build stops at the patches.** The set does not fit the installed Frappe. Continue at
   step 2; the build prints the patch that did not apply.
+- **The build stops at a guarded route.** It names a path that answers a guarded method and has no
+  guard, or a guard whose method is gone. Add or remove the entry in the site blueprint's
+  `override_whitelisted_methods`.
 - **The release check refuses the change.** It names the number that has to be passed or the
   release the upgrade has to start from. Another change to the image was published meanwhile:
   take the next number and start the upgrade from that release.

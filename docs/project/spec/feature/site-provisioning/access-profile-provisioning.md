@@ -150,6 +150,8 @@ Scenario Outline: Worker is refused unauthorized reads, edits, financial access,
     | read another person's private attendance record |
     | read, raise or change a request for another bank account or for a company asset |
     | open a staff profile's documents or change a staff record through it |
+    | read a salary component |
+    | change or delete another person's non-conformance report |
     | create a project or a task |
 ```
 
@@ -195,12 +197,13 @@ Scenario: Stock-value, item-detail, and customer-detail helpers refuse a Worker 
 ### UC-APP9:
 
 ```gherkin
-Scenario: Stock-value, item-detail, customer-detail, and project-costing helpers refuse a Worker while keeping privileged values and supplier lookups usable
+Scenario: Stock-value, item-detail, customer-detail, project-costing, and goal-graph helpers refuse a Worker while keeping privileged values and supplier lookups usable
   Given a company site provisioned with the site access blueprint
   And a stocked item with known stock value, valuation, selling, and purchase rates, a customer with a default commission rate and sales team, a supplier, and a project with an estimated cost
-  When a Worker login calls quick stock balance details, the item-group stock-value chart, item master details, customer party details, or project costing over REST and over MCP
-  Then ERPNext refuses those calls for the Worker login without returning stock values, hidden item prices or rates, customer commission and sales-team details, or project costs and margins, while keeping Worker supplier party lookups usable
+  When a Worker login calls quick stock balance details, the item-group stock-value chart, item master details, customer party details, project costing, or a goal graph drawn from a hidden amount over REST and over MCP
+  Then ERPNext refuses those calls for the Worker login without returning stock values, hidden item prices or rates, customer commission and sales-team details, or project costs and margins, while keeping Worker supplier party lookups and goal graphs of readable fields usable
   And Company Admin, the permitted stock, purchase, and sales roles, and System Manager logins receive the current stock values, item rates, customer commission and sales-team details, and project costs from those same helpers
+  And the Worker login reads the company without its credit limit, sales target and turnover
 ```
 
 <!-- /planned-change:refresh-erpnext-stack-image -->
@@ -247,10 +250,9 @@ Scenario: The calendar-publisher identity reads only the business records its co
 
 ```gherkin
 Scenario: System administrator moves a company site to a newer ERPNext release without widening what a Worker reaches
-  Given a company site whose newer ERPNext release brings record types, fields and helper routes the previous one did not have
+  Given a company site whose newer ERPNext release brings record types and fields the previous one did not have
   When the system administrator migrates the site with the site access blueprint
   Then a login holding the Worker profile reaches exactly the record types, actions and shared-record fields accepted for that release
-  And no route to a guarded helper bypasses its guard
 ```
 
 <!-- /planned:refresh-erpnext-stack-image -->

@@ -8,7 +8,8 @@
 # build arguments, so a changed version reaches the build cache key; a
 # version-bound Frappe patch set is applied before the runtime copy; the in-repo
 # site_blueprint app is installed into the bench; and the build stops unless
-# every application's declared version requirements are met.
+# every application's declared version requirements are met and every route to a
+# method that site_blueprint guards has its guard.
 
 ARG BUILD_IMAGE
 ARG BASE_IMAGE
@@ -44,6 +45,9 @@ RUN --mount=type=bind,from=site_blueprint,target=/tmp/site_blueprint_src --mount
 # Installing an application only warns about an unmet version requirement; this refuses it.
 WORKDIR /home/frappe/frappe-bench
 RUN bench validate-dependencies
+
+# A new release can import a guarded function in one more module, where the guard does not reach it.
+RUN --mount=type=bind,source=check_guarded_routes.py,target=/tmp/check_guarded_routes.py python3 /tmp/check_guarded_routes.py /home/frappe/frappe-bench
 
 FROM ${BASE_IMAGE} AS backend
 

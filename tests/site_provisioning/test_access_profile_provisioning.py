@@ -1467,6 +1467,8 @@ def test_worker_site_work_visibility_and_own_entry_writes(
     ca_client.update_doc("Timesheet", own_ts_name, {"time_logs": own_ts_logs})
     assert _as_float(ca_client.get_doc("Timesheet", own_ts_name).get("total_billable_amount")) > 0.0
     assert _as_float(worker_a.get_doc("Timesheet", own_ts_name).get("total_billable_amount")) == 0.0
+    assert _as_float(ca_client.get_doc("Timesheet", own_ts_name).get("exchange_rate")) == 1.0
+    assert not worker_a.get_doc("Timesheet", own_ts_name).get("exchange_rate")
 
     # Own Timesheet and Timesheet Detail filtered frappe.client.get lookups succeed
     assert (
@@ -2125,6 +2127,9 @@ def test_worker_refused_unauthorized_edits_financial_access_and_rename(
     profile = "hrms.hr.page.employee_profile.employee_profile"
     for employee in (worker_a_emp, worker_b_emp):
         _assert_method_denied_all_surfaces(worker_a, f"{profile}.get_profile", {"employee": employee}, req_id=61)
+    # Upstream's test modules import these methods, and Frappe answers them under that path too.
+    profile_alias = "hrms.hr.page.employee_profile.test_employee_profile"
+    _assert_v1_denied(worker_a, f"{profile_alias}.get_profile", {"employee": worker_b_emp})
     a_blood_group = admin_client.get_doc("Employee", worker_a_emp).get("blood_group")
     profile_changes: tuple[tuple[str, JsonObject], ...] = (
         ("save_details", {"values": json.dumps({"blood_group": "O-"})}),
@@ -2134,6 +2139,7 @@ def test_worker_refused_unauthorized_edits_financial_access_and_rename(
     )
     for req_id, (action, args) in enumerate(profile_changes, start=62):
         _assert_method_denied_all_surfaces(worker_a, f"{profile}.{action}", args, req_id=req_id)
+        _assert_v1_denied(worker_a, f"{profile_alias}.{action}", args)
     assert admin_client.get_doc("Employee", worker_a_emp).get("blood_group") == a_blood_group
     ca_profile = ca_client.call_method(f"{profile}.get_profile", json_body={"employee": worker_b_emp})
     assert ca_profile.status_code == 200, ca_profile.text[:300]
@@ -2142,7 +2148,30 @@ def test_worker_refused_unauthorized_edits_financial_access_and_rename(
     assert ca_client.list_docs_response("Employee Document Type").status_code == 200
     assert worker_a.list_docs_response("Employee Document Type").status_code == 403
 
-    # 8. Create Project or Task -> refused
+    # 8. Salary components, and changes to a colleague's non-conformance -> refused; own ones stay theirs
+    assert worker_a.list_docs_response("Salary Component").status_code == 403
+    assert ca_client.list_docs_response("Salary Component").status_code == 200
+    procedure = _as_str(
+        admin_client.create_doc("Quality Procedure", {"quality_procedure_name": f"Procedure {token}"})["name"]
+    )
+    cleanup.track_doc("Quality Procedure", procedure)
+    non_conformances = []
+    for reporter in (worker_a, worker_b):
+        report = reporter.create_doc(
+            "Non Conformance", {"subject": f"Loose railing {token}", "procedure": procedure, "status": "Open"}
+        )
+        non_conformances.append(_as_str(report["name"]))
+        cleanup.track_doc("Non Conformance", non_conformances[-1])
+    own_report, colleagues_report = non_conformances
+    change: JsonObject = {"corrective_action": "Tightened"}
+    assert worker_a.update_doc_response("Non Conformance", own_report, change).status_code == 200
+    assert worker_a.get_doc_response("Non Conformance", colleagues_report).status_code == 200
+    assert worker_a.update_doc_response("Non Conformance", colleagues_report, change).status_code == 403
+    assert worker_a.delete_doc_response("Non Conformance", colleagues_report).status_code == 403
+    assert ca_client.update_doc_response("Non Conformance", colleagues_report, change).status_code == 200
+    assert ca_client.delete_doc_response("Non Conformance", colleagues_report).status_code in (200, 202)
+
+    # 9. Create Project or Task -> refused
     assert (
         worker_a.create_doc_response(
             "Project", {"project_name": f"Denied Proj {token}", "company": company}
@@ -3160,7 +3189,14 @@ def test_permlevel_helpers_refuse_worker_and_keep_privileged_values(
 
     project = _as_str(
         admin_client.create_doc(
-            "Project", {"project_name": f"Perm Project {token}", "company": company, "estimated_costing": 1500.0}
+            "Project",
+            {
+                "project_name": f"Perm Project {token}",
+                "company": company,
+                "estimated_costing": 1500.0,
+                "percent_complete_method": "Manual",
+                "percent_complete": 25.0,
+            },
         )["name"]
     )
     cleanup.track_doc("Project", project)
@@ -3173,6 +3209,63 @@ def test_permlevel_helpers_refuse_worker_and_keep_privileged_values(
         assert allowed.status_code == 200, allowed.text[:300]
         assert _as_float(allowed.json()[data_key]["summary"]["estimate"]) == 1500.0
     assert _call_mcp_method(worker_client, costing_method, {"project": project}, req_id=8).get("isError") is True
+    costing_alias = "erpnext.projects.doctype.project.costing.test_project_costing.get_project_costing"
+    assert worker_client.request("GET", f"/api/method/{costing_alias}", params={"project": project}).status_code == 403
+
+    # The monthly goal graph draws only fields its caller may read, whatever record it is asked for.
+    graph_method = "frappe.utils.goal.get_monthly_goal_graph_data"
+    last_month = (date.fromisoformat(server_today).replace(day=1) - timedelta(days=1)).isoformat()
+    task = _as_str(
+        admin_client.create_doc(
+            "Task",
+            {"subject": f"Perm Task {token}", "project": project, "exp_start_date": last_month},
+        )["name"]
+    )
+    cleanup.track_doc("Task", task)
+    project_graph: JsonObject = {
+        "title": "Progress",
+        "doctype": "Project",
+        "docname": project,
+        "goal_value_field": "percent_complete",
+        "goal_total_field": "percent_complete",
+        "goal_history_field": "notes",
+        "goal_doctype": "Task",
+        "goal_doctype_link": "project",
+        "goal_field": "progress",
+        "date_field": "exp_start_date",
+        "aggregation": "count",
+    }
+    for name, hidden in (
+        ("goal_value_field", "estimated_costing"),
+        ("goal_total_field", "estimated_costing"),
+        ("goal_history_field", "estimated_costing"),
+        ("goal_field", "total_costing_amount"),
+    ):
+        _assert_method_denied_all_surfaces(worker_client, graph_method, {**project_graph, name: hidden}, req_id=9)
+        _assert_v1_denied(
+            worker_client, "frappe.tests.test_goal.get_monthly_goal_graph_data", {**project_graph, name: hidden}
+        )
+    # The graph takes the running month from the record itself and counts the tasks of the months before it.
+    drawn_graphs: tuple[tuple[FrappeSandboxClient, str, JsonObject, list[float]], ...] = (
+        (worker_client, "worker", {}, [1.0, 25.0]),
+        (worker_client, "worker", {"date_field": "creation"}, [0.0, 25.0]),
+        (ca_client, "company_admin", {"goal_total_field": "estimated_costing"}, [1.0, 1500.0]),
+    )
+    for client, label, choice, last_two_months in drawn_graphs:
+        for surface, graph in _call_method_all_surfaces(
+            client, graph_method, {**project_graph, **choice}, label=label, req_id=10
+        ):
+            assert isinstance(graph, dict), f"{surface}: {graph!r}"
+            assert graph["data"]["datasets"][0]["values"] == [0.0] * 10 + last_two_months, f"{surface}: {graph!r}"
+
+    # A Worker reads the company without its credit limit, sales target and turnover.
+    limit_before = _as_float(admin_client.get_doc("Company", company).get("credit_limit"))
+    admin_client.update_doc("Company", company, {"credit_limit": 777.0})
+    try:
+        assert _as_float(ca_client.get_doc("Company", company).get("credit_limit")) == 777.0
+        assert not worker_client.get_doc("Company", company).get("credit_limit")
+    finally:
+        admin_client.update_doc("Company", company, {"credit_limit": limit_before})
 
     # 5. Worker Supplier lookup stays usable across REST v1/v2 & MCP.
     for surface, value in _call_method_all_surfaces(
@@ -4636,18 +4729,22 @@ from frappe.model import no_value_fields
 from frappe.permissions import get_role_permissions
 
 frappe.set_user(sys.argv[2])
-reviewed = set(frappe.get_all("Custom DocPerm", pluck="parent"))
 actions, fields = {}, {}
 for doctype in frappe.get_all("DocType", filters={"istable": 0}, pluck="name", order_by="name"):
     meta = frappe.get_meta(doctype)
-    rights = get_role_permissions(meta)
+    # Asked as the owner, because Frappe otherwise leaves out what a person may do with their own records only.
+    rights = dict(get_role_permissions(meta, is_owner=True))
     own = rights.pop("if_owner")
     rights.pop("has_if_owner_enabled")
-    granted = [f"{right} (own)" if right in own else right for right, given in sorted(rights.items()) if given]
+    granted = [
+        f"{right} (own)" if own.get(right) else right
+        for right, given in sorted(rights.items())
+        if given or own.get(right)
+    ]
     if not granted:
         continue
     actions[doctype] = ", ".join(granted)
-    if doctype not in reviewed or not rights.get("read"):
+    if not (rights.get("read") or own.get("read")):
         continue
     readable = meta.get_permlevel_access("read")
     shown = [df for df in meta.fields if (df.permlevel or 0) in readable]
@@ -4664,65 +4761,6 @@ for doctype in frappe.get_all("DocType", filters={"istable": 0}, pluck="name", o
 print(json.dumps({"actions": actions, "fields": fields}))
 """
 
-# A whitelisted function answers under every module that imports it, and a guard covers one path.
-_GUARDED_ROUTES_SCRIPT = """
-import ast, json
-from importlib.util import resolve_name
-from pathlib import Path
-
-
-def module_level(body):
-    for node in body:
-        yield node
-        for part in ("body", "orelse", "finalbody", "handlers"):
-            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-                yield from module_level(getattr(node, part, []))
-
-
-guarded = set(frappe.get_hooks("override_whitelisted_methods", app_name="site_blueprint"))
-names = {path.rpartition(".")[2] for path in guarded}
-bound, links, stars = set(), [], []
-for app in ("frappe", "erpnext", "hrms"):
-    root = Path(frappe.get_app_path(app))
-    for source in root.rglob("*.py"):
-        text = source.read_text(encoding="utf-8")
-        if not any(name in text for name in names) and "import *" not in text:
-            continue
-        parts = source.relative_to(root.parent).with_suffix("").parts
-        package = parts[:-1]
-        module = ".".join(package if parts[-1] == "__init__" else parts)
-        for node in module_level(ast.parse(text).body):
-            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                bound.add(f"{module}.{node.name}")
-            elif isinstance(node, ast.ImportFrom):
-                origin = resolve_name("." * node.level + (node.module or ""), ".".join(package))
-                for alias in node.names:
-                    if alias.name == "*":
-                        stars.append((module, origin))
-                    else:
-                        links.append((f"{module}.{alias.asname or alias.name}", f"{origin}.{alias.name}"))
-            elif isinstance(node, ast.Assign) and isinstance(node.value, ast.Name):
-                links += [
-                    (f"{module}.{target.id}", f"{module}.{node.value.id}")
-                    for target in node.targets
-                    if isinstance(target, ast.Name)
-                ]
-bound |= {route for route, _ in links}
-routes = set(guarded)
-while True:
-    more = {end for link in links if routes & set(link) for end in link}
-    more |= {
-        f"{module}.{route.rpartition('.')[2]}"
-        for module, origin in stars
-        for route in routes
-        if route.rpartition(".")[0] == origin
-    }
-    if more <= routes:
-        break
-    routes |= more
-print(json.dumps({"unguarded": sorted(routes - guarded), "gone": sorted(guarded - bound)}))
-"""
-
 
 @pytest.mark.integration
 @pytest.mark.spec(SPEC_ID, "UC-APP13")
@@ -4731,7 +4769,7 @@ def test_worker_reaches_only_what_was_accepted_for_the_installed_release(
     cleanup: CleanupTracker,
     snapshot: SnapshotAssertion,
 ) -> None:
-    """UC-APP13: A newer ERPNext release widens neither a Worker's reach nor the routes to guarded helpers."""
+    """UC-APP13: A newer ERPNext release does not widen what a Worker reaches."""
     company, _ = _ensure_sandbox_company(admin_client)
     _, worker_email, _ = _create_worker_via_company_admin(
         admin_client, admin_client, cleanup, company=company, prefix="w13", password=f"W13Pw!{_uid()}"
@@ -4740,4 +4778,3 @@ def test_worker_reaches_only_what_was_accepted_for_the_installed_release(
     # The snapshot report stops a hundred lines after the first difference; a review needs all of them.
     print(json.dumps(reach, indent=1))
     assert reach == snapshot
-    assert json.loads(admin_client.run_site_python(_GUARDED_ROUTES_SCRIPT)) == {"unguarded": [], "gone": []}
