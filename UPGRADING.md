@@ -26,11 +26,12 @@ together with the image:
    the scheme from any caller, so it may be reachable only through that proxy.
 3. **Stop the frontend with `SIGQUIT`** and a grace period of at least ten seconds, so that
    requests in progress finish.
+4. **Tell Frappe where Chromium is**, if the deployment does not do so yet: set `chromium_path` to
+   `/usr/lib/chromium/chromium-headless-shell` in `common_site_config.json`. Frappe makes PDFs with
+   it, and otherwise downloads a copy into every new container.
 
 ### Before the migration
 
-4. **Make a backup of every site with its files**, and keep each site's `site_config.json` with it:
-   it holds the key to the passwords stored in the database. It is the only way back.
 5. **Look for logins whose e-mail address differs from their name.** The migration sets every
    login's address to its name, in lower case. Rename a login whose name is not the address its
    mail should go to.
@@ -44,8 +45,16 @@ together with the image:
 
 ### The migration
 
-8. Stop the workers and the scheduler, run `bench --site all migrate` on the new image, and start
-   them again.
+8. **Stop the backend, the workers and the scheduler**, and keep them stopped until the migration
+   is done. Only the database and Redis have to run. The previous image shares its Redis cache with
+   the migration, which then misses new record types and stops halfway. A backend of the previous
+   image also does not find the sessions the migration has converted and signs people out, and a
+   worker runs the jobs the migration queues with the old code. Maintenance mode does not stop the
+   workers.
+9. **Make a backup of every site with its files**, and keep each site's `site_config.json` with it:
+   it holds the key to the passwords stored in the database. It is the only way back.
+10. **Migrate and start.** Run `bench --site all migrate` on the new image, and start the services
+   on that image when it has succeeded.
 
 ### What changes for people
 
@@ -65,9 +74,11 @@ together with the image:
 
 ### Going back
 
-The previous image does not run on a migrated database. Switch the containers back to it, empty the
-site's `public/files` and `private/files`, and restore the backup of step 4 with `bench restore` and
-both file archives into the same site. What was entered since the backup is lost. Then run
+The previous image does not run on a migrated database, and must not migrate one. Stop the
+services of step 8. With the previous image, empty the site's `public/files` and `private/files`,
+and restore the backup of step 9 with `bench restore` and both file archives into the same site.
+Start the services on the previous image after that; where a deployment migrates by itself when the
+image changes, restore before it does. What was entered since the backup is lost. Then run
 `bench --site <site> clear-cache`.
 
 ## Image `v16.55.0-hrms16.53.2-blueprint0.2.6-signin1`
