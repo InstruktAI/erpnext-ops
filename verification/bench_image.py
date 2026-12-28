@@ -94,18 +94,18 @@ def check(subject: Path) -> None:
         print(f"{reference}: the image is unchanged")
         return
     current = _reference_on_main(subject)
-    if current is None:
-        print(f"{reference}: the first release of this definition")
-        return
-    if order <= _order(current):
+    if current is not None and order <= _order(current):
         raise ReleaseError(
             f"the image changes, so IMAGE_TAG in {DEFINITION} must pass {current}; "
             "instrukt docs get project/erpnext-ops/procedure/upgrade-bench-image"
         )
     upgraded = cast(dict[str, str], load(UPGRADE, subject / "verification")["upgrade"])["from"]
-    if upgraded.partition("@")[0] != current:
-        raise ReleaseError(f"the upgrade mission starts from {upgraded}, not from the release it replaces, {current}")
-    print(f"{reference}: advances {current}")
+    # Docker follows the digest and ignores the tag beside it, so both have to be right.
+    # Before the first numbered release main has none to name, so only the digest can be compared.
+    replaced = _exact(current or upgraded.partition("@")[0])
+    if upgraded != replaced:
+        raise ReleaseError(f"the upgrade mission starts from {upgraded}, not from the release it replaces, {replaced}")
+    print(f"{reference}: advances {replaced}")
 
 
 def _published(reference: str) -> bool:
@@ -122,6 +122,11 @@ def _served(reference: str, part: str) -> dict[str, object]:
     # The whole description leaves the provenance out, so each part is asked for by name.
     answer = read("docker", "buildx", "imagetools", "inspect", reference, "--format", f"{{{{json .{part}}}}}")
     return cast(dict[str, object], json.loads(answer))
+
+
+def _exact(reference: str) -> str:
+    """The reference with the digest the registry serves for it now."""
+    return f"{reference}@{_served(reference, 'Manifest')['digest']}"
 
 
 def _labels(reference: str) -> dict[str, str]:
@@ -151,11 +156,12 @@ def publish(subject: Path) -> None:
     reference = _reference(target)
     _order(reference)
     if _published(reference):
-        revision = _labels(reference)[REVISION_LABEL]
+        exact = _exact(reference)
+        revision = _labels(exact)[REVISION_LABEL]
         if _changed(subject, revision):
             raise ReleaseError(f"{reference} was published from {revision}, which has another image")
-        _verify(reference, {**expected, REVISION_LABEL: revision})
-        print(f"{reference} is already published from {revision} with this image")
+        _verify(exact, {**expected, REVISION_LABEL: revision})
+        print(f"{exact} is already published from {revision} with this image")
         return
     with tempfile.TemporaryDirectory(prefix="bench-image-") as directory:
         metadata = Path(directory) / "metadata.json"

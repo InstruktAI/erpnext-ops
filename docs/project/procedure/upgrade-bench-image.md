@@ -60,8 +60,11 @@ Close or guard what falls outside the Worker's contract in `apps/site_blueprint/
 versions it was reviewed against in that application's `pyproject.toml`.
 
 The acceptance test of `UC-APP13` reads the same from the running release: everything a Worker
-reaches, compared with the accepted snapshot, and every route that goes around a guard. Judge
-each line of a changed snapshot against the access contract before accepting it.
+reaches, compared with the accepted snapshot, and every route that goes around a guard. It lists
+the actions on every record type, and the fields of the types the blueprint has rules for. On a
+type without such rules a Worker reads the fields Frappe leaves open to every reader; a new type
+that needs less gets its rules here. Judge each line of a changed snapshot against the access
+contract before accepting it.
 
 ### 4. Give the release its number
 

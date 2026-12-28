@@ -424,8 +424,8 @@ def test_worker_signs_in_from_mcp_client_with_issuer_and_discovery(
     assert pr_meta.get("resource") == f"{canonical}{MCP_ENDPOINT}"
     auth_servers = _as_str_list(pr_meta.get("authorization_servers"), "authorization_servers")
     assert auth_servers[0] == canonical
-    # A client that knows only the endpoint asks for what the endpoint names.
-    advertised_scope = " ".join(_as_str_list(pr_meta.get("scopes_supported"), "scopes_supported"))
+    # A client that knows only the endpoint asks for the one scope the endpoint names.
+    (advertised_scope,) = _as_str_list(pr_meta.get("scopes_supported"), "scopes_supported")
 
     as_resp = anon.request("GET", AUTH_SERVER_METADATA_PATH)
     assert as_resp.status_code == 200
@@ -496,6 +496,12 @@ def test_worker_signs_in_from_mcp_client_with_issuer_and_discovery(
     _assert_bearer_worker_identity_and_mcp(
         anon, access_token=token_1, worker_email=worker_email, scope=advertised_scope
     )
+    # The token opens the endpoint and nothing else, not even what any signed-in person may ask.
+    elsewhere = {"Authorization": f"Bearer {token_1}"}
+    for path in (OPENID_PROFILE_PATH, "/api/method/frappe.auth.get_logged_user", "/api/resource/UOM"):
+        refused = anon.request("GET", path, headers=elsewhere)
+        assert refused.status_code in (401, 403), f"{path}: {refused.status_code} {refused.text[:200]}"
+        assert worker_email not in refused.text
 
     # Example row 2: the site skips the consent screen because the client is pre-authorized.
     client_id_preauth = _register_public_client(

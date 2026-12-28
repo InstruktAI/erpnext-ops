@@ -35,9 +35,12 @@ together with the image:
 5. **Look for logins whose e-mail address differs from their name.** The migration sets every
    login's address to its name, in lower case. Rename a login whose name is not the address its
    mail should go to.
-6. **Look at the addresses of `Administrator` and `Guest`.** The migration stops with "These users
-   would share an email" when one of them has an address that belongs to another login and no
-   replacement is free. Give it another address and migrate again.
+6. **Give `Administrator` and `Guest` an address that is no other login's name.** Otherwise the
+   migration puts a placeholder in its place, and `Administrator` gets no mail any more. Where its
+   two-factor codes come by mail it can then not sign in: open a session with
+   `bench --site <site> browse --user Administrator` and set a real address. The system managers
+   get a message about it. When no placeholder is free either, the migration stops with "These
+   users would share an email"; change the address and migrate again.
 7. **Look for access that was changed by hand.** Every migration returns the `Worker` and
    `Company Admin` role profiles, and the permissions and field levels of each record type that
    has a file in `apps/site_blueprint/site_blueprint/site_blueprint/custom/`, to what the image
@@ -51,8 +54,10 @@ together with the image:
    image also does not find the sessions the migration has converted and signs people out, and a
    worker runs the jobs the migration queues with the old code. Maintenance mode does not stop the
    workers.
-9. **Make a backup of every site with its files**, and keep each site's `site_config.json` with it:
-   it holds the key to the passwords stored in the database. It is the only way back.
+9. **Have a backup of every site that was made after step 8**: the database, both kinds of files,
+   and `site_config.json`, which holds the key to the passwords stored in the database. A regular
+   backup that ran after the services stopped is enough. It is the only way back, so look at it
+   before you go on.
 10. **Migrate and start.** Run `bench --site all migrate` on the new image, and start the services
    on that image when it has succeeded.
 
