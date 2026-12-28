@@ -3240,6 +3240,9 @@ def test_permlevel_helpers_refuse_worker_and_keep_privileged_values(
         ("goal_total_field", "estimated_costing"),
         ("goal_history_field", "estimated_costing"),
         ("goal_field", "total_costing_amount"),
+        # A table the Worker may read: its rows carry fields with levels of their own.
+        ("goal_value_field", "users"),
+        ("goal_total_field", "users"),
     ):
         _assert_method_denied_all_surfaces(worker_client, graph_method, {**project_graph, name: hidden}, req_id=9)
         _assert_v1_denied(

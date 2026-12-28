@@ -20,6 +20,16 @@ else:
     _whitelist = frappe.whitelist
 
 
+def _may_draw(doctype: str, fieldname: str) -> bool:
+    # The standard columns, such as the creation date, have no level: whoever may read the record reads them.
+    if fieldname in default_fields:
+        return True
+    # A table is no figure to draw, and upstream would return its rows with every field they hold.
+    if fieldname in {table.fieldname for table in frappe.get_meta(doctype).get_table_fields(include_computed=True)}:
+        return False
+    return has_field_read(doctype, fieldname)
+
+
 @_whitelist()
 def get_monthly_goal_graph_data(
     title: str,
@@ -43,8 +53,7 @@ def get_monthly_goal_graph_data(
         (goal_doctype, goal_field),
         (goal_doctype, date_field),
     )
-    # The standard columns, such as the creation date, have no level: whoever may read the record reads them.
-    if not all(name in default_fields or has_field_read(record_type, name) for record_type, name in drawn):
+    if not all(_may_draw(record_type, name) for record_type, name in drawn):
         frappe.throw(
             frappe._("You do not have permission to read the fields of this graph"),
             frappe.PermissionError,
