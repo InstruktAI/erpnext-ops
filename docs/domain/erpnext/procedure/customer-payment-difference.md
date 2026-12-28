@@ -24,7 +24,7 @@ customer credit.
 ### 1. Establish the treatment before allocation
 
 Compare the invoice outstanding, actual bank receipt, and source evidence. Restate the proposed
-treatment in business language and use `confirm-business-intent` when accepting the difference
+treatment in business language and use `erpnext/procedure/confirm-business-intent` when accepting the difference
 changes what the customer owes or what the company bears.
 
 Do not label a shortfall as a fee, discount, write-off, withholding, or exchange difference
@@ -32,7 +32,7 @@ merely to make the Payment Entry balance. Each treatment has different accountin
 meaning.
 
 A discount already granted by the invoice's stored payment schedule composes
-`customer-early-payment-discount`; it is not an ad hoc payment difference.
+`erpnext/procedure/customer-early-payment-discount`; it is not an ad hoc payment difference.
 
 ### 2. Preserve the native invoice reference
 

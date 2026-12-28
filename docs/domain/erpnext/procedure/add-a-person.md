@@ -28,9 +28,9 @@ and the details their colleagues need to work with them.
 Take the person's name, the e-mail address their mail goes to, their job, the agreement
 they work under, such as employee or freelancer, the day they start, and which days they
 usually work, from when until when. The address is the one they have in the company's
-messaging app or are invited there with (`erpnext/spec/company-layout`): the company's
-address for someone who gets one, their own address for someone who does not. Search the staff records and the logins for that name and address
-(`erpnext/procedure/resume-from-native-state`). A staff record that exists is continued from
+messaging app or are invited there with: the company's address for someone who gets one,
+their own address for someone who does not. Search the staff records and the logins for that
+name and address (`erpnext/procedure/resume-from-native-state`). A staff record that exists is continued from
 where it stands.
 
 ### 2. Ask what the staff record needs and what colleagues need
@@ -66,8 +66,7 @@ hours. ERPNext plans a `Shift Assignment` for each run of working days, 90 days 
 days.
 
 Where the company has automatic hours, this is what keeps a person's free time private:
-their phone's locations are stored within these days and hours only
-(`erpnext/procedure/invite-to-automatic-hours`).
+their phone's locations are stored within these days and hours only.
 
 **When someone's days or hours change later,** record it as soon as it is known, with the
 first day of the new hours tomorrow at the earliest. Every day stays recorded with the hours

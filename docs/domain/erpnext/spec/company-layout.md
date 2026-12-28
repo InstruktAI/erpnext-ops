@@ -1,5 +1,6 @@
 ---
 description: Site, company identity, and instrukt MCP connection layout for operating per-tenant ERPNext sites.
+visibility: local
 ---
 
 # ERP Site & Company Layout — Spec

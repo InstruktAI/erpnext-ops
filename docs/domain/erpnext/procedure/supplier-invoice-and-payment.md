@@ -20,7 +20,7 @@ bank transfer.
 - The agent is connected to the company's site.
 - The Supplier and submitted Purchase Invoice resolve unambiguously.
 - The invoice is approved for payment under the company's delegation, or the remaining payment
-  decision has been confirmed through `confirm-business-intent`.
+  decision has been confirmed through `erpnext/procedure/confirm-business-intent`.
 - The paying bank or cash account, payment date, amount, currency, and external reference are
   established from trusted business state.
 
@@ -96,13 +96,13 @@ leave bank clearance as an open loop.
 
 ## Recovery
 
-- On a lost mapper or create response, compose `resume-from-native-state`: the payment resolves
+- On a lost mapper or create response, compose `erpnext/procedure/resume-from-native-state`: the payment resolves
   by its Purchase Invoice link and external payment reference.
 - If a repeated preview carries zero paid and allocated amounts, stop and read the established
   settlement; do not apply it.
 - If the Payment Entry is wrong but no external transfer occurred, cancel it and require the
   Purchase Invoice outstanding and Accounts Payable balance to return before replaying.
-- A correction is proven per `prove-native-effect`; the external bank transfer is a separate
+- A correction is proven per `erpnext/procedure/prove-native-effect`; the external bank transfer is a separate
   fact that cancellation never recalls.
 - If document state, Accounts Payable, and the ledger disagree, leave the discrepancy open and
   investigate the native links before recording another payment.
@@ -117,7 +117,6 @@ owns it.
 
 ## See Also
 
-- [erpnext/concept/composable-business-procedures](../concept/composable-business-procedures.md)
 - [erpnext/procedure/customer-invoice-and-payment](customer-invoice-and-payment.md)
 - [erpnext/procedure/customer-receipt-allocation](customer-receipt-allocation.md)
 - [erpnext/procedure/resume-from-native-state](resume-from-native-state.md)

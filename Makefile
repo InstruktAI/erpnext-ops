@@ -1,4 +1,4 @@
-.PHONY: install format lint build test e2e
+.PHONY: install format lint test e2e
 
 install:
 	uv run --frozen python -m tools.tasks install
@@ -8,9 +8,6 @@ format:
 
 lint:
 	uv run --frozen python -m tools.tasks lint
-
-build:
-	uv run --frozen python -m tools.tasks build
 
 test:
 	uv run --frozen python -m tools.tasks test

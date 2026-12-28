@@ -8,7 +8,6 @@ activation_trigger: Use when a reporting period has ended and its figures must b
 
 - [erpnext/policy/operating-disciplines](../policy/operating-disciplines.md)
 - [erpnext/principle/business-input-traceability](../principle/business-input-traceability.md)
-- [erpnext/concept/composable-business-procedures](../concept/composable-business-procedures.md)
 
 ## Goal
 

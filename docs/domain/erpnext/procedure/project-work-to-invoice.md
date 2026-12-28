@@ -6,7 +6,6 @@ activation_trigger: Use when a service, production, tour, or custom project busi
 
 ## Required reads
 
-- [erpnext/concept/composable-business-procedures](../concept/composable-business-procedures.md)
 - [erpnext/concept/business-activity-trail](../concept/business-activity-trail.md)
 - [erpnext/policy/operating-disciplines](../policy/operating-disciplines.md)
 - [erpnext/procedure/resume-from-native-state](resume-from-native-state.md)
@@ -51,7 +50,7 @@ stored Sales Order back and require both its source-quotation link and Project l
 order cannot support project profitability or safe resume.
 
 When the customer pays a deposit before work or milestone billing, compose
-`customer-advance-to-invoice` from the submitted Sales Order. Keep the receipt distinct from
+`erpnext/procedure/customer-advance-to-invoice` from the submitted Sales Order. Keep the receipt distinct from
 earned revenue until the company's configured billing event occurs.
 
 ### 4. Record actual work
@@ -92,7 +91,7 @@ follow-ups.
 ## Recovery
 
 - If the billing trigger is unclear, record activity and follow-up instead of invoicing.
-- On a lost create or mapper response, compose `resume-from-native-state`: the invoice resolves
+- On a lost create or mapper response, compose `erpnext/procedure/resume-from-native-state`: the invoice resolves
   through the Sales Order's native links and remaining billed quantity or amount.
 - If a controller method returns a changed document but saving it fails, preserve the partial
   result, inspect the stored draft, and retry from observed state.

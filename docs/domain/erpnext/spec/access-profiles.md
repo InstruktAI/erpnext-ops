@@ -36,5 +36,4 @@ Defines the two role-level access profiles — **Company Admin** and **Worker** 
 - [erpnext/principle/role-based-access](../principle/role-based-access.md)
 - [erpnext/principle/business-and-system](../principle/business-and-system.md)
 - [erpnext/procedure/add-a-person](../procedure/add-a-person.md)
-- [erpnext/procedure/person-onboarding](../procedure/person-onboarding.md)
 - [erpnext/policy/operating-disciplines](../policy/operating-disciplines.md)

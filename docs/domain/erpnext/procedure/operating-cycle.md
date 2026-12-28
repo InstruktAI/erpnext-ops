@@ -1,6 +1,6 @@
 ---
 description: Orient or resume an ERP coordinator or scoped worker, assess changed facts and unmet expectations, select or delegate useful work, and preserve native outcomes and continuity.
-visibility: internal
+visibility: local
 activation_trigger: When an ERP agent starts or resumes a standing responsibility or bounded assignment, receives relevant human or event input, or wakes to assess due expectations and unfinished work.
 ---
 
