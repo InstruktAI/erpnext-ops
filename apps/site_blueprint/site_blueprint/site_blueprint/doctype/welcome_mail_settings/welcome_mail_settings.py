@@ -1,4 +1,4 @@
-"""The names a company's welcome mail uses for its team chat and its assistant."""
+"""What a company's welcome mail says about its team chat and its assistant."""
 
 from typing import TYPE_CHECKING
 

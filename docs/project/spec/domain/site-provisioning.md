@@ -32,7 +32,7 @@ It does not own business-domain access semantics (`erpnext/spec/access-profiles`
 <!-- change:frame-every-site-mail -->
   - The mail templates: the frame around every mail a site sends, which carries the company's name (`project/erpnext-ops/spec/feature/site-provisioning/company-mail`), and the welcome with the link to choose a password. Password links work for one day.
 <!-- /planned-change:frame-every-site-mail -->
-  - The welcome mail settings: the names of the company's team chat and of its assistant, which the welcome uses to say what happens next (`project/erpnext-ops/spec/feature/site-provisioning/new-person-welcome`). The package ships them empty.
+  - The welcome mail settings: the names of the company's team chat and of its assistant, and the mail domain and web address with which people on a company address join the team chat by themselves. The welcome uses them to say what happens next (`project/erpnext-ops/spec/feature/site-provisioning/new-person-welcome`). The package ships them empty.
 - **Identifier:** Frappe application name `site_blueprint`.
 - **Invariants:**
   - **Company-agnostic payload:** Zero company-specific data, tenant references, user accounts, or per-person `User Permission` records exist in the package or are created by installing or migrating it.
