@@ -54,7 +54,8 @@ class Slot:
     def pytest(self, service: str, *arguments: str) -> None:
         self.compose(
             *("run", "--rm", "-T", service, "python", "-m", "pytest"),
-            *("-p", "no:cacheprovider", "-ra", "-v"),
+            # Twice verbose, because pytest otherwise cuts the difference a failed snapshot shows.
+            *("-p", "no:cacheprovider", "-ra", "-vv"),
             *arguments,
         )
 
