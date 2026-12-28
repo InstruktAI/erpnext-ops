@@ -216,6 +216,20 @@ Scenario: System administrator moves a company site to a newer ERPNext release w
 ```
 
 
+<!-- planned:fix-worker-timesheet-hidden-billing-writes -->
+### UC-APP14:
+
+```gherkin
+Scenario: A Worker's hours carry the configured rates and the hours worked, whatever the request says
+  Given a company site provisioned with the site access blueprint
+  And two activity types with different configured billing and costing rates
+  And a login holding the Worker profile linked to a staff record
+  When the worker records billable hours with rates and billing hours of their own choice, corrects the hours and the activity of a draft, over REST and over MCP, and sends other totals for a submitted record
+  Then ERPNext bills the hours worked at the rates configured for the activity, on every time log and in its record's totals
+  And rates that a Company Admin set on a draft stay when the worker corrects its hours and submits it
+```
+<!-- /planned:fix-worker-timesheet-hidden-billing-writes -->
+
 ## Known caveats
 
 - Company-specific setup (optional custom fields from company intake, company statements, and

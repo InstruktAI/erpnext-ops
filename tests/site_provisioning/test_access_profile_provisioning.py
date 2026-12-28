@@ -2483,10 +2483,10 @@ def _call_method_v2(client: FrappeSandboxClient, method: str, *, json_body: Json
     return client.request("POST", f"/api/v2/method/{method}", json_body=json_body)
 
 
-def _call_mcp_method(
+def _call_mcp_tool(
     client: FrappeSandboxClient,
-    method: str,
-    args: JsonObject,
+    tool: str,
+    arguments: JsonObject,
     *,
     req_id: int = 1,
 ) -> JsonObject:
@@ -2498,15 +2498,25 @@ def _call_mcp_method(
             "jsonrpc": "2.0",
             "id": req_id,
             "method": "tools/call",
-            "params": {"name": "call_method", "arguments": {"method": method, "args": args}},
+            "params": {"name": tool, "arguments": arguments},
         },
     )
-    assert response.status_code == 200, f"MCP {method} returned HTTP {response.status_code}: {response.text[:400]}"
+    assert response.status_code == 200, f"MCP {tool} returned HTTP {response.status_code}: {response.text[:400]}"
     payload = response.json()
-    assert isinstance(payload, dict), f"MCP {method} response was not a JSON object: {payload!r}"
+    assert isinstance(payload, dict), f"MCP {tool} response was not a JSON object: {payload!r}"
     result = payload.get("result")
-    assert isinstance(result, dict), f"MCP {method} missing result object: {payload!r}"
+    assert isinstance(result, dict), f"MCP {tool} missing result object: {payload!r}"
     return {str(k): v for k, v in result.items()}
+
+
+def _call_mcp_method(
+    client: FrappeSandboxClient,
+    method: str,
+    args: JsonObject,
+    *,
+    req_id: int = 1,
+) -> JsonObject:
+    return _call_mcp_tool(client, "call_method", {"method": method, "args": args}, req_id=req_id)
 
 
 def _assert_method_denied_all_surfaces(
@@ -3674,6 +3684,133 @@ def test_timesheet_and_employee_contact_helpers_withhold_hidden_values_from_work
     assert len(worker_amended_logs) == 1 and _as_float(worker_amended_view.get("total_billable_amount")) == 0.0
     assert _as_float(worker_amended_logs[0].get("billing_rate")) == 0.0
     assert _as_float(worker_amended_logs[0].get("billing_amount")) == 0.0
+
+
+def _assert_billed(
+    reader: FrappeSandboxClient, timesheet: str, *, hours: float, billing_rate: float, costing_rate: float
+) -> None:
+    """The one time log of a Timesheet and the totals carry these hours at these rates."""
+    record = reader.get_doc("Timesheet", timesheet)
+    logs = _as_dict_list(record.get("time_logs"))
+    assert len(logs) == 1
+    amounts = {"billing_amount": hours * billing_rate, "costing_amount": hours * costing_rate}
+    expected = {"hours": hours, "billing_hours": hours, "billing_rate": billing_rate, "costing_rate": costing_rate}
+    assert {field: _as_float(logs[0].get(field)) for field in expected | amounts} == expected | amounts
+    totals = {
+        "total_hours": hours,
+        "total_billable_hours": hours,
+        "total_billable_amount": amounts["billing_amount"],
+        "total_costing_amount": amounts["costing_amount"],
+    }
+    assert {field: _as_float(record.get(field)) for field in totals} == totals
+
+
+@pytest.mark.integration
+@pytest.mark.spec(SPEC_ID, "UC-APP14")
+def test_worker_hours_carry_the_configured_rates_and_the_hours_worked(
+    admin_client: FrappeSandboxClient,
+    cleanup: CleanupTracker,
+) -> None:
+    """UC-APP14: No request of a Worker decides a rate or billing hours, and a rate set by a Company Admin stays."""
+    company, _ = _ensure_sandbox_company(admin_client)
+    token = _uid()
+    repair, survey = (
+        _as_str(
+            admin_client.create_doc(
+                "Activity Type",
+                {"activity_type": f"{name} {token}", "billing_rate": billing_rate, "costing_rate": costing_rate},
+            )["name"]
+        )
+        for name, billing_rate, costing_rate in (("Repair", 50.0, 20.0), ("Survey", 200.0, 80.0))
+    )
+    cleanup.track_doc("Activity Type", repair)
+    cleanup.track_doc("Activity Type", survey)
+
+    prior_enable_mcp = _as_int(admin_client.get_doc("System Settings", "System Settings").get("enable_mcp"))
+    cleanup.track_restore(
+        lambda: admin_client.update_doc("System Settings", "System Settings", {"enable_mcp": prior_enable_mcp})
+    )
+    if prior_enable_mcp != 1:
+        admin_client.update_doc("System Settings", "System Settings", {"enable_mcp": 1})
+
+    _, ca_client = _create_sandbox_user(
+        admin_client, cleanup, prefix="ca-rate", role_profile="Company Admin", password=f"CaRatePw!{token}"
+    )
+    worker_emp, _, worker = _create_worker_via_company_admin(
+        admin_client, ca_client, cleanup, company=company, prefix="worker-rate", password=f"WorkerRatePw!{token}"
+    )
+
+    def two_hours_of_repair(day: str) -> JsonObject:
+        return {
+            "company": company,
+            "employee": worker_emp,
+            "time_logs": [
+                {
+                    "activity_type": repair,
+                    "is_billable": 1,
+                    "from_time": f"{day} 08:00:00",
+                    "to_time": f"{day} 10:00:00",
+                    "hours": 2.0,
+                    "billing_hours": 10.0,
+                    "billing_rate": 999.0,
+                    "costing_rate": 1.0,
+                }
+            ],
+        }
+
+    # Recorded and corrected over REST, on the Timesheet as a whole.
+    by_rest = _as_str(worker.create_doc("Timesheet", two_hours_of_repair("2026-11-02"))["name"])
+    cleanup.track_doc("Timesheet", by_rest)
+    _assert_billed(ca_client, by_rest, hours=2.0, billing_rate=50.0, costing_rate=20.0)
+    logs = _as_dict_list(worker.get_doc("Timesheet", by_rest).get("time_logs"))
+    logs[0].update({"activity_type": survey, "to_time": "2026-11-02 11:00:00", "hours": 3.0})
+    worker.update_doc("Timesheet", by_rest, {"time_logs": logs})
+    _assert_billed(ca_client, by_rest, hours=3.0, billing_rate=200.0, costing_rate=80.0)
+
+    # A row under a name the Timesheet does not hold would count in the totals without being stored.
+    stray = {**logs[0], "name": f"stray-{token}", "from_time": "2026-11-02 13:00:00", "to_time": "2026-11-02 14:00:00"}
+    refused = worker.update_doc_response("Timesheet", by_rest, {"time_logs": [*logs, {**stray, "billing_rate": 999.0}]})
+    assert refused.status_code == 417, refused.text[:400]
+    _assert_billed(ca_client, by_rest, hours=3.0, billing_rate=200.0, costing_rate=80.0)
+
+    # Recorded over MCP, and corrected there on the time log itself.
+    created = _call_mcp_tool(
+        worker, "create_document", {"doctype": "Timesheet", "data": two_hours_of_repair("2026-11-03")}
+    )
+    assert created.get("isError") is False, created
+    content = created.get("structuredContent")
+    assert isinstance(content, dict)
+    by_mcp = _as_str(content.get("name"))
+    cleanup.track_doc("Timesheet", by_mcp)
+    _assert_billed(ca_client, by_mcp, hours=2.0, billing_rate=50.0, costing_rate=20.0)
+    time_log = _as_str(_as_dict_list(worker.get_doc("Timesheet", by_mcp).get("time_logs"))[0].get("name"))
+    corrected = _call_mcp_tool(
+        worker,
+        "update_document",
+        {
+            "doctype": "Timesheet Detail",
+            "name": time_log,
+            "data": {"activity_type": survey, "to_time": "2026-11-03 10:30:00", "hours": 2.5},
+        },
+    )
+    assert corrected.get("isError") is False, corrected
+    _assert_billed(ca_client, by_mcp, hours=2.5, billing_rate=200.0, costing_rate=80.0)
+
+    # Rates a Company Admin set are a decision, which the Worker's correction and submission leave alone.
+    agreed = _as_str(worker.create_doc("Timesheet", two_hours_of_repair("2026-11-04"))["name"])
+    cleanup.track_doc("Timesheet", agreed)
+    logs = _as_dict_list(ca_client.get_doc("Timesheet", agreed).get("time_logs"))
+    logs[0].update({"billing_rate": 95.0, "costing_rate": 45.0})
+    ca_client.update_doc("Timesheet", agreed, {"time_logs": logs})
+    logs = _as_dict_list(worker.get_doc("Timesheet", agreed).get("time_logs"))
+    logs[0].update({"to_time": "2026-11-04 11:00:00", "hours": 3.0})
+    worker.update_doc("Timesheet", agreed, {"time_logs": logs})
+    assert worker.submit_doc_response("Timesheet", agreed).status_code == 200
+    _assert_billed(ca_client, agreed, hours=3.0, billing_rate=95.0, costing_rate=45.0)
+
+    # A submitted record is corrected by its amendment, so its totals keep the hours of its time logs.
+    worker.update_doc("Timesheet", agreed, {"total_hours": 40.0, "total_billable_hours": 40.0})
+    _assert_billed(ca_client, agreed, hours=3.0, billing_rate=95.0, costing_rate=45.0)
 
 
 def _ensure_site_blueprint(admin: FrappeSandboxClient) -> None:

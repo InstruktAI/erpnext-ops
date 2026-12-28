@@ -204,7 +204,14 @@ override_whitelisted_methods: dict[str, str] = {
 doc_events: dict[str, dict[str, str]] = {
     "User": {
         "before_validate": "site_blueprint.user_hooks.assign_worker_profile_for_employee",
-    }
+    },
+    "Timesheet": {
+        "before_validate": "site_blueprint.timesheet_hooks.derive_hidden_values",
+        "before_update_after_submit": "site_blueprint.timesheet_hooks.keep_submitted_totals",
+    },
+    "Timesheet Detail": {
+        "before_validate": "site_blueprint.timesheet_hooks.derive_hidden_values_of_row",
+    },
 }
 
 auth_hooks: list[str] = [
