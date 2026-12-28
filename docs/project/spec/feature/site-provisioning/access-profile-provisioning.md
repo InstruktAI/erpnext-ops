@@ -109,6 +109,8 @@ Scenario: Worker views shared site-work context and records own work without see
 
 ### UC-APP6:
 
+<!-- planned-change:refresh-erpnext-stack-image -->
+
 ```gherkin
 Scenario Outline: Worker is refused unauthorized reads, edits, financial access, and login renaming
   Given a company site provisioned with the site access blueprint
@@ -126,6 +128,30 @@ Scenario Outline: Worker is refused unauthorized reads, edits, financial access,
     | read another person's private attendance record |
     | create a project or a task |
 ```
+
+<!-- change:refresh-erpnext-stack-image -->
+
+```gherkin
+Scenario Outline: Worker is refused unauthorized reads, edits, financial access, and login renaming
+  Given a company site provisioned with the site access blueprint
+  And a login holding the Worker profile
+  When the worker attempts to <restricted_action>
+  Then ERPNext refuses the action
+
+  Examples:
+    | restricted_action |
+    | read another worker's hours or timesheet detail rows |
+    | change, cancel, or delete another worker's hours, draft material entry, draft material request, calendar entry, or leave request |
+    | submit a material entry, submit, stop, re-open, or cancel a material request, or approve their own leave request |
+    | rename their own login to an unused valid email address |
+    | read an invoice, payment, or ledger entry |
+    | read another person's private attendance record |
+    | read, raise or change a request for another bank account or for a company asset |
+    | open a staff profile's documents or change a staff record through it |
+    | create a project or a task |
+```
+
+<!-- /planned-change:refresh-erpnext-stack-image -->
 
 ### UC-APP7:
 
@@ -151,6 +177,8 @@ Scenario: Stock valuation and cost helpers withhold cost rates from a Worker whi
 
 ### UC-APP9:
 
+<!-- planned-change:refresh-erpnext-stack-image -->
+
 ```gherkin
 Scenario: Stock-value, item-detail, and customer-detail helpers refuse a Worker while keeping privileged values and supplier lookups usable
   Given a company site provisioned with the site access blueprint
@@ -159,6 +187,19 @@ Scenario: Stock-value, item-detail, and customer-detail helpers refuse a Worker 
   Then ERPNext refuses those calls for the Worker login without returning stock values, hidden item prices or rates, or customer commission and sales-team details, while keeping Worker supplier party lookups usable
   And Company Admin, the permitted stock, purchase, and sales roles, and System Manager logins receive the current stock values, item rates, and customer commission and sales-team details from those same helpers
 ```
+
+<!-- change:refresh-erpnext-stack-image -->
+
+```gherkin
+Scenario: Stock-value, item-detail, customer-detail, and project-costing helpers refuse a Worker while keeping privileged values and supplier lookups usable
+  Given a company site provisioned with the site access blueprint
+  And a stocked item with known stock value, valuation, selling, and purchase rates, a customer with a default commission rate and sales team, a supplier, and a project with an estimated cost
+  When a Worker login calls quick stock balance details, the item-group stock-value chart, item master details, customer party details, or project costing over REST and over MCP
+  Then ERPNext refuses those calls for the Worker login without returning stock values, hidden item prices or rates, customer commission and sales-team details, or project costs and margins, while keeping Worker supplier party lookups usable
+  And Company Admin, the permitted stock, purchase, and sales roles, and System Manager logins receive the current stock values, item rates, customer commission and sales-team details, and project costs from those same helpers
+```
+
+<!-- /planned-change:refresh-erpnext-stack-image -->
 
 ### UC-APP10:
 
@@ -196,6 +237,19 @@ Scenario: The calendar-publisher identity reads only the business records its co
   And removing a grant from the binding ends access to that source
 ```
 
+<!-- planned:refresh-erpnext-stack-image -->
+
+### UC-APP13:
+
+```gherkin
+Scenario: System administrator moves a company site to a newer ERPNext release without widening what a Worker reaches
+  Given a company site whose newer ERPNext release brings record types, fields and helper routes the previous one did not have
+  When the system administrator migrates the site with the site access blueprint
+  Then a login holding the Worker profile reaches exactly the record types, actions and shared-record fields accepted for that release
+  And no route to a guarded helper bypasses its guard
+```
+
+<!-- /planned:refresh-erpnext-stack-image -->
 
 ## Known caveats
 

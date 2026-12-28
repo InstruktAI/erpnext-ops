@@ -302,6 +302,15 @@ class FrappeSandboxClient:
             raise RuntimeError(f"bench python command failed (exit {exc.returncode}): {detail}") from None
         return completed.stdout
 
+    def run_site_python(self, script: str, *args: str) -> str:
+        """Run `script` in the bench with Frappe connected to the sandbox site; its arguments start at sys.argv[2]."""
+        connect = (
+            "import sys, frappe\n"
+            "frappe.init(sys.argv[1], sites_path='/home/frappe/frappe-bench/sites')\n"
+            "frappe.connect()\n"
+        )
+        return self._run_bench_python(connect + script, self.config.site, *args)
+
     def read_site_config(self) -> JsonObject:
         raw = self._run_bench_python(
             "import json, sys; from pathlib import Path; "

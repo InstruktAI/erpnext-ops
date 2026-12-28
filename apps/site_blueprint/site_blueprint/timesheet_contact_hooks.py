@@ -17,6 +17,7 @@ if TYPE_CHECKING:
         employee: str | None = None,
         activity_type: str | None = None,
         currency: str | None = None,
+        transaction_date: str | None = None,
     ) -> object: ...
 
     def _upstream_get_timesheet_detail_rate(
@@ -29,6 +30,7 @@ if TYPE_CHECKING:
         parent: str | None = None,
         from_time: object = None,
         to_time: object = None,
+        customer: str | None = None,
     ) -> object: ...
 
     def _upstream_get_timesheet_data(
@@ -67,6 +69,7 @@ def get_activity_cost(
     employee: str | None = None,
     activity_type: str | None = None,
     currency: str | None = None,
+    transaction_date: str | None = None,
 ) -> object:
     """Preserve Desk Timesheet hour logging while returning zeroed rates for callers without rate read."""
     if TYPE_CHECKING:
@@ -81,7 +84,12 @@ def get_activity_cost(
         # exchange-rate lookups so missing Currency Exchange records cannot act as an oracle.
         upstream(employee=employee, activity_type=activity_type, currency=None)
         return {"billing_rate": 0.0, "costing_rate": 0.0}
-    return upstream(employee=employee, activity_type=activity_type, currency=currency)
+    return upstream(
+        employee=employee,
+        activity_type=activity_type,
+        currency=currency,
+        transaction_date=transaction_date,
+    )
 
 
 @_whitelist()
@@ -107,6 +115,7 @@ def get_projectwise_timesheet_data(
     parent: str | None = None,
     from_time: object = None,
     to_time: object = None,
+    customer: str | None = None,
 ) -> object:
     """Refuse projectwise timesheet billing queries for callers without Timesheet Detail billing read."""
     _require_timesheet_billing_data_read()
@@ -116,7 +125,13 @@ def get_projectwise_timesheet_data(
         from erpnext.projects.doctype.timesheet.timesheet import (  # noqa: PLC0415 — keep upstream callable out of module scope to prevent whitelisted alias path
             get_projectwise_timesheet_data as upstream,
         )
-    return upstream(project=project, parent=parent, from_time=from_time, to_time=to_time)
+    return upstream(
+        project=project,
+        parent=parent,
+        from_time=from_time,
+        to_time=to_time,
+        customer=customer,
+    )
 
 
 @_whitelist()

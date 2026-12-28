@@ -88,6 +88,7 @@ if TYPE_CHECKING:
         shipping_address: str | None = None,
         dispatch_address: str | None = None,
         pos_profile: str | None = None,
+        fallback_tax_template: object = False,
     ) -> object: ...
 
 else:
@@ -287,6 +288,7 @@ def get_party_details(
     shipping_address: str | None = None,
     dispatch_address: str | None = None,
     pos_profile: str | None = None,
+    fallback_tax_template: object = False,
 ) -> object:
     """Refuse Customer party lookups without commission/sales_team read while preserving Supplier lookups; import upstream locally."""
     if party_type == "Customer" and not (
@@ -319,4 +321,5 @@ def get_party_details(
         shipping_address=shipping_address,
         dispatch_address=dispatch_address,
         pos_profile=pos_profile,
+        fallback_tax_template=fallback_tax_template,
     )

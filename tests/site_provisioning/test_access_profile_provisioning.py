@@ -1,4 +1,4 @@
-"""Scenario-bound sandbox acceptance tests for site_blueprint (UC-APP1 through UC-APP12)."""
+"""Scenario-bound sandbox acceptance tests for site_blueprint (UC-APP1 through UC-APP13)."""
 
 import json
 import subprocess
@@ -8,6 +8,7 @@ from datetime import date, timedelta
 
 import pytest
 import requests
+from syrupy.assertion import SnapshotAssertion
 
 from tests.conftest import CleanupTracker, FrappeSandboxClient, JsonObject
 
@@ -97,7 +98,7 @@ def _create_sandbox_user(
     role_profile: str | None = None,
     roles: list[str] | None = None,
 ) -> tuple[str, FrappeSandboxClient]:
-    email = f"{prefix}-{_uid()}@sandbox.invalid"
+    email = f"{prefix}-{_uid()}@sandbox.test"
     payload: JsonObject = {
         "email": email,
         "first_name": prefix.title(),
@@ -128,7 +129,7 @@ def _create_worker_via_company_admin(
     with_hr_fields: bool = False,
 ) -> tuple[str, str, FrappeSandboxClient]:
     token = _uid()
-    raw_email = f"{prefix.title()}.{token}@Sandbox.Invalid" if mixed_case_email else f"{prefix}-{token}@sandbox.invalid"
+    raw_email = f"{prefix.title()}.{token}@Sandbox.Test" if mixed_case_email else f"{prefix}-{token}@sandbox.test"
     canonical_email = raw_email.lower()
 
     emp_payload: JsonObject = {
@@ -150,7 +151,7 @@ def _create_worker_via_company_admin(
                 "bank_ac_no": "NL91ABNA0417164300",
                 "iban": "NL91ABNA0417164300",
                 "ctc": 54000,
-                "personal_email": f"private-{token}@sandbox.invalid",
+                "personal_email": f"private-{token}@sandbox.test",
             }
         )
 
@@ -730,7 +731,7 @@ def test_company_admin_refused_system_and_access_changes(
     assert resp_mod_user.status_code == 403
     assert admin_client.get_doc("User", worker_email).get("first_name") == before_first_name
 
-    renamed_email = f"renamed-{token}@sandbox.invalid"
+    renamed_email = f"renamed-{token}@sandbox.test"
     resp_rename = ca_client.call_method(
         "frappe.client.rename_doc",
         json_body={"doctype": "User", "old_name": worker_email, "new_name": renamed_email},
@@ -1649,7 +1650,7 @@ def test_worker_refused_unauthorized_edits_financial_access_and_rename(
     admin_client: FrappeSandboxClient,
     cleanup: CleanupTracker,
 ) -> None:
-    """UC-APP6: Worker is refused colleague hours/edits, stock/MR submit/cancel, leave approval, rename, finance, attendance, projects."""
+    """UC-APP6: Worker is refused colleague hours/edits, stock/MR submit/cancel, leave approval, rename, finance, attendance, staff profiles, projects."""
     company, abbr = _ensure_sandbox_company(admin_client)
     token = _uid()
     _, ca_client = _create_sandbox_user(
@@ -2079,7 +2080,7 @@ def test_worker_refused_unauthorized_edits_financial_access_and_rename(
     assert _as_int(admin_client.get_doc("Leave Application", a_leave_name).get("docstatus")) == 0
 
     # 4. Rename own login to an unused valid email -> refused
-    unused_email = f"worker-renamed-{token}@sandbox.invalid"
+    unused_email = f"worker-renamed-{token}@sandbox.test"
     rename_resp = worker_a.call_method(
         "frappe.client.rename_doc",
         json_body={"doctype": "User", "old_name": worker_a_email, "new_name": unused_email},
@@ -2103,7 +2104,42 @@ def test_worker_refused_unauthorized_edits_financial_access_and_rename(
     # 6. Read another person's Attendance -> refused
     assert worker_a.get_doc_response("Attendance", b_att_name).status_code == 403
 
-    # 7. Create Project or Task -> refused
+    # 7. Bank account and asset requests, staff profiles -> refused; Company Admin keeps the profile
+    for request_type in ("Bank Details Change Request", "Asset Request"):
+        assert worker_a.list_docs_response(request_type).status_code == 403
+    own_bank_request: JsonObject = {
+        "employee": worker_a_emp,
+        "company": company,
+        "bank_name": "Test Bank",
+        "bank_ac_no": f"ACC-{token}",
+        "proof": "/files/statement.pdf",
+    }
+    assert worker_a.create_doc_response("Bank Details Change Request", own_bank_request).status_code == 403
+    assert (
+        worker_a.create_doc_response(
+            "Asset Request", {"employee": worker_a_emp, "company": company, "request_type": "Issue"}
+        ).status_code
+        == 403
+    )
+
+    profile = "hrms.hr.page.employee_profile.employee_profile"
+    for employee in (worker_a_emp, worker_b_emp):
+        _assert_method_denied_all_surfaces(worker_a, f"{profile}.get_profile", {"employee": employee}, req_id=61)
+    a_blood_group = admin_client.get_doc("Employee", worker_a_emp).get("blood_group")
+    profile_changes: tuple[tuple[str, JsonObject], ...] = (
+        ("save_details", {"values": json.dumps({"blood_group": "O-"})}),
+        ("save_sections", {"sections": json.dumps([{"type": "Headline", "content": "tampered"}])}),
+        ("upload_document", {"document_type": "Passport", "file_url": "/files/passport.pdf"}),
+        ("remove_document", {"document_type": "Passport"}),
+    )
+    for req_id, (action, args) in enumerate(profile_changes, start=62):
+        _assert_method_denied_all_surfaces(worker_a, f"{profile}.{action}", args, req_id=req_id)
+    assert admin_client.get_doc("Employee", worker_a_emp).get("blood_group") == a_blood_group
+    ca_profile = ca_client.call_method(f"{profile}.get_profile", json_body={"employee": worker_b_emp})
+    assert ca_profile.status_code == 200, ca_profile.text[:300]
+    assert "documents" in ca_profile.json()["message"]["private"]
+
+    # 8. Create Project or Task -> refused
     assert (
         worker_a.create_doc_response(
             "Project", {"project_name": f"Denied Proj {token}", "company": company}
@@ -2131,7 +2167,7 @@ def test_system_administrator_reach_and_controlled_profile_assignment(
     assignable_roles = enabled_roles - SYSTEM_ASSIGNED_ROLES - STAFF_ONLY_ROLES - INTEGRATION_ONLY_ROLES
     sysadmin_effective_roles = assignable_roles | {"All", "Desk User"}
 
-    sysadmin_email = f"sysadmin-{token}@sandbox.invalid"
+    sysadmin_email = f"sysadmin-{token}@sandbox.test"
     sysadmin_password = f"SysAdminPw!{token}"
     admin_client.create_doc(
         "User",
@@ -2232,7 +2268,7 @@ def test_system_administrator_reach_and_controlled_profile_assignment(
     assert unexplained_gaps == [], f"unexplained System Administrator reach gaps: {unexplained_gaps}"
 
     # Assigning Company Admin to an authorized login (even with an Employee record) is never overridden by Worker hook.
-    auth_email = f"authorized-ca-{token}@sandbox.invalid"
+    auth_email = f"authorized-ca-{token}@sandbox.test"
     auth_emp = admin_client.create_doc(
         "Employee",
         {
@@ -2265,8 +2301,8 @@ def test_system_administrator_reach_and_controlled_profile_assignment(
     assert _extract_role_profiles(auth_user) == {"Company Admin"}
 
     # Controlled admin rename recovery: enable allow_rename, rename throwaway user, restore to 0, confirm non-admin refused.
-    old_email = f"rename-old-{token}@sandbox.invalid"
-    new_email = f"rename-new-{token}@sandbox.invalid"
+    old_email = f"rename-old-{token}@sandbox.test"
+    new_email = f"rename-new-{token}@sandbox.test"
     throwaway_pw = f"RenamePw!{token}"
     admin_client.create_doc(
         "User",
@@ -2306,7 +2342,7 @@ def test_system_administrator_reach_and_controlled_profile_assignment(
     renamed_client = cleanup.track_client(admin_client.new_session_for(new_email, throwaway_pw))
     refused_again = renamed_client.call_method(
         "frappe.client.rename_doc",
-        json_body={"doctype": "User", "old_name": new_email, "new_name": f"rename-denied-{token}@sandbox.invalid"},
+        json_body={"doctype": "User", "old_name": new_email, "new_name": f"rename-denied-{token}@sandbox.test"},
     )
     assert refused_again.status_code >= 400
 
@@ -2930,7 +2966,7 @@ def test_permlevel_helpers_refuse_worker_and_keep_privileged_values(
     admin_client: FrappeSandboxClient,
     cleanup: CleanupTracker,
 ) -> None:
-    """UC-APP9: Stock-value, item-detail, and customer-detail helpers refuse Workers while keeping privileged values and supplier lookups."""
+    """UC-APP9: Stock-value, item-detail, customer-detail, and project-costing helpers refuse Workers while keeping privileged values and supplier lookups."""
     company, abbr = _ensure_sandbox_company(admin_client)
     token = _uid()
     qty, val_rate = 4.0, 42.5
@@ -3098,6 +3134,22 @@ def test_permlevel_helpers_refuse_worker_and_keep_privileged_values(
     _assert_v1_denied(
         worker_client, "erpnext.stock.doctype.company_restriction.test_company_restriction.get_party_details", cust_args
     )
+
+    project = _as_str(
+        admin_client.create_doc(
+            "Project", {"project_name": f"Perm Project {token}", "company": company, "estimated_costing": 1500.0}
+        )["name"]
+    )
+    cleanup.track_doc("Project", project)
+    costing_method = "erpnext.projects.doctype.project.costing.project_costing.get_project_costing"
+    for path, data_key in ((f"/api/method/{costing_method}", "message"), (f"/api/v2/method/{costing_method}", "data")):
+        # The tab reads its totals with GET; another method is refused whoever asks.
+        denied = worker_client.request("GET", path, params={"project": project})
+        assert denied.status_code == 403 and data_key not in denied.json(), denied.text[:300]
+        allowed = ca_client.request("GET", path, params={"project": project})
+        assert allowed.status_code == 200, allowed.text[:300]
+        assert _as_float(allowed.json()[data_key]["summary"]["estimate"]) == 1500.0
+    assert _call_mcp_method(worker_client, costing_method, {"project": project}, req_id=8).get("isError") is True
 
     # 5. Worker Supplier lookup stays usable across REST v1/v2 & MCP.
     for surface, value in _call_method_all_surfaces(
@@ -3292,7 +3344,7 @@ def test_timesheet_and_employee_contact_helpers_withhold_hidden_values_from_work
     )
     cleanup.track_doc("Project", project)
 
-    colleague_email = f"colleague-private-{token}@sandbox.invalid"
+    colleague_email = f"colleague-private-{token}@sandbox.test"
     colleague_emp = _as_str(
         admin_client.create_doc(
             "Employee",
@@ -3625,8 +3677,8 @@ def test_dedicated_calendar_publisher_identity_reads_only_minimized_approved_abs
     if prior_enable_mcp != 1:
         admin_client.update_doc("System Settings", "System Settings", {"enable_mcp": 1})
 
-    pub_email = f"cal-publisher-{token}@sandbox.invalid"
-    over_email = f"cal-overpriv-{token}@sandbox.invalid"
+    pub_email = f"cal-publisher-{token}@sandbox.test"
+    over_email = f"cal-overpriv-{token}@sandbox.test"
 
     binding: JsonObject = {"company": company, "site_fqdn": site_fqdn, "display_name_field": "first_name"}
     _bind_calendar_publishers(admin_client, cleanup, {pub_email: binding, over_email: binding})
@@ -4192,7 +4244,7 @@ def test_calendar_publisher_identity_reads_only_the_business_records_its_company
     _task("Office work", office_task, internal_project)
     _task("Foreign work", field_task, foreign_project, foreign_company)
 
-    assignee = f"cal-assignee-{token}@sandbox.invalid"
+    assignee = f"cal-assignee-{token}@sandbox.test"
     _create_token_user(
         admin_client,
         cleanup,
@@ -4382,7 +4434,7 @@ def test_calendar_publisher_identity_reads_only_the_business_records_its_company
     assert held.status_code == 200, held.text[:400]
     _purchase_invoice(foreign_company)
 
-    readers = ["planning@sandbox.invalid"]
+    readers = ["planning@sandbox.test"]
 
     def _grant(kind: str, details: list[str], select: JsonObject, *, links: bool = False) -> JsonObject:
         return {
@@ -4408,7 +4460,7 @@ def test_calendar_publisher_identity_reads_only_the_business_records_its_company
         "receivables": _grant("receivable", ["party", "reference", "amount"], {}, links=True),
         "payables": _grant("payable", ["amount"], {}),
     }
-    publisher = f"cal-entries-{token}@sandbox.invalid"
+    publisher = f"cal-entries-{token}@sandbox.test"
     site_fqdn = admin_client.config.site.lower()
     _bind_calendar_publishers(
         admin_client,
@@ -4551,3 +4603,86 @@ def test_calendar_publisher_identity_reads_only_the_business_records_its_company
     admin_client.write_site_config_and_reload(site_cfg)
     assert _status("GET", endpoint, {"company": company, "source": "receivables"}) == 403
     assert _status("GET", endpoint, {"company": company, "source": "payables"}) == 200
+
+
+# Reads what Frappe itself grants the login, so a grant that a newer release brings shows up here
+# whichever way it arrives: a new record type, a new role row, or a new field on a shared record.
+_REACH_SCRIPT = """
+import json
+from frappe.model import no_value_fields
+from frappe.permissions import get_role_permissions
+
+frappe.set_user(sys.argv[2])
+reviewed = set(frappe.get_all("Custom DocPerm", pluck="parent"))
+actions, fields = {}, {}
+for doctype in frappe.get_all("DocType", filters={"istable": 0}, pluck="name", order_by="name"):
+    meta = frappe.get_meta(doctype)
+    rights = get_role_permissions(meta)
+    own = rights.pop("if_owner")
+    rights.pop("has_if_owner_enabled")
+    granted = [f"{right} (own)" if right in own else right for right, given in sorted(rights.items()) if given]
+    if not granted:
+        continue
+    actions[doctype] = ", ".join(granted)
+    if doctype not in reviewed or not rights.get("read"):
+        continue
+    readable = meta.get_permlevel_access("read")
+    shown = [df for df in meta.fields if (df.permlevel or 0) in readable]
+    fields[doctype] = sorted(df.fieldname for df in shown if df.fieldtype not in no_value_fields)
+    for table in shown:
+        if table.fieldtype in ("Table", "Table MultiSelect"):
+            child = frappe.get_meta(table.options)
+            levels = child.get_permlevel_access("read", parenttype=doctype)
+            fields[f"{doctype}.{table.fieldname}"] = sorted(
+                df.fieldname
+                for df in child.fields
+                if (df.permlevel or 0) in levels and df.fieldtype not in no_value_fields
+            )
+print(json.dumps({"actions": actions, "fields": fields}))
+"""
+
+# A whitelisted function answers under every module that imports it, and a guard covers one path.
+_UNGUARDED_ROUTES_SCRIPT = """
+import ast, importlib, json
+from pathlib import Path
+
+guarded = set(frappe.get_hooks("override_whitelisted_methods"))
+upstream = {frappe.get_attr(path) for path in guarded}
+names = {function.__name__ for function in upstream}
+unguarded = set()
+for app in ("frappe", "erpnext", "hrms"):
+    root = Path(frappe.get_app_path(app))
+    for source in root.rglob("*.py"):
+        text = source.read_text(encoding="utf-8")
+        if not any(name in text for name in names):
+            continue
+        imported = {
+            alias.name for node in ast.walk(ast.parse(text)) if isinstance(node, ast.ImportFrom) for alias in node.names
+        }
+        if not imported & (names | {"*"}):
+            continue
+        parts = source.relative_to(root.parent).with_suffix("").parts
+        module = importlib.import_module(".".join(parts[:-1] if parts[-1] == "__init__" else parts))
+        unguarded |= {
+            f"{module.__name__}.{attribute}"
+            for attribute, value in vars(module).items()
+            if any(value is function for function in upstream)
+        } - guarded
+print(json.dumps(sorted(unguarded)))
+"""
+
+
+@pytest.mark.integration
+@pytest.mark.spec(SPEC_ID, "UC-APP13")
+def test_worker_reaches_only_what_was_accepted_for_the_installed_release(
+    admin_client: FrappeSandboxClient,
+    cleanup: CleanupTracker,
+    snapshot: SnapshotAssertion,
+) -> None:
+    """UC-APP13: A newer ERPNext release widens neither a Worker's reach nor the routes to guarded helpers."""
+    company, _ = _ensure_sandbox_company(admin_client)
+    _, worker_email, _ = _create_worker_via_company_admin(
+        admin_client, admin_client, cleanup, company=company, prefix="w13", password=f"W13Pw!{_uid()}"
+    )
+    assert json.loads(admin_client.run_site_python(_REACH_SCRIPT, worker_email)) == snapshot
+    assert json.loads(admin_client.run_site_python(_UNGUARDED_ROUTES_SCRIPT)) == []

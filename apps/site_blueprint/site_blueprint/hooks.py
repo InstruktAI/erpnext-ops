@@ -133,6 +133,10 @@ override_whitelisted_methods: dict[str, str] = {
     "erpnext.stock.doctype.company_restriction.test_company_restriction.get_party_details": (
         "site_blueprint.stock_valuation_hooks.get_party_details"
     ),
+    "erpnext.accounts.test_party.get_party_details": ("site_blueprint.stock_valuation_hooks.get_party_details"),
+    "erpnext.accounts.doctype.sales_taxes_and_charges_template.test_sales_taxes_and_charges_template.get_party_details": (
+        "site_blueprint.stock_valuation_hooks.get_party_details"
+    ),
     "erpnext.projects.doctype.timesheet.timesheet.get_activity_cost": (
         "site_blueprint.timesheet_contact_hooks.get_activity_cost"
     ),
@@ -156,6 +160,40 @@ override_whitelisted_methods: dict[str, str] = {
     ),
     "erpnext.setup.doctype.employee.employee.get_contact_details": (
         "site_blueprint.timesheet_contact_hooks.get_contact_details"
+    ),
+    "erpnext.projects.doctype.project.costing.project_costing.get_project_costing": (
+        "site_blueprint.project_costing_hooks.get_project_costing"
+    ),
+    "erpnext.projects.doctype.project.costing.test_project_costing.get_project_costing": (
+        "site_blueprint.project_costing_hooks.get_project_costing"
+    ),
+    "hrms.hr.page.employee_profile.employee_profile.get_profile": ("site_blueprint.employee_profile_hooks.get_profile"),
+    "hrms.hr.page.employee_profile.employee_profile.save_details": (
+        "site_blueprint.employee_profile_hooks.save_details"
+    ),
+    "hrms.hr.page.employee_profile.employee_profile.save_sections": (
+        "site_blueprint.employee_profile_hooks.save_sections"
+    ),
+    "hrms.hr.page.employee_profile.employee_profile.upload_document": (
+        "site_blueprint.employee_profile_hooks.upload_document"
+    ),
+    "hrms.hr.page.employee_profile.employee_profile.remove_document": (
+        "site_blueprint.employee_profile_hooks.remove_document"
+    ),
+    "hrms.hr.page.employee_profile.test_employee_profile.get_profile": (
+        "site_blueprint.employee_profile_hooks.get_profile"
+    ),
+    "hrms.hr.page.employee_profile.test_employee_profile.save_details": (
+        "site_blueprint.employee_profile_hooks.save_details"
+    ),
+    "hrms.hr.page.employee_profile.test_employee_profile.save_sections": (
+        "site_blueprint.employee_profile_hooks.save_sections"
+    ),
+    "hrms.hr.page.employee_profile.test_employee_profile.upload_document": (
+        "site_blueprint.employee_profile_hooks.upload_document"
+    ),
+    "hrms.hr.page.employee_profile.test_employee_profile.remove_document": (
+        "site_blueprint.employee_profile_hooks.remove_document"
     ),
 }
 
