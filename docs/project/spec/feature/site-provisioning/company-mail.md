@@ -1,6 +1,5 @@
 ---
 description: The one look of every mail a company's ERPNext site sends — the company's name at the top, and what the mail carries under it.
-delivered_by: [frame-every-site-mail]
 ---
 
 # Company Mail — Spec
