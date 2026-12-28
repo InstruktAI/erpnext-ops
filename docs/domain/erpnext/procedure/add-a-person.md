@@ -104,7 +104,6 @@ mail arrived. If the company admin explicitly asks to grant `Company Admin` inst
 `Worker`, record that wish as a to-do for the system administrator
 (`erpnext/policy/operating-disciplines`).
 
-<!-- planned:welcome-mail-join-step-for-company-addresses -->
 The mail with that link can also tell the person how they get into the company's team chat.
 Read the site's `Welcome Mail Settings` to know what it told this person:
 
@@ -118,7 +117,6 @@ Read the site's `Welcome Mail Settings` to know what it told this person:
 
 Where the site does not let you read that record, the mail tells nobody to join by themselves.
 
-<!-- /planned:welcome-mail-join-step-for-company-addresses -->
 Then welcome the person: where the company has a procedure for welcoming someone, continue
 with it. It tells them what the company expects of them and what they can set up themselves.
 
