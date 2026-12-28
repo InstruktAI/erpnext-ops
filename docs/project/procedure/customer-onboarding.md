@@ -242,6 +242,7 @@ their own login and read it back as another.
   it.
 - **A password link expired before it was used.** The person gets a new one with "Forgot
   Password?" on the site's login page, or ask ERPNext to send them one.
+<!-- planned-change:refresh-erpnext-stack-image -->
 - **A person's address was wrong, or changes.** The agent carries this out and keeps the
   sides in line; it is not left to a person. Read every place that knows the person by
   the address: the login and the staff record in ERPNext, and the person's account in the
@@ -258,6 +259,27 @@ their own login and read it back as another.
   signs in again under the new address. Finish by reading back that ERPNext and the
   messaging app hold the same address, and send a new link where the person has not
   signed in yet.
+<!-- change:refresh-erpnext-stack-image -->
+- **A person's address was wrong, or changes.** The agent carries this out and keeps the
+  sides in line; it is not left to a person. Read every place that knows the person by
+  the address: the login and the staff record in ERPNext, and the person's account in the
+  company's messaging app as that app reports it. In ERPNext, under the administrative
+  agent login: set the `allow_rename` property setter on `User` to `1`, rename the login,
+  and set the property setter back to `0`. Set it back whatever the rename did, also after
+  a failure, before anything else; where it cannot be set back, stop, report that
+  renaming is left on, and keep the rename as unfinished work. A rename refused with a
+  database deadlock is repeated. Read back that the setting is `0`, that a rename is
+  refused again, and that the staff record and the work assigned to the person name the
+  new login. ERPNext moves the records the person made to the new login in the background,
+  which takes minutes on a large site. Until that is done the person can miss records only
+  their maker may open, and ERPNext refuses to rename or delete the login; wait for it
+  before a second correction. Nothing is removed. Then the other sides: change the address where the
+  agent's access reaches it, tell the person exactly what only they can change, and where
+  the company's agent holds a sign-in for the person, have it ended so that the person
+  signs in again under the new address. Finish by reading back that ERPNext and the
+  messaging app hold the same address, and send a new link where the person has not
+  signed in yet.
+<!-- /planned-change:refresh-erpnext-stack-image -->
 
 ## See Also
 

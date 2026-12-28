@@ -2152,6 +2152,24 @@ def test_worker_refused_unauthorized_edits_financial_access_and_rename(
     assert worker_a.create_doc_response("Task", {"subject": f"Denied Task {token}"}).status_code == 403
 
 
+_RENAME_SETTLED_SCRIPT = """
+import time
+
+user = frappe.get_doc("User", sys.argv[2])
+deadline = time.monotonic() + 120
+while True:
+    try:
+        user.validate_no_pending_owner_sweep(user.name)
+    except frappe.ValidationError:
+        if time.monotonic() > deadline:
+            raise
+        time.sleep(1)
+    else:
+        print("settled")
+        break
+"""
+
+
 @pytest.mark.integration
 @pytest.mark.spec(SPEC_ID, "UC-APP7")
 def test_system_administrator_reach_and_controlled_profile_assignment(
@@ -2341,6 +2359,8 @@ def test_system_administrator_reach_and_controlled_profile_assignment(
 
     assert admin_client.get_doc_response("User", new_email).status_code == 200
     assert _as_str(admin_client.get_doc("Property Setter", "User-main-allow_rename").get("value")) == "0"
+    # A worker moves the ownership of the person's records; until it is done Frappe refuses to delete the login.
+    assert admin_client.run_site_python(_RENAME_SETTLED_SCRIPT, new_email).strip() == "settled"
 
     renamed_client = cleanup.track_client(admin_client.new_session_for(new_email, throwaway_pw))
     refused_again = renamed_client.call_method(

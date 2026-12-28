@@ -67,6 +67,8 @@ together with the image:
   managers get a message about every entry that could not be converted; those logins stay shut
   until it is corrected.
 - A login can no longer get an address that ends in `.invalid`. Existing ones keep working.
+- Renaming a login finishes in the background. Until then the records the person made still carry
+  the old name, and the login can be neither renamed again nor deleted.
 - Frappe HR's page with a person's own profile, and its requests for another bank account or a
   company asset, are for those who run the business and not for a `Worker`.
 - Frappe HR's organization chart stays hidden from staff on existing sites and is visible on new
