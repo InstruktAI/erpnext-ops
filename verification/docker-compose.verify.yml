@@ -94,6 +94,11 @@ services:
       # Take https from the edge's forwarded header; only this slot can reach the bench.
       FORWARDED_ALLOW_IPS: "*"
       VERIFY_PASSWORD: ${VERIFY_PASSWORD:?}
+    # Gunicorn opens its port only after it has loaded the applications.
+    healthcheck: &listens
+      test: ["CMD", "bash", "-c", ": > /dev/tcp/127.0.0.1/8000"]
+      interval: 1s
+      retries: 120
     depends_on: &configured
       configure: {condition: service_completed_successfully}
 
@@ -102,16 +107,32 @@ services:
     command: ["bench", "worker", "--queue", "long,default,short"]
     depends_on: *configured
 
+  websocket:
+    <<: *bench
+    command: ["node", "/home/frappe/frappe-bench/apps/frappe/socketio.js"]
+    environment:
+      <<: *bench-environment
+      BACKEND: backend:8000
+    healthcheck:
+      <<: *listens
+      test: ["CMD", "bash", "-c", ": > /dev/tcp/127.0.0.1/9000"]
+    depends_on: *configured
+
   frontend:
     <<: *bench
     command: ["nginx-entrypoint.sh"]
     environment:
       BACKEND: backend:8000
-      # Unused by any mission; nginx only needs the name to resolve.
-      SOCKETIO: backend:9000
+      SOCKETIO: websocket:9000
       PROXY_READ_TIMEOUT: "600"
+      # The edge ends https; nginx passes its scheme on only when told to trust it.
+      TRUST_UPSTREAM_FORWARDED_PROTO: "on"
+    healthcheck:
+      <<: *listens
+      test: ["CMD", "bash", "-c", ": > /dev/tcp/127.0.0.1/8080"]
     depends_on:
-      backend: {condition: service_started}
+      backend: {condition: service_healthy}
+      websocket: {condition: service_healthy}
 
   proxy:
     image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
@@ -127,7 +148,7 @@ services:
       interval: 1s
       retries: 60
     depends_on:
-      frontend: {condition: service_started}
+      frontend: {condition: service_healthy}
 
   # Acts on the slot as a person or client would: the https origins and the
   # mailbox, nothing else.

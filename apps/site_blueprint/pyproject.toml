@@ -15,3 +15,11 @@ requires = ["flit_core >=3.4,<4"]
 build-backend = "flit_core.buildapi"
 
 [tool.bench.dev-dependencies]
+
+# The releases whose permissions, forms and callable methods the access rules of
+# this app were reviewed against. The image build refuses any other. Change one
+# only after the access review in project/erpnext-ops/procedure/upgrade-bench-image.
+[tool.bench.frappe-dependencies]
+frappe = "==16.68.0"
+erpnext = "==16.64.1"
+hrms = "==16.62.0"

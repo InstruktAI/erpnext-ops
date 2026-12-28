@@ -8,5 +8,10 @@
 
 alpha.sandbox.test, beta.sandbox.test {
 	tls internal
+	# Traefik, the edge the sites run behind, names the scheme of a websocket wss.
+	@websocket header Upgrade websocket
+	reverse_proxy @websocket frontend:8080 {
+		header_up X-Forwarded-Proto wss
+	}
 	reverse_proxy frontend:8080
 }

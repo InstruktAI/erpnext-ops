@@ -1,0 +1,19 @@
+{
+  "name": "upgrade",
+  "goal": "A company that works on the previous release is moved to the candidate, returned by restoring its backup, and moved again: its books, stock, hours, files, logins and connected clients are all still there.",
+  "upgrade": {
+    "from": "morriz/erpnext-hrms:v16.55.0-hrms16.53.2-blueprint0.2.7-signin1@sha256:dc9b2e3ad1ff88cd01dbdd3eec6fc89201414bf28f50d293d3e35c927b38df50"
+  },
+  "suite": ["-m", "integration"],
+  "observations": [
+    {
+      "tenant": "alpha",
+      "sql": "select app_name, app_version from `tabInstalled Application` order by idx"
+    },
+    {
+      "tenant": "beta",
+      "sql": "select (select count(*) from `tabGL Entry`), (select count(*) from tabEmployee)",
+      "expect": [["0", "0"]]
+    }
+  ]
+}

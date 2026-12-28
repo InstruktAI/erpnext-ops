@@ -1,5 +1,7 @@
 """The checked-in smoke: one person's first day, seen only through https and the mailbox."""
 
+import base64
+import json
 import os
 import re
 import secrets
@@ -88,3 +90,31 @@ def test_a_client_without_a_login_is_shown_where_to_sign_in() -> None:
     resource = requests.get(metadata[1], timeout=60).json()
     assert resource["resource"] == f"{ALPHA}/api/v2/mcp"
     assert resource["authorization_servers"] == [ALPHA]
+
+
+def test_the_desk_gets_live_updates_only_on_its_own_origin() -> None:
+    admin, status = sign_in(ALPHA, "admin@alpha.sandbox.invalid", os.environ["VERIFY_PASSWORD"])
+    assert status == 200
+    room = ALPHA.removeprefix("https://")
+    live = f"{ALPHA}/socket.io/"
+    admin.headers["Origin"] = ALPHA
+
+    polling = {"EIO": "4", "transport": "polling"}
+    opened = admin.get(live, params=polling, timeout=60)
+    assert opened.status_code == 200, opened.text
+    polling["sid"] = json.loads(opened.text[1:])["sid"]
+    assert admin.post(live, params=polling, data=f"40/{room},", timeout=60).text == "ok"
+    # The server confirms the site's room only after the bench has told it who is asking.
+    assert admin.get(live, params=polling, timeout=60).text.startswith(f"40/{room},")
+
+    upgrade = {
+        "Connection": "Upgrade",
+        "Upgrade": "websocket",
+        "Sec-WebSocket-Version": "13",
+        "Sec-WebSocket-Key": base64.b64encode(secrets.token_bytes(16)).decode(),
+    }
+    socket = {"EIO": "4", "transport": "websocket"}
+    for origin, answer in ((ALPHA, 101), (BETA, 403)):
+        asked = admin.get(live, params=socket, headers={**upgrade, "Origin": origin}, stream=True, timeout=60)
+        assert asked.status_code == answer
+        asked.close()

@@ -6,10 +6,10 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
+from verification import bench_image
 from verification.command import read, run_quietly, succeeds
 
 DOCKERFILE = Path(__file__).parent / "Dockerfile.verify"
-FRAPPE_DOCKER = "https://github.com/frappe/frappe_docker.git"
 IGNORED_DIRECTORIES = {"__pycache__"}
 
 
@@ -39,42 +39,37 @@ def content_hash(*roots: Path) -> str:
     return digest.hexdigest()[:16]
 
 
-def _pins(path: Path) -> dict[str, str]:
-    lines = [line for line in path.read_text(encoding="utf-8").splitlines() if line and not line.startswith("#")]
-    return dict(line.split("=", 1) for line in lines)
+def _present(tag: str) -> bool:
+    return succeeds("docker", "image", "inspect", tag)
 
 
-def _build(tag: str, *arguments: str) -> str:
-    if not succeeds("docker", "image", "inspect", tag):
-        run_quietly("docker", "buildx", "build", "--load", "--progress", "plain", "--tag", tag, *arguments)
+def _report(tag: str) -> str:
     print(f"{tag} is image {read('docker', 'image', 'inspect', '--format', '{{.Id}}', tag).strip()}", flush=True)
     return tag
 
 
 def build_bench(subject: Path) -> str:
-    """Build the candidate's own bench image, the way its image workflow does."""
-    image, blueprint = subject / "image", subject / "apps" / "site_blueprint"
-    digest = content_hash(image, blueprint)
-    pins = _pins(image / "image.env")
-    return _build(
-        f"erpnext-ops-bench:{digest}",
-        *("--file", str(image / "Containerfile")),
-        *("--build-context", f"site_blueprint={blueprint}"),
-        *("--build-context", f"image_scripts={image}"),
-        *("--build-arg", f"FRAPPE_BRANCH={pins['FRAPPE_VERSION']}"),
-        *("--build-arg", f"BUILD_TAG={pins['BUILD_TAG']}"),
-        *("--build-arg", f"BASE_TAG={pins['BASE_TAG']}"),
-        # The application list arrives as a build secret, whose content BuildKit leaves out of its cache key.
-        *("--build-arg", f"CACHE_BUST={digest}"),
-        *("--secret", f"id=apps_json,src={image / 'apps.json'}"),
-        f"{FRAPPE_DOCKER}#{pins['FRAPPE_DOCKER_SHA']}",
-    )
+    """Build the candidate's own bench image from the definition its publisher uses."""
+    tag = f"erpnext-ops-bench:{content_hash(*(subject / part for part in bench_image.INPUTS))}"
+    if not _present(tag):
+        run_quietly(
+            *(*bench_image.BAKE, "--load", "--progress", "plain", "--set", f"*.tags={tag}"),
+            environment=bench_image.build_facts(subject),
+            directory=subject,
+        )
+    return _report(tag)
 
 
 def build_driver(subject: Path) -> str:
     """Build the image missions act from, with the packages the candidate locks."""
     digest = content_hash(DOCKERFILE, subject / "pyproject.toml", subject / "uv.lock")
-    return _build(f"erpnext-ops-verify:{digest}", "--file", str(DOCKERFILE), str(subject))
+    tag = f"erpnext-ops-verify:{digest}"
+    if not _present(tag):
+        run_quietly(
+            *("docker", "buildx", "build", "--load", "--progress", "plain", "--tag", tag),
+            *("--file", str(DOCKERFILE), str(subject)),
+        )
+    return _report(tag)
 
 
 def build(subject: Path) -> Images:

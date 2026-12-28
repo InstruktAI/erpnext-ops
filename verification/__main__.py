@@ -46,7 +46,7 @@ def _pursue(mission: Mission, slot: Slot) -> None:
     if mission.driver:
         print("== driver: the slot from outside", flush=True)
         try:
-            slot.pytest("driver", "--rootdir", "/mission", "-s", f"/mission/{DRIVER_FILE}")
+            slot.drive(DRIVER_FILE)
         except subprocess.CalledProcessError:
             failures.append("the driver did not reach its goal")
     if mission.observations:

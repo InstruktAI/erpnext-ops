@@ -1,10 +1,11 @@
 name: verify
 
 # Runs a candidate on a disposable ERPNext slot built from its own sources, and
-# prints what happened. A pull request runs the checked-in baseline mission at
-# its head commit; a dispatch runs the missions a verifier hands over, with this
-# branch's harness against the candidate's code. What a run does lives in
-# verification/.
+# prints what happened. A pull request runs the checked-in missions at its head
+# commit: a fresh company, and one that is upgraded from the published release.
+# It also fails when the image changes without becoming a new release. A dispatch
+# runs the missions a verifier hands over, with this branch's harness against the
+# candidate's code. What a run does lives in verification/.
 #
 # The run logs are public and are the raw evidence, so this workflow holds
 # nothing private: its token only reads the repository, it uses no secret, and
@@ -23,8 +24,8 @@ on:
         required: true
         type: string
       missions:
-        description: JSON list of missions, one slot each; "baseline" names the checked-in one
-        default: '["baseline"]'
+        description: JSON list of missions, one slot each; "baseline" and "upgrade" name the checked-in ones
+        default: '["baseline", "upgrade"]'
         type: string
       runner:
         description: Runner label; it must match the architecture the sites run on
@@ -50,6 +51,24 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  release:
+    name: image release
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
+        with:
+          enable-cache: false
+
+      - run: uv run --frozen python -m verification.bench_image check
+
   mission:
     name: mission (${{ matrix.mission.name || matrix.mission }})
     if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
@@ -59,7 +78,7 @@ jobs:
       fail-fast: false
       max-parallel: 4
       matrix:
-        mission: ${{ fromJSON(inputs.missions || '["baseline"]') }}
+        mission: ${{ fromJSON(inputs.missions || '["baseline", "upgrade"]') }}
     steps:
       - name: Check out the harness
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

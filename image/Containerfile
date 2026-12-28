@@ -1,37 +1,32 @@
 # syntax=docker/dockerfile:1
 # The ERPNext image our sites run, with the HR application added.
 #
-# This is the layered recipe of frappe/frappe_docker at the commit the image
-# workflow checks out (MIT License, see LICENSE.frappe_docker), with three
-# adjustments: the build and base images take their own tags (upstream publishes
-# no build image for the Frappe version the sites run), a version-bound Frappe
-# patch set is verified and applied before runtime copy, and the in-repo
-# site_blueprint app is installed into the bench.
+# This is the layered recipe of frappe/frappe_docker (MIT License, see
+# LICENSE.frappe_docker), built through image/docker-bake.hcl, which holds every
+# version and names the frappe_docker checkout the container scripts come from.
+# It differs from upstream in four ways: the applications and base images are
+# build arguments, so a changed version reaches the build cache key; a
+# version-bound Frappe patch set is applied before the runtime copy; the in-repo
+# site_blueprint app is installed into the bench; and the build stops unless
+# every application's declared version requirements are met.
 
-ARG FRAPPE_BRANCH=version-16
-ARG FRAPPE_IMAGE_PREFIX=frappe
+ARG BUILD_IMAGE
+ARG BASE_IMAGE
 
-ARG BUILD_TAG=v16.55.0
-ARG BASE_TAG=v16.56.0
+FROM ${BUILD_IMAGE} AS builder
 
-FROM ${FRAPPE_IMAGE_PREFIX}/build:${BUILD_TAG} AS builder
-
-ARG FRAPPE_BRANCH=version-16
-ARG FRAPPE_PATH=https://github.com/frappe/frappe
-ARG CACHE_BUST=""
+ARG FRAPPE_VERSION
+ARG ERPNEXT_VERSION
+ARG HRMS_VERSION
 
 USER frappe
 
 # Apply group permissions after app installation and cleanup, before the runtime COPY.
-RUN --mount=type=secret,id=apps_json,target=/opt/frappe/apps.json,uid=1000,gid=0 \
-  : "${CACHE_BUST}" && \
-  export APP_INSTALL_ARGS="" && \
-  if [ -f /opt/frappe/apps.json ] && [ -s /opt/frappe/apps.json ]; then \
-    export APP_INSTALL_ARGS="--apps_path=/opt/frappe/apps.json"; \
-  fi && \
-  bench init ${APP_INSTALL_ARGS}\
-    --frappe-branch=${FRAPPE_BRANCH} \
-    --frappe-path=${FRAPPE_PATH} \
+RUN printf '[{"url":"https://github.com/frappe/erpnext","branch":"%s"},{"url":"https://github.com/frappe/hrms","branch":"%s"}]' \
+    "${ERPNEXT_VERSION}" "${HRMS_VERSION}" > /tmp/apps.json && \
+  bench init --apps_path=/tmp/apps.json \
+    --frappe-branch="${FRAPPE_VERSION}" \
+    --frappe-path=https://github.com/frappe/frappe \
     --no-procfile \
     --no-backups \
     --skip-redis-config-generation \
@@ -42,11 +37,15 @@ RUN --mount=type=secret,id=apps_json,target=/opt/frappe/apps.json,uid=1000,gid=0
   find apps -mindepth 1 -path "*/.git" | xargs rm -fr && \
   chmod -R g=u /home/frappe/frappe-bench
 
-RUN --mount=type=bind,from=image_scripts,target=/tmp/image_scripts python3 /tmp/image_scripts/apply_frappe_patches.py /home/frappe/frappe-bench /tmp/image_scripts/frappe-patches "${FRAPPE_BRANCH}"
+RUN --mount=type=bind,target=/tmp/image python3 /tmp/image/apply_frappe_patches.py /home/frappe/frappe-bench /tmp/image/frappe-patches "${FRAPPE_VERSION}"
 
-RUN --mount=type=bind,from=site_blueprint,target=/tmp/site_blueprint_src --mount=type=bind,from=image_scripts,source=install_local_app.py,target=/tmp/install_local_app.py python3 /tmp/install_local_app.py /home/frappe/frappe-bench /tmp/site_blueprint_src
+RUN --mount=type=bind,from=site_blueprint,target=/tmp/site_blueprint_src --mount=type=bind,source=install_local_app.py,target=/tmp/install_local_app.py python3 /tmp/install_local_app.py /home/frappe/frappe-bench /tmp/site_blueprint_src
 
-FROM ${FRAPPE_IMAGE_PREFIX}/base:${BASE_TAG} AS backend
+# Installing an application only warns about an unmet version requirement; this refuses it.
+WORKDIR /home/frappe/frappe-bench
+RUN bench validate-dependencies
+
+FROM ${BASE_IMAGE} AS backend
 
 USER frappe
 
@@ -65,12 +64,15 @@ VOLUME [ \
 ]
 
 USER root
-# This entrypoint script link build assets of the image to the mounted sites volume at container initialization
-COPY resources/core/main-entrypoint.sh /usr/local/bin/entrypoint.sh
-RUN chmod 755 /usr/local/bin/entrypoint.sh
+# Keep the frontend in sync with the pinned frappe_docker even when the base image is older.
+COPY --from=frappe_docker resources/core/nginx/nginx-template.conf /templates/nginx/frappe.conf.template
+COPY --from=frappe_docker --chmod=755 resources/core/nginx/nginx-entrypoint.sh /usr/local/bin/nginx-entrypoint.sh
+COPY --from=frappe_docker resources/core/nginx/security_headers.conf /etc/nginx/snippets/security_headers.conf
 
-COPY resources/core/start.sh /usr/local/bin/start.sh
-RUN chmod 755 /usr/local/bin/start.sh
+# This entrypoint script link build assets of the image to the mounted sites volume at container initialization
+COPY --from=frappe_docker --chmod=755 resources/core/main-entrypoint.sh /usr/local/bin/entrypoint.sh
+COPY --from=frappe_docker resources/core/check-backend.js /usr/local/lib/check-backend.js
+COPY --from=frappe_docker --chmod=755 resources/core/start.sh /usr/local/bin/start.sh
 
 USER frappe
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]

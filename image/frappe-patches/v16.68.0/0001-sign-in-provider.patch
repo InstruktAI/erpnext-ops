@@ -1,5 +1,5 @@
 diff --git a/frappe/app.py b/frappe/app.py
-index 3e9b82f..0a4d6bf 100644
+index 06a049f..465f345 100644
 --- a/frappe/app.py
 +++ b/frappe/app.py
 @@ -21,7 +21,12 @@ import frappe.recorder
@@ -13,30 +13,28 @@ index 3e9b82f..0a4d6bf 100644
 +	handle_wellknown,
 +	is_oauth_metadata_enabled,
 +)
+ from frappe.mcp import access as mcp_access
  from frappe.middlewares import StaticDataMiddleware
  from frappe.permissions import handle_does_not_exist_error
- from frappe.utils import CallbackManager, cint, get_request_host, get_site_name
-@@ -329,9 +334,10 @@ def set_cors_headers(response):
- 
- 
+@@ -332,8 +337,8 @@ def set_cors_headers(response):
  def set_authenticate_headers(response: Response):
--	headers = {
--		"WWW-Authenticate": f'Bearer resource_metadata="{get_resource_url()}/.well-known/oauth-protected-resource"'
--	}
-+	resource_metadata_url = (
-+		get_mcp_resource_metadata_url() or f"{get_resource_url()}/.well-known/oauth-protected-resource"
-+	)
-+	headers = {"WWW-Authenticate": f'Bearer resource_metadata="{resource_metadata_url}"'}
- 	response.headers.update(headers)
- 
+ 	metadata_url = f"{get_resource_url()}/.well-known/oauth-protected-resource"
+ 	scope = ""
+-	if frappe.request.path == mcp_access.MCP_ENDPOINT and mcp_access.additional_roles():
+-		metadata_url += mcp_access.MCP_ENDPOINT
++	if mcp_metadata_url := get_mcp_resource_metadata_url():
++		metadata_url = mcp_metadata_url
+ 		scope = f', scope="{mcp_access.MCP_SCOPE}"'
+ 	response.headers["WWW-Authenticate"] = f'Bearer resource_metadata="{metadata_url}"{scope}'
  
 diff --git a/frappe/integrations/oauth2.py b/frappe/integrations/oauth2.py
-index 6234ce8..709183c 100644
+index 3de179a..1c95259 100644
 --- a/frappe/integrations/oauth2.py
 +++ b/frappe/integrations/oauth2.py
-@@ -1,8 +1,9 @@
- import datetime
+@@ -2,9 +2,10 @@ import datetime
  import json
+ import mimetypes
+ from pathlib import Path
 -from typing import Literal, cast
 -from urllib.parse import quote, urlencode, urlparse
 +from typing import Literal, TypedDict, cast
@@ -46,12 +44,11 @@ index 6234ce8..709183c 100644
  from oauthlib.oauth2 import FatalClientError, OAuth2Error
  from oauthlib.openid.connect.core.endpoints.pre_configured import Server as WebApplicationServer
  from pydantic import ValidationError
-@@ -34,6 +35,168 @@ ENDPOINTS = {
+@@ -37,6 +38,167 @@ ENDPOINTS = {
  	"introspection_endpoint": "/api/method/frappe.integrations.oauth2.introspect_token",
  }
  
-+MCP_ENDPOINT = "/api/v2/mcp"
-+MCP_PROTECTED_RESOURCE_PATH = f"/.well-known/oauth-protected-resource{MCP_ENDPOINT}"
++MCP_PROTECTED_RESOURCE_PATH = f"/.well-known/oauth-protected-resource{mcp_access.MCP_ENDPOINT}"
 +RESPONSE_PARAM_KEYS = frozenset({"code", "error", "access_token", "id_token"})
 +
 +
@@ -124,7 +121,7 @@ index 6234ce8..709183c 100644
 +def get_mcp_resource_metadata_url() -> str | None:
 +	try:
 +		request = getattr(frappe.local, "request", None)
-+		if request is None or request.path != MCP_ENDPOINT:
++		if request is None or request.path != mcp_access.MCP_ENDPOINT:
 +			return None
 +		if not _mcp_enabled():
 +			return None
@@ -215,7 +212,7 @@ index 6234ce8..709183c 100644
  
  def get_oauth_server():
  	if not getattr(frappe.local, "oauth_server", None):
-@@ -68,19 +231,32 @@ def approve(*args, **kwargs):
+@@ -71,19 +233,32 @@ def approve(*args, **kwargs):
  	r = frappe.request
  
  	try:
@@ -251,7 +248,7 @@ index 6234ce8..709183c 100644
  
  		frappe.local.response["type"] = "redirect"
  		frappe.local.response["location"] = uri
-@@ -100,7 +276,6 @@ def authorize(**kwargs):
+@@ -103,7 +278,6 @@ def authorize(**kwargs):
  		)
  
  	success_url = "/api/method/frappe.integrations.oauth2.approve?" + encode_params(sanitize_kwargs(kwargs))
@@ -259,7 +256,7 @@ index 6234ce8..709183c 100644
  
  	if frappe.session.user == "Guest":
  		# Force login, redirect to preauth again.
-@@ -112,10 +287,20 @@ def authorize(**kwargs):
+@@ -115,10 +289,20 @@ def authorize(**kwargs):
  	else:
  		try:
  			r = frappe.request
@@ -281,7 +278,7 @@ index 6234ce8..709183c 100644
  
  			skip_auth = frappe.db.get_value(
  				"OAuth Client",
-@@ -132,20 +317,25 @@ def authorize(**kwargs):
+@@ -135,20 +319,25 @@ def authorize(**kwargs):
  			)
  
  			if skip_auth or (get_oauth_settings().skip_authorization == "Auto" and unrevoked_tokens):
@@ -309,7 +306,7 @@ index 6234ce8..709183c 100644
  				# Show Allow/Deny screen.
  				response_html_params = frappe._dict(
  					{
-@@ -224,27 +414,29 @@ def openid_profile(*args, **kwargs):
+@@ -227,27 +416,29 @@ def openid_profile(*args, **kwargs):
  def get_openid_configuration():
  	response = Response()
  	response.mimetype = "application/json"
@@ -360,7 +357,7 @@ index 6234ce8..709183c 100644
  	return response
  
  
-@@ -333,7 +525,8 @@ def _get_authorization_server_metadata():
+@@ -347,7 +538,8 @@ def _get_authorization_server_metadata():
  		is an unsafe practice, so code is the only supported response type.
  	"""
  
@@ -370,7 +367,7 @@ index 6234ce8..709183c 100644
  	metadata = dict(
  		issuer=issuer,
  		authorization_endpoint=f"{issuer}{ENDPOINTS['authorization_endpoint']}",
-@@ -350,6 +543,9 @@ def _get_authorization_server_metadata():
+@@ -364,6 +556,9 @@ def _get_authorization_server_metadata():
  		code_challenge_methods_supported=["S256"],
  	)
  
@@ -380,17 +377,16 @@ index 6234ce8..709183c 100644
  	if frappe.get_cached_value("OAuth Settings", "OAuth Settings", "enable_dynamic_client_registration"):
  		metadata["registration_endpoint"] = f"{issuer}/api/method/frappe.integrations.oauth2.register_client"
  
-@@ -453,6 +649,13 @@ def _get_protected_resource_metadata():
- 	oauth_settings = cast(OAuthSettings, frappe.get_cached_doc("OAuth Settings", ignore_permissions=True))
- 	resource = get_resource_url()
- 	authorization_servers = [resource]
+@@ -469,7 +664,11 @@ def get_protected_resource_metadata():
+ 	response = Response()
+ 	response.mimetype = "application/json"
+ 	metadata = _get_protected_resource_metadata()
+-	if frappe.request.path == "/.well-known/oauth-protected-resource" + mcp_access.MCP_ENDPOINT:
 +	if (
 +		frappe.request.path == MCP_PROTECTED_RESOURCE_PATH
 +		and _mcp_enabled()
-+		and (trusted_issuer := _resolve_trusted_issuer()) is not None
++		and _resolve_trusted_issuer() is not None
 +	):
-+		resource = f"{trusted_issuer}{MCP_ENDPOINT}"
-+		authorization_servers = [trusted_issuer]
- 
- 	if oauth_settings.show_social_login_key_as_authorization_server:
- 		authorization_servers.extend(
+ 		metadata["resource"] += mcp_access.MCP_ENDPOINT
+ 		metadata["scopes_supported"] = [mcp_access.MCP_SCOPE]
+ 	response.data = frappe.as_json(metadata)

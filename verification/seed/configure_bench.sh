@@ -9,6 +9,9 @@ bench set-config -gp db_port 3306
 bench set-config -g redis_cache redis://redis-cache:6379
 bench set-config -g redis_queue redis://redis-queue:6379
 bench set-config -g redis_socketio redis://redis-queue:6379
+# The websocket server asks the bench who a connection belongs to, at this address.
+bench set-config -g webserver_host backend
+bench set-config -gp webserver_port 8000
 bench set-config -g mail_server mail
 bench set-config -gp mail_port 1025
 bench set-config -gp disable_mail_smtp_authentication 1

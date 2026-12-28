@@ -1,5 +1,5 @@
 diff --git a/frappe/client.py b/frappe/client.py
-index 03d3691..128728f 100644
+index 936d360..8df9945 100644
 --- a/frappe/client.py
 +++ b/frappe/client.py
 @@ -8,6 +8,7 @@ import frappe
@@ -103,10 +103,10 @@ index 03d3691..128728f 100644
  		doc = frappe.get_doc(doctype)  # single
  
 diff --git a/frappe/database/query.py b/frappe/database/query.py
-index 84e2331..77b2aed 100644
+index 9cc8580..76561db 100644
 --- a/frappe/database/query.py
 +++ b/frappe/database/query.py
-@@ -1027,8 +1027,11 @@ class Engine:
+@@ -1080,8 +1080,11 @@ class Engine:
  		if fieldname in OPTIONAL_FIELDS:
  			return
  
@@ -119,26 +119,3 @@ index 84e2331..77b2aed 100644
  		if not meta.get_permissions(parenttype=parent_doctype):
  			return
  
-diff --git a/frappe/desk/form/utils.py b/frappe/desk/form/utils.py
-index 2ed03c5..733be96 100644
---- a/frappe/desk/form/utils.py
-+++ b/frappe/desk/form/utils.py
-@@ -11,6 +11,7 @@ import frappe.desk.form.meta
- from frappe import _
- from frappe.core.doctype.file.utils import extract_images_from_html
- from frappe.desk.form.document_follow import _follow_document
-+from frappe.model import get_permitted_fields
- from frappe.query_builder.functions import IfNull
- 
- if TYPE_CHECKING:
-@@ -87,6 +88,10 @@ def get_next(
- 	sort_order: str = "desc",
- 	sort_field: str = "creation",
- ):
-+	frappe.has_permission(doctype, "read", value, throw=True)
-+	if sort_field not in get_permitted_fields(doctype, ignore_virtual=True):
-+		frappe.throw(_("You cannot sort by {0}").format(sort_field), frappe.PermissionError)
-+
- 	prev = int(prev)
- 	if not filters:
- 		filters = []

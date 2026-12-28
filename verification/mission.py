@@ -8,8 +8,10 @@ from pathlib import Path
 from typing import cast
 
 BASELINE = "baseline"
-BASELINE_DIRECTORY = Path(__file__).parent / "baseline"
+UPGRADE = "upgrade"
+CHECKED_IN = (BASELINE, UPGRADE)
 NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,30}")
+PINNED_IMAGE = re.compile(r"[a-z0-9./-]+:[\w.-]+@sha256:[0-9a-f]{64}")
 
 
 class MissionError(ValueError):
@@ -31,10 +33,23 @@ class Observation:
 
 
 @dataclass(frozen=True)
+class Upgrade:
+    """The published image the slot starts on, and who writes there what the upgrade must keep.
+
+    `driver` is the source of a pytest module, as for the mission itself.
+    """
+
+    image: str
+    driver: str
+
+
+@dataclass(frozen=True)
 class Mission:
     """A goal, who pursues it, and what must be true in the database afterwards.
 
     `driver` is the source of a pytest module that acts on the slot from outside.
+    With an `upgrade` it runs twice: on the previous image restored from its
+    backup, and on the candidate.
     `suite` holds pytest arguments that select tests the candidate itself carries.
     """
 
@@ -43,6 +58,7 @@ class Mission:
     driver: str
     suite: list[str]
     observations: list[Observation]
+    upgrade: Upgrade | None
 
 
 def _strings(value: object, field: str) -> list[str]:
@@ -81,20 +97,34 @@ def _observation(value: object) -> Observation:
     return Observation(tenant, _text(fields["sql"], "sql"), expect)
 
 
-def _baseline_handoff() -> dict[str, object]:
-    handoff: dict[str, object] = json.loads((BASELINE_DIRECTORY / "mission.json").read_text(encoding="utf-8"))
-    return {**handoff, "driver": (BASELINE_DIRECTORY / "driver.py").read_text(encoding="utf-8")}
+def _upgrade(value: object) -> Upgrade:
+    fields = _fields(value, "an upgrade", {"from", "driver"}, set())
+    image = _text(fields["from"], "from")
+    if not PINNED_IMAGE.fullmatch(image):
+        raise MissionError("'from' must name an image by tag and digest")
+    return Upgrade(image, _text(fields["driver"], "driver"))
+
+
+def load(name: str, missions: Path = Path(__file__).parent) -> dict[str, object]:
+    """Read a checked-in mission; its drivers are files beside it."""
+    directory = missions / name
+    handoff: dict[str, object] = json.loads((directory / "mission.json").read_text(encoding="utf-8"))
+    handoff["driver"] = (directory / "driver.py").read_text(encoding="utf-8")
+    if "upgrade" in handoff:
+        before = (directory / "before.py").read_text(encoding="utf-8")
+        handoff["upgrade"] = {**cast(dict[str, object], handoff["upgrade"]), "driver": before}
+    return handoff
 
 
 def parse(handoff: str) -> Mission:
-    """Read a mission from its JSON; the string "baseline" names the checked-in one."""
+    """Read a mission from its JSON; a string names a checked-in one."""
     try:
         value: object = json.loads(handoff)
     except json.JSONDecodeError as error:
         raise MissionError(f"the mission is not JSON: {error}") from error
-    if value == BASELINE:
-        value = _baseline_handoff()
-    fields = _fields(value, "a mission", {"name", "goal"}, {"driver", "suite", "observations"})
+    if isinstance(value, str) and value in CHECKED_IN:
+        value = load(value)
+    fields = _fields(value, "a mission", {"name", "goal"}, {"driver", "suite", "observations", "upgrade"})
     name = _text(fields["name"], "name")
     if not NAME.fullmatch(name):
         raise MissionError(f"'name' must match {NAME.pattern}")
@@ -107,7 +137,10 @@ def parse(handoff: str) -> Mission:
         driver=_text(fields.get("driver", ""), "driver"),
         suite=_strings(fields.get("suite", []), "suite"),
         observations=[_observation(observation) for observation in observations],
+        upgrade=_upgrade(fields["upgrade"]) if "upgrade" in fields else None,
     )
     if not mission.driver and not mission.suite:
         raise MissionError("a mission needs a 'driver', a 'suite' selection, or both")
+    if mission.upgrade and not mission.driver:
+        raise MissionError("an upgrade needs a 'driver' that proves what it keeps")
     return mission
