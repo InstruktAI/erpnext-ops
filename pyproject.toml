@@ -1,7 +1,7 @@
 [project]
 name = "erpnext-ops"
 version = "0"
-description = "ERP domain knowledge and the build of its Claude plugin"
+description = "ERP domain knowledge and the applications its sites run"
 requires-python = ">=3.12"
 dependencies = []
 
@@ -9,7 +9,6 @@ dependencies = []
 dev = [
   "ruff==0.17.5",
   "mypy==2.4.1",
-  "PyGithub==2.8.1",
   "pytest==9.2.0",
   "requests==2.34.2",
   "tenacity==9.2.1",

@@ -45,9 +45,7 @@ appropriate waiting or owner involvement under the relationship's mandate.
    capability; a failed send does not authorize switching channels silently.
 5. For an owner handoff, provide the work reference, missing contribution,
    consequence or deadline, prior attempts, and the question a personal
-   conversation needs to settle. Use the owner's configured communication route;
-   do not assume the platform's customer-session escalation command applies to
-   every business owner.
+   conversation needs to settle. Use the owner's configured communication route.
 6. Record what was attempted and its observed result against the native record.
    Preserve delivery uncertainty. Update the expected response and next
    contributor, using the applicable reminder or periodic attention mechanism.
@@ -74,7 +72,3 @@ appropriate waiting or owner involvement under the relationship's mandate.
   capability without claiming contact occurred.
 - **No response:** reassess the expectation and consequences under the mandate;
   do not repeat outreach mechanically or abandon the commitment.
-
-## See Also
-
-- [erpnext/procedure/operating-cycle](operating-cycle.md)

@@ -1,5 +1,5 @@
 # yaml-language-server: $schema=../../../.instrukt/schemas/domain-index.schema.json
-description: Operating ERPNext tenant sites, business records, or order-to-invoice workflows
+description: "Working in a company's ERPNext: customers, suppliers, leads, quotations, orders, deliveries, stock, invoices, payments, credit notes, refunds, overdue debt, period close, projects, hours worked, material taken or needed, absences and follow-ups. At a company that works with ERPNext, use for any request to record, change, correct, check or answer a question about its business or bookkeeping; when someone reports what a customer or supplier said, ordered, paid or received, the hours they worked or the material they took; and when they ask what you can do for them, even if ERPNext is not named. Use also to operate an ERPNext site itself"
 expanded:
   - erpnext/principle/operational-attention
   - erpnext/principle/business-input-traceability
@@ -9,8 +9,9 @@ expanded:
   - erpnext/concept/operation-model
   - erpnext/concept/multi-tenancy
   - erpnext/policy/operating-disciplines
+  - erpnext/spec/agent-surface
 listed:
+  - erpnext/concept/operating-state
   - erpnext/policy/documents-convention
   - erpnext/spec/access-profiles
-  - erpnext/spec/agent-surface
   - erpnext/spec/company-layout

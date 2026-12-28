@@ -1,5 +1,6 @@
 ---
 description: ERP procedures are composable business safeguards, not replacements for agent intelligence or live site metadata.
+visibility: local
 ---
 # Composable Business Procedures — Concept
 

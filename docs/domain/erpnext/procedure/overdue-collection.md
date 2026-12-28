@@ -24,7 +24,7 @@ approve.
 - The customer, invoice, current receivable, prior reminders, disputes, promises, and existing
   Dunning records have been resolved from native state.
 - Any interest, fee, escalation wording, and delivery channel are established business policy
-  or pass through `confirm-business-intent` before use.
+  or pass through `erpnext/procedure/confirm-business-intent` before use.
 
 ## Steps
 
@@ -66,7 +66,7 @@ pay remains a commitment; it never becomes a Payment Entry until receipt is true
 ### 5. Settle from the real receipt
 
 When money arrives against a Dunning with no interest or fee, compose
-`customer-receipt-allocation` against the overdue Sales Invoice. When the Dunning carries
+`erpnext/procedure/customer-receipt-allocation` against the overdue Sales Invoice. When the Dunning carries
 interest or a fee, create the Payment Entry through ERPNext's native Dunning payment flow so the
 receipt includes the full Dunning amount and its configured income treatment.
 

@@ -1,5 +1,6 @@
 ---
 description: Site-per-tenant ERPNext — Frappe sites as the isolation boundary, companies as accounting scopes inside a site, identities scoped to a site.
+visibility: local
 ---
 
 # ERP Multi-Tenancy — Concept

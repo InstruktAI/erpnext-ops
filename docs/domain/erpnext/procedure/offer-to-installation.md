@@ -6,7 +6,6 @@ activation_trigger: Use when a business needs to turn a lead, site discussion, o
 
 ## Required reads
 
-- [erpnext/concept/composable-business-procedures](../concept/composable-business-procedures.md)
 - [erpnext/concept/business-activity-trail](../concept/business-activity-trail.md)
 - [erpnext/policy/operating-disciplines](../policy/operating-disciplines.md)
 
@@ -46,7 +45,7 @@ When the customer accepts, use workflow commands to move from Quotation toward S
 Project work. Preserve the acceptance source and create follow-up for unresolved scheduling,
 site access, supplier timing, or installation prerequisites.
 
-When a received deposit secures the work, compose `customer-advance-to-invoice` from the
+When a received deposit secures the work, compose `erpnext/procedure/customer-advance-to-invoice` from the
 submitted Sales Order. A requested or promised deposit remains follow-up until receipt is true.
 
 ### 5. Handle procurement and stock carefully

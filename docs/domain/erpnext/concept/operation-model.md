@@ -1,5 +1,6 @@
 ---
 description: Standing ERP responsibility, coordinator and worker scopes, activation, and the boundary between agent judgment, TeleClaude execution, and native ERPNext operations.
+visibility: local
 ---
 
 # ERP Operation Model — Concept

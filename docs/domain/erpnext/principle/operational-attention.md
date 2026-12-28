@@ -60,4 +60,3 @@ without requiring agents to reconstruct the business from conversation alone.
 
 - [erpnext/principle/determinate-autonomy](determinate-autonomy.md)
 - [erpnext/principle/business-input-traceability](business-input-traceability.md)
-- [erpnext/concept/operation-model](../concept/operation-model.md)

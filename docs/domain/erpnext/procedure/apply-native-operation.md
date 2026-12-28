@@ -30,7 +30,7 @@ which status it reaches, which amounts and links it carries.
 
 ### 2. Establish whether it is already recorded
 
-Follow `resume-from-native-state`. When the event is already recorded, continue from
+Follow `erpnext/procedure/resume-from-native-state`. When the event is already recorded, continue from
 what exists instead of writing again.
 
 ### 3. Establish the target and preview
@@ -67,13 +67,13 @@ Every result is exactly one of these outcomes:
 
 | Result | Meaning | Next move |
 | --- | --- | --- |
-| The server reports success | The site accepted the change | Prove the effect with `prove-native-effect` before reporting it done |
+| The server reports success | The site accepted the change | Prove the effect with `erpnext/procedure/prove-native-effect` before reporting it done |
 | The server rejects the call's arguments | Nothing reached the site | Correct the input and return to step 3 |
 | The site refuses the request itself (authentication, permission, missing record, validation), or answers a transition without taking effect | The site refused; nothing changed | Read current state; never work around the refusal; follow the governing procedure's decision point or carry an open loop |
 | The site refuses because the record changed since it was read | Another party wrote in between; nothing changed | Read the record again and re-establish the expected effect from step 1 |
-| A failure after the site stored part of the change (a created document whose follow-up write was refused) | Part of the change is stored | Read the stored state; continue from the stored partial result with `resume-from-native-state`; never apply the same change again |
+| A failure after the site stored part of the change (a created document whose follow-up write was refused) | Part of the change is stored | Read the stored state; continue from the stored partial result with `erpnext/procedure/resume-from-native-state`; never apply the same change again |
 | Refusal because the effect already exists | The change was made before | Read back; when the stored state matches the expected effect, treat the step as done |
-| A failure whose outcome is unknown (timeout, transport failure, unexpected response, failed read-back) | The change may or may not have landed | Write nothing further until `resume-from-native-state` has settled the state |
+| A failure whose outcome is unknown (timeout, transport failure, unexpected response, failed read-back) | The change may or may not have landed | Write nothing further until `erpnext/procedure/resume-from-native-state` has settled the state |
 | Success on an operation the governing procedure says completes in the background | Accepted, not yet done | Record the expectation as a follow-up to re-check, and never repeat the write |
 
 The result's error text and any document reference it carries identify its row.

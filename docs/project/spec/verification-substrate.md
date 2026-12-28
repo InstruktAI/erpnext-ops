@@ -23,7 +23,8 @@ reaches.
 | --- | --- |
 | Tenant sites: `apps/site_blueprint/`, the bench image and its Frappe patches in `image/` | A disposable slot running the bench image built from the candidate, driven over https, with a separate read of the sites' databases |
 | Applications that work against a tenant site from outside | The same slot. The application runs in the driver container and reaches the site by its own name |
-| The Claude plugin: `docs/domain/erpnext/`, `skill/`, `tools/` | The plugin build and the vendor's validator in `make test`. No live run |
+| The operating knowledge and its skill: `docs/domain/erpnext/` | `instrukt docs skills --validate`, and a rendering in a disposable clone, installed with the vendor's plugin command and read for what it holds. No live run |
+| The released plugin and its catalog: `plugins/erpnext/`, `.claude-plugin/` | The vendor's validator in `make test`. No live run |
 | Project documents | `instrukt docs validate`, `instrukt docs render --check` and independent review. No live run |
 
 ### Execution host

@@ -79,7 +79,7 @@ active customer credit or advance rather than being silently treated as revenue.
 
 ## Recovery
 
-- Resume per `resume-from-native-state` from active Payment Entries, Advance Payment Ledger
+- Resume per `erpnext/procedure/resume-from-native-state` from active Payment Entries, Advance Payment Ledger
   Entries, GL entries, invoice advance rows, and the source order's per-row billed state.
 - If invoice creation or submission fails, leave the submitted advance intact and rebuild the
   invoice from the order only after resolving existing drafts and source links.
@@ -95,8 +95,8 @@ active customer credit or advance rather than being silently treated as revenue.
   mapper result as authoritative; never repair the derived field by writing it directly.
 - Returning the cash is a separate outbound payment event that cancellation never performs:
   preserve the original receipt, use ERPNext's native customer-credit or reverse-payment path
-  for the active balance, and prove the bank and customer ledgers per `prove-native-effect`.
-  Use `customer-credit-and-refund` only when a submitted invoice correction created the credit.
+  for the active balance, and prove the bank and customer ledgers per `erpnext/procedure/prove-native-effect`.
+  Use `erpnext/procedure/customer-credit-and-refund` only when a submitted invoice correction created the credit.
 
 ## Discipline
 
@@ -108,7 +108,6 @@ and prove the ledger after either completion or compensation.
 ## See Also
 
 - [erpnext/policy/operating-disciplines](../policy/operating-disciplines.md)
-- [erpnext/concept/composable-business-procedures](../concept/composable-business-procedures.md)
 - [erpnext/procedure/customer-invoice-and-payment](customer-invoice-and-payment.md)
 - [erpnext/procedure/customer-credit-and-refund](customer-credit-and-refund.md)
 - [erpnext/procedure/project-work-to-invoice](project-work-to-invoice.md)

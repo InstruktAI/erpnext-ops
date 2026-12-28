@@ -6,7 +6,6 @@ activation_trigger: Use when a business sells custom or batch-produced goods tha
 
 ## Required reads
 
-- [erpnext/concept/composable-business-procedures](../concept/composable-business-procedures.md)
 - [erpnext/concept/business-activity-trail](../concept/business-activity-trail.md)
 - [erpnext/policy/operating-disciplines](../policy/operating-disciplines.md)
 
@@ -41,7 +40,7 @@ Create or update the draft Quotation, Sales Order, Project, or Task structure th
 matches the company's operating model. Let the preview surface missing fields, links, and
 side effects.
 
-When a received deposit confirms the custom order, compose `customer-advance-to-invoice`
+When a received deposit confirms the custom order, compose `erpnext/procedure/customer-advance-to-invoice`
 from the submitted Sales Order. Keep a promised deposit as follow-up rather than recording
 cash that has not arrived.
 

@@ -49,7 +49,7 @@ and the staff record in `event_participants` (`reference_doctype` `Employee`). F
 set `all_day` and take the first and the last day as `starts_on` and `ends_on`. Part of a day
 is an entry of its own, with its times and without `all_day`. An absence that comes back is
 an entry for each time, not a repeating one. Automatic hours recognise the
-days someone is away by these fields (`erpnext/procedure/invite-to-automatic-hours`).
+days someone is away by these fields.
 
 Colleagues read the record (`erpnext/spec/access-profiles`). The period and the leave type
 say what they need. Write a reason only when the person wants it there, and never ask for
