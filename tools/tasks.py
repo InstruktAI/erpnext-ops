@@ -20,6 +20,7 @@ LINT_PATHS = (
     "apps/calendar_publisher",
     "image/install_local_app.py",
     "image/apply_frappe_patches.py",
+    "image/check_guarded_routes.py",
     "tests",
     "verification",
 )
