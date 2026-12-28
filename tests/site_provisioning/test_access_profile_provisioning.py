@@ -4645,33 +4645,62 @@ print(json.dumps({"actions": actions, "fields": fields}))
 """
 
 # A whitelisted function answers under every module that imports it, and a guard covers one path.
-_UNGUARDED_ROUTES_SCRIPT = """
-import ast, importlib, json
+_GUARDED_ROUTES_SCRIPT = """
+import ast, json
+from importlib.util import resolve_name
 from pathlib import Path
 
-guarded = set(frappe.get_hooks("override_whitelisted_methods"))
-upstream = {frappe.get_attr(path) for path in guarded}
-names = {function.__name__ for function in upstream}
-unguarded = set()
+
+def module_level(body):
+    for node in body:
+        yield node
+        for part in ("body", "orelse", "finalbody", "handlers"):
+            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                yield from module_level(getattr(node, part, []))
+
+
+guarded = set(frappe.get_hooks("override_whitelisted_methods", app_name="site_blueprint"))
+names = {path.rpartition(".")[2] for path in guarded}
+bound, links, stars = set(), [], []
 for app in ("frappe", "erpnext", "hrms"):
     root = Path(frappe.get_app_path(app))
     for source in root.rglob("*.py"):
         text = source.read_text(encoding="utf-8")
-        if not any(name in text for name in names):
-            continue
-        imported = {
-            alias.name for node in ast.walk(ast.parse(text)) if isinstance(node, ast.ImportFrom) for alias in node.names
-        }
-        if not imported & (names | {"*"}):
+        if not any(name in text for name in names) and "import *" not in text:
             continue
         parts = source.relative_to(root.parent).with_suffix("").parts
-        module = importlib.import_module(".".join(parts[:-1] if parts[-1] == "__init__" else parts))
-        unguarded |= {
-            f"{module.__name__}.{attribute}"
-            for attribute, value in vars(module).items()
-            if any(value is function for function in upstream)
-        } - guarded
-print(json.dumps(sorted(unguarded)))
+        package = parts[:-1]
+        module = ".".join(package if parts[-1] == "__init__" else parts)
+        for node in module_level(ast.parse(text).body):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                bound.add(f"{module}.{node.name}")
+            elif isinstance(node, ast.ImportFrom):
+                origin = resolve_name("." * node.level + (node.module or ""), ".".join(package))
+                for alias in node.names:
+                    if alias.name == "*":
+                        stars.append((module, origin))
+                    else:
+                        links.append((f"{module}.{alias.asname or alias.name}", f"{origin}.{alias.name}"))
+            elif isinstance(node, ast.Assign) and isinstance(node.value, ast.Name):
+                links += [
+                    (f"{module}.{target.id}", f"{module}.{node.value.id}")
+                    for target in node.targets
+                    if isinstance(target, ast.Name)
+                ]
+bound |= {route for route, _ in links}
+routes = set(guarded)
+while True:
+    more = {end for link in links if routes & set(link) for end in link}
+    more |= {
+        f"{module}.{route.rpartition('.')[2]}"
+        for module, origin in stars
+        for route in routes
+        if route.rpartition(".")[0] == origin
+    }
+    if more <= routes:
+        break
+    routes |= more
+print(json.dumps({"unguarded": sorted(routes - guarded), "gone": sorted(guarded - bound)}))
 """
 
 
@@ -4691,4 +4720,4 @@ def test_worker_reaches_only_what_was_accepted_for_the_installed_release(
     # The snapshot report stops a hundred lines after the first difference; a review needs all of them.
     print(json.dumps(reach, indent=1))
     assert reach == snapshot
-    assert json.loads(admin_client.run_site_python(_UNGUARDED_ROUTES_SCRIPT)) == []
+    assert json.loads(admin_client.run_site_python(_GUARDED_ROUTES_SCRIPT)) == {"unguarded": [], "gone": []}
