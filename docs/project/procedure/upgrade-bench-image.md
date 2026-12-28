@@ -68,10 +68,8 @@ previous release allowed the same is no reason to accept a line.
 ### 4. Give the release its number
 
 Advance `IMAGE_TAG`: major when a deployment has to change with the image, minor for new
-component versions or new behavior, patch for the rest
-(`project/erpnext-ops/adr/0008-the-bench-image-has-its-own-release-number`). In
-`verification/upgrade/mission.json`, start the upgrade from the release this one replaces, by
-tag and digest.
+component versions or new behavior, patch for the rest. In `verification/upgrade/mission.json`,
+start the upgrade from the release this one replaces, by tag and digest.
 
 ### 5. Run the upgrade
 

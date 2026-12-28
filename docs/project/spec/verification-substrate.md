@@ -132,10 +132,7 @@ execution takes a credential.
   upgraded, and the same suite. A third job compares the image with the one on
   the default branch and fails when it changed without a new release number, or
   when the upgrade does not start from the release it replaces
-  (`project/erpnext-ops/procedure/upgrade-bench-image`). Before release `1.0.0`
-  the default branch names no numbered release. For that one the job proves that
-  the mission's tag and digest belong together, and the reviewer compares the
-  tag with the image the default branch publishes.
+  (`project/erpnext-ops/procedure/upgrade-bench-image`).
 <!-- /planned-change:refresh-erpnext-stack-image -->
 - **Dispatch on the default branch:** that branch's harness against
   `candidate_ref` and `candidate_sha`. The run refuses a commit that is not on
