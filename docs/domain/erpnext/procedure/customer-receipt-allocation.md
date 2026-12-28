@@ -51,7 +51,7 @@ Before submission, require:
   deductions or exchange adjustments; and
 - the customer, accounts, currency, posting date, and external reference match the receipt.
 
-Compose `customer-payment-difference` when an approved bank fee or loss makes the actual bank
+Compose `erpnext/procedure/customer-payment-difference` when an approved bank fee or loss makes the actual bank
 receipt smaller than the invoice allocation. An unexplained short payment remains outstanding.
 
 ### 4. Submit and prove the result
@@ -84,12 +84,12 @@ remaining credit afterwards.
 
 ## Recovery
 
-- On a lost Payment Entry response, compose `resume-from-native-state`: the receipt resolves
+- On a lost Payment Entry response, compose `erpnext/procedure/resume-from-native-state`: the receipt resolves
   by its external reference and stored reference rows.
 - If an allocation is wrong and no downstream action consumed it, cancel the invoice-linked
   Payment Entry before correcting or cancelling its invoice. Re-read all invoice outstanding
   amounts before replaying.
-- A correction is proven per `prove-native-effect`; a real refund is a separate outbound
+- A correction is proven per `erpnext/procedure/prove-native-effect`; a real refund is a separate outbound
   payment event that cancellation never performs.
 - Never turn an excess receipt into a larger invoice allocation, write-off, or revenue merely
   to make the difference disappear.

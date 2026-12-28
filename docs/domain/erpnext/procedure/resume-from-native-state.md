@@ -69,7 +69,7 @@ reference creates a parallel record. None of these is a way to resume.
   the event carries and by the native timeline of the source document before
   concluding the event is unrecorded.
 - If two records represent the same event, stop; correcting the duplicate is a
-  reversal with its own dependency order, proven per `prove-native-effect`.
+  reversal with its own dependency order, proven per `erpnext/procedure/prove-native-effect`.
 
 ## Discipline
 

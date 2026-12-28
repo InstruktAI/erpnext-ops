@@ -68,10 +68,10 @@ invoice or carrying the same external payment reference before invoking the nati
 mapper. Preview the mapped payment, verify its party, bank or cash account, amount, allocation,
 and invoice reference, then apply and submit it.
 
-Compose `customer-receipt-allocation` when the receipt is partial, settles several invoices,
+Compose `erpnext/procedure/customer-receipt-allocation` when the receipt is partial, settles several invoices,
 or exceeds the current outstanding amount.
 
-Compose `customer-early-payment-discount` when the invoice's accepted payment schedule grants a
+Compose `erpnext/procedure/customer-early-payment-discount` when the invoice's accepted payment schedule grants a
 discount for receipt by a stated date. Eligibility is established from the actual receipt date
 before mapping; it is never manufactured from a short payment.
 
@@ -79,7 +79,7 @@ Read the invoice and payment back. A fully paid invoice must report zero outstan
 paid status. Its receivable debit and the payment's receivable credit must net to zero, while
 the payment posts the received amount to the intended bank or cash account.
 
-When the due date passes while a balance remains, compose `overdue-collection`. Never create a
+When the due date passes while a balance remains, compose `erpnext/procedure/overdue-collection`. Never create a
 Payment Entry merely to close a Dunning or make the invoice appear settled.
 
 ## Outputs
@@ -91,7 +91,7 @@ Payment Entry merely to close a Dunning or make the invoice appear settled.
 
 ## Recovery
 
-- On a lost create or mapper response, compose `resume-from-native-state`: an invoice
+- On a lost create or mapper response, compose `erpnext/procedure/resume-from-native-state`: an invoice
   resolves by its source links and outside reference, a payment by its invoice link and
   external reference.
 - If tax rows or totals are absent or wrong, correct the draft and re-read it before submission.
@@ -103,9 +103,9 @@ Payment Entry merely to close a Dunning or make the invoice appear settled.
 ## Discipline
 
 An invoice is not proven because its grand total looks plausible, and a payment is not proven
-because a mapper returned a document. Verification composes `prove-native-effect`: stored document
+because a mapper returned a document. Verification composes `erpnext/procedure/prove-native-effect`: stored document
 state, native links, and balanced ledger entries. Resumption composes
-`resume-from-native-state`, never the last command an agent remembers running.
+`erpnext/procedure/resume-from-native-state`, never the last command an agent remembers running.
 
 ## See Also
 
