@@ -1,0 +1,40 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["github>InstruktAI/workflows//renovate/default#v1", ":dependencyDashboard"],
+  "customManagers": [
+    {
+      "description": "The marked pins of the ERPNext image.",
+      "customType": "regex",
+      "managerFilePatterns": ["/^image/docker-bake\\.hcl$/"],
+      "matchStrings": [
+        "# renovate: datasource=git-refs depName=(?<depName>\\S+) branch=(?<currentValue>\\S+)\\nvariable \"\\w+\" \\{\\n  default = \"(?<currentDigest>[0-9a-f]{40})\"",
+        "# renovate: datasource=(?<datasource>docker|github-tags) depName=(?<depName>\\S+)\\nvariable \"\\w+\" \\{\\n  default = \"(?:[\\w./-]+:)?(?<currentValue>v[^\"@]+)(?:@(?<currentDigest>sha256:[0-9a-f]{64}))?\""
+      ],
+      "datasourceTemplate": "{{#if datasource}}{{{datasource}}}{{else}}git-refs{{/if}}"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "One image, one pull request. It stays open until an agent has carried the update through.",
+      "matchFileNames": ["image/docker-bake.hcl"],
+      "groupName": "ERPNext image",
+      "groupSlug": "erpnext-image",
+      "automerge": false,
+      "prBodyNotes": [
+        "This update is unfinished: it needs a new image release, patches for the new Frappe version and a review of what the new versions open to a Worker. `instrukt docs get project/erpnext-ops/procedure/upgrade-bench-image --closure` carries it through on this branch."
+      ]
+    },
+    {
+      "description": "A branch head has no release date to wait for.",
+      "matchDatasources": ["git-refs"],
+      "minimumReleaseAge": null
+    },
+    {
+      "description": "The verification slot runs the database and cache series the sites run; a new series starts with their deployment.",
+      "matchFileNames": ["verification/docker-compose.verify.yml"],
+      "matchPackageNames": ["mariadb", "redis"],
+      "matchUpdateTypes": ["major", "minor"],
+      "enabled": false
+    }
+  ]
+}
