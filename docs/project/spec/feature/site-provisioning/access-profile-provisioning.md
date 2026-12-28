@@ -107,9 +107,9 @@ Scenario: Worker views shared site-work context and records own work without see
   And payroll, bank, private HR, material request price, and financial or valuation rate fields are hidden from the worker while remaining visible to a Company Admin login
 ```
 
-### UC-APP6:
-
 <!-- planned-change:refresh-erpnext-stack-image -->
+
+### UC-APP6:
 
 ```gherkin
 Scenario Outline: Worker is refused unauthorized reads, edits, financial access, and login renaming
@@ -130,6 +130,8 @@ Scenario Outline: Worker is refused unauthorized reads, edits, financial access,
 ```
 
 <!-- change:refresh-erpnext-stack-image -->
+
+### UC-APP6:
 
 ```gherkin
 Scenario Outline: Worker is refused unauthorized reads, edits, financial access, and login renaming
@@ -175,9 +177,9 @@ Scenario: Stock valuation and cost helpers withhold cost rates from a Worker whi
   And Company Admin, stock and purchase roles, and System Manager logins receive the item's current valuation and cost rates from those same helpers
 ```
 
-### UC-APP9:
-
 <!-- planned-change:refresh-erpnext-stack-image -->
+
+### UC-APP9:
 
 ```gherkin
 Scenario: Stock-value, item-detail, and customer-detail helpers refuse a Worker while keeping privileged values and supplier lookups usable
@@ -189,6 +191,8 @@ Scenario: Stock-value, item-detail, and customer-detail helpers refuse a Worker 
 ```
 
 <!-- change:refresh-erpnext-stack-image -->
+
+### UC-APP9:
 
 ```gherkin
 Scenario: Stock-value, item-detail, customer-detail, and project-costing helpers refuse a Worker while keeping privileged values and supplier lookups usable
