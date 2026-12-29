@@ -1,5 +1,5 @@
 ---
-description: Evening round that asks in each customer's channel what got done on the jobs planned that day and what is left.
+description: Evening round that asks in each customer's channel what got done that day and what is left.
 visibility: local
 default_schedule: '0 19 * * *'
 default_catch_up: skip
@@ -7,56 +7,27 @@ default_catch_up: skip
 
 # Ask About the Day — Procedure
 
-## Required reads
-
-- [erpnext/spec/agent-surface](../spec/agent-surface.md)
-- [erpnext/policy/operating-disciplines](../policy/operating-disciplines.md)
-
 ## Goal
 
-At the end of a working day the job itself says what got done and what is left, from the people
-who did it. One message a day per customer is enough for that. What is planned, people read in
-the calendar and on the job; this round does not send it to them.
+Every job worked on today says in ERPNext what got done and what is left.
 
 ## Preconditions
 
-- The company turned the round on. It reads ERPNext with the company's own login and changes
-  nothing there.
-- Each customer with planned work has a channel inside the company, with the agent in it.
+- The company turned the round on, and it reads ERPNext with the company's own login.
 
 ## Steps
 
-### 1. Find the jobs of the day
-
-Take today in the company's time zone. Read the open projects and tasks that are planned for
-today and are work on a job, with their customer and the people assigned to them. A day without
-any ends the round. A deadline or an office task is not a job of the day.
-
-### 2. Ask in the customer's channel
-
-Post one message in the channel of each customer with a job today. Name the jobs, address the
-people assigned to them, and ask what got done, what is left, and what is missing for next time.
-Say what the job already records for today, so nobody repeats it. Link each job. Keep hours,
-prices and anything personal out of it.
-
-Look first whether today's question is there already, and post it once.
-
-The round ends with the question. The agent that is answered puts the answer on the job
-(`erpnext/procedure/keep-the-plan-true`).
+1. Read the projects and tasks planned for today that are work on a job, with their customer and
+   the people assigned.
+2. Post one message in each of those customers' channels: name the jobs and the people, and ask
+   what got done, what is left and what is missing. The plan itself is in the calendar and is not
+   sent.
 
 ## Outputs
 
-- One question per customer channel for the jobs of the day.
+- One question a day per customer with a job that day.
 
 ## Recovery
 
-- **A customer has no channel, or the agent is not in it:** tell the company's administrators
-  which one. Post the question nowhere else.
-- **Nobody answers:** the job keeps the state it had. The next working day's question names it as
-  still open.
-- **It is unclear whether the question was posted:** read the channel before posting again.
-
-## See Also
-
-- [erpnext/procedure/propose-hours-from-locations](propose-hours-from-locations.md)
-- [erpnext/procedure/project-work-to-invoice](project-work-to-invoice.md)
+- **A customer has no channel, or the agent is not in it:** tell the company's administrators, and
+  post nowhere else.
