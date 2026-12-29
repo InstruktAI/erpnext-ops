@@ -1,5 +1,5 @@
 ---
-description: Evening round that asks in each customer's channel what got done on the jobs planned that day and what is left, and how the answers get onto the job.
+description: Evening round that asks in each customer's channel what got done on the jobs planned that day and what is left.
 visibility: local
 default_schedule: '0 19 * * *'
 default_catch_up: skip
@@ -10,7 +10,6 @@ default_catch_up: skip
 ## Required reads
 
 - [erpnext/spec/agent-surface](../spec/agent-surface.md)
-- [erpnext/concept/business-activity-trail](../concept/business-activity-trail.md)
 - [erpnext/policy/operating-disciplines](../policy/operating-disciplines.md)
 
 ## Goal
@@ -42,21 +41,12 @@ prices and anything personal out of it.
 
 Look first whether today's question is there already, and post it once.
 
-### 3. Put the answers on the job
-
-The agent that is answered in the channel records what a person says as a note on the task or
-project, under that person's own login, with who said it. It completes a task when the person
-says it is finished and may change it, and otherwise asks whoever runs the job to confirm.
-Material that is missing becomes a material request (`erpnext/procedure/record-material-request`).
-Work that is left stays open; when it needs another day, whoever plans decides which.
-
-Two people who report the same result report it once. Where they differ, ask them about that
-point. Hours have a round of their own (`erpnext/procedure/record-work-hours`), and hours alone
-say nothing about what got finished.
+The round ends with the question. The agent that is answered puts the answer on the job
+(`erpnext/procedure/keep-the-plan-true`).
 
 ## Outputs
 
-- One question per customer channel for the jobs of the day, and the answers on those jobs.
+- One question per customer channel for the jobs of the day.
 
 ## Recovery
 
