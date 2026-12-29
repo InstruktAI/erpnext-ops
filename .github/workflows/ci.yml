@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   ci:
-    uses: InstruktAI/workflows/.github/workflows/ci-python.yml@v1
+    uses: InstruktAI/workflows/.github/workflows/ci-python.yml@11303ae315b6f8be4397ef9ba9ab69407e2c069a # v1.3.1
     with:
       # The delivery checks run in delivery.yml, which picks the ones a change owes.
       run-e2e: false
