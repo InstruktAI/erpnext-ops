@@ -55,11 +55,7 @@ It does not own business-domain access semantics (`erpnext/spec/access-profiles`
   - **Advances with every change:** A change to the image or the blueprint has a higher number than the release on `main`, and its upgrade is tried from that release.
   - **Published once:** A published number keeps its contents. Publishing stops when the number exists with another image.
   - **Traceable:** The labels name this repository, the exact commit, the release number, the versions inside and the base image. The publisher reads them back by digest and compares the commit with the one the builder recorded in the provenance.
-<!-- planned-change:scope-erpnext-verification -->
-- **Lifecycle:** Built and tried on every pull request that changes it, published from `main`, and promoted by the deployment that runs it (`project/erpnext-ops/procedure/upgrade-bench-image`).
-<!-- change:scope-erpnext-verification -->
 - **Lifecycle:** Built and tried before delivery under `project/erpnext-ops/spec/verification-substrate`, published from `main` and promoted by the deployment that runs it (`project/erpnext-ops/procedure/upgrade-bench-image`).
-<!-- /planned-change:scope-erpnext-verification -->
 ### Domain events emitted
 
 None.

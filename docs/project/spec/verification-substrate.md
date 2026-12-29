@@ -19,15 +19,6 @@ reaches.
 
 ### Surfaces and their cheapest honest oracle
 
-<!-- planned-change:scope-erpnext-verification -->
-| Surface | Oracle |
-| --- | --- |
-| Tenant sites: `apps/site_blueprint/`, the bench image and its Frappe patches in `image/` | A disposable slot running the bench image built from the candidate, driven over https, with a separate read of the sites' databases |
-| Applications that work against a tenant site from outside | The same slot. The application runs in the driver container and reaches the site by its own name |
-| The operating knowledge and its skill: `docs/domain/erpnext/` | `instrukt docs skills --validate`, and a rendering in a disposable clone, installed with the vendor's plugin command and read for what it holds. No live run |
-| The released plugin and its catalog: `plugins/erpnext/`, `.claude-plugin/` | The vendor's validator in `make test`. No live run |
-| Project documents | `instrukt docs validate`, `instrukt docs render --check` and independent review. No live run |
-<!-- change:scope-erpnext-verification -->
 | Surface | Oracle |
 | --- | --- |
 | Tenant sites: `apps/site_blueprint/`, the bench image and its Frappe patches in `image/` | A disposable slot running the bench image built from the candidate, driven over https, with a separate read of the sites' databases |
@@ -36,20 +27,9 @@ reaches.
 | The operating knowledge and its skill: `docs/domain/erpnext/` | `instrukt docs skills --validate`, and a rendering in a disposable clone, installed with the vendor's plugin command and read for what it holds. No live run |
 | The released plugin and its catalog: `plugins/erpnext/`, `.claude-plugin/` | The vendor's validator in `make test`. No live run |
 | Project documents | `instrukt docs validate`, `instrukt docs render --check` and independent review. No live run |
-<!-- /planned-change:scope-erpnext-verification -->
 
 ### Execution host
 
-<!-- planned-change:scope-erpnext-verification -->
-`execution_host: ci`, in the workflow `.github/workflows/verify.yml`. The
-default runner has the architecture the sites run on. Another Linux runner with
-Docker is chosen by its label alone. The same command runs a slot on a computer
-with Docker, for building a mission or finding a failure:
-
-```sh
-uv run --frozen python -m verification
-```
-<!-- change:scope-erpnext-verification -->
 `execution_host: ci` in `.github/workflows/verify.yml`. Use the sites'
 architecture for live checks. A Linux runner with Docker needs only its label.
 
@@ -64,7 +44,6 @@ Use a local slot to answer a specific question while building a mission or
 reproducing a failure. Pass the focused mission to
 `uv run --frozen python -m verification --mission '<json>'`. The unqualified
 command runs the complete baseline.
-<!-- /planned-change:scope-erpnext-verification -->
 
 ### Isolation and concurrency
 
@@ -97,15 +76,6 @@ previous release. That image and every other one is pinned by digest.
 
 ### Seeding
 
-<!-- planned-change:scope-erpnext-verification -->
-`verification/seed/` creates two companies, each on its own site, with different
-countries, currencies and time zones. It follows
-`project/erpnext-ops/procedure/company-site-setup`: the native setup wizard
-first, then the settings that let agents connect, then the site blueprint. Each
-site gets one person with the `Company Admin` profile. Steps that can report
-success without effect are read back. Mail goes to a mailbox inside the slot,
-which the driver can read.
-<!-- change:scope-erpnext-verification -->
 A focused mission can ask for only the first site. Use it when that site
 alone can show the outcome. A cross-site claim needs both independent sites.
 Missions that omit the choice retain both sites. Upgrades always need both.
@@ -117,7 +87,6 @@ settings and blueprint are applied. Each company has a person with the
 `Company Admin` profile. The two companies differ in country, currency and
 time zone. Steps that can report success without effect are read back.
 The driver can read mail in the slot's own mailbox.
-<!-- /planned-change:scope-erpnext-verification -->
 
 ### Missions
 
@@ -147,20 +116,6 @@ execution takes a credential.
 
 ### Runs and evidence
 
-<!-- planned-change:scope-erpnext-verification -->
-- **Pull request:** the checked-in missions at the pull request's head commit.
-  `baseline` is one person's first day at a fresh company and the whole
-  integration suite. `upgrade` is a company at work on the previous release,
-  upgraded, and the same suite. A third job compares the image with the one on
-  the default branch and fails when it changed without a new release number, or
-  when the upgrade does not start from the release it replaces
-  (`project/erpnext-ops/procedure/upgrade-bench-image`).
-- **Dispatch on the default branch:** that branch's harness against
-  `candidate_ref` and `candidate_sha`. The run refuses a commit that is not on
-  the named branch. A candidate that changes the harness itself is also dispatched on
-  its own branch, as `sdlc/procedure/lifecycle/work/verify` describes for a
-  candidate that modifies the verification workflow.
-<!-- change:scope-erpnext-verification -->
 **Work in progress.** Intermediate todo pull requests get fast checks and
 the image release check for image changes. Their eventual integration candidate
 carries the delivery checks. A branch name alone is insufficient evidence
@@ -198,7 +153,6 @@ checks. A skipped work-branch job cannot supply a delivery result, even
 on the same commit: a work branch that left its checks to integration
 reports under another name. A pull request from a fork runs none of them
 and fails `delivery`.
-<!-- /planned-change:scope-erpnext-verification -->
 
 The public run log is the raw evidence. That holds while the workflow's token
 only reads the repository, the workflow uses no secret, and all data is
