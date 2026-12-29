@@ -71,4 +71,5 @@ markers = [
   "spec(spec_id, use_case): binds a test to a feature spec use case",
   "functional: runs in-process functional tests without external sandbox dependencies",
   "integration: runs end-to-end verification against a dedicated sandbox site",
+  "process: runs a built release in real subprocesses, one test at a time, at delivery",
 ]

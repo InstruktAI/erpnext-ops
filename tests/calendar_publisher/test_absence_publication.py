@@ -2008,7 +2008,7 @@ def _install_verified_release_in_isolated_venv(archive_path: Path, *, dest_root:
     return entrypoint
 
 
-@pytest.mark.functional
+@pytest.mark.process
 @pytest.mark.spec(SPEC_ID, "UC-CP9")
 def test_unchanged_verified_release_operates_across_two_isolated_synthetic_companies(
     tmp_path: Path,
