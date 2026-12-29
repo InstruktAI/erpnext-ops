@@ -90,6 +90,8 @@ description: Disciplines for agents acting on ERPNext site data through the site
   without the fields the document type does not have and reports no error. The agent
   composes a write from the live document type and compares the stored record with its
   intent. ERPNext remains the authority on validation, permissions, and transactions.
+- **Give every project and task its type and dates.** ERPNext saves them without and reports
+  nothing, and the calendar then leaves them out.
 - **Write against what was read.** A change or a submission carries the version of the
   record the agent reviewed. ERPNext then refuses it when another party changed the record
   in between, where an unmarked write replaces their change or submits a draft nobody

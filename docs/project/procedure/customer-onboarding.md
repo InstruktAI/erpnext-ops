@@ -41,6 +41,7 @@ gave.
 | In which country does it operate? | Country |
 | Does it have people who do its work and report it themselves? | Has workers |
 | Does it work on location? | Works on location |
+| Does it plan work for its people on set days? | Plans jobs |
 | Which document storage does it use, and does it already have a structure there? | Document storage, document mapping |
 | Which system issues its legal invoices and carries its statutory books? | Legal invoicing |
 
@@ -53,6 +54,7 @@ gave.
 | Country | The country, currency and formats the site is set up with (step 3) |
 | Has workers | Staff administration is declared for the site; workers receive the site's `Worker` access (`erpnext/spec/access-profiles`) |
 | Works on location | Projects carry a place field; where the documents convention applies, the place is part of a folder's name (`erpnext/policy/documents-convention`); each new person is asked what their colleagues should be able to tell a medic (`erpnext/procedure/add-a-person`) |
+| Plans jobs | A calendar for the team and one for those who run the company are proposed, previewed and turned on (`company/procedure/onboarding/calendars`, `project/erpnext-ops/procedure/calendar-publisher-operations`). Each customer with work gets a channel (`company/principle/working-in-the-open`). The evening round that asks what got done is offered with the other routines (`erpnext/procedure/ask-about-the-day`). Work appears in a calendar once its project or task has a type and both dates, so the company hears that these are filled in when a job is planned |
 | Document storage, document mapping | Customers and projects carry a link field to their documents folder; the outcome of the document mapping is recorded (`erpnext/policy/documents-convention`) |
 | Legal invoicing in another system | ERPNext's standard chart of accounts; invoices and payments stay closed in the company's statement until how the two systems work together is settled |
 | Legal invoicing in ERPNext | The chart is decided with the company's accountant (`project/erpnext-ops/policy/chart-before-booking`) |
@@ -78,6 +80,12 @@ rather than repeating the generic access profiles already owned by the `erpnext`
 (`erpnext/principle/role-based-access`, `erpnext/spec/access-profiles`), and end it with
 where it is kept and who changes it: the system administrator, on a wish recorded as a to-do
 (`general/principle/priming`).
+
+Create the company's task types before its first task. ERPNext comes with project types and
+without task types, so until then no task can have one. Two are enough to begin with: work on a
+job, which the whole team may see, and office work, which concerns those who run the company.
+Where the task form gets a default, it is office work, so that a task nobody classified stays
+with the smaller audience (`erpnext/spec/calendar-projection`).
 
 Create the company's getting-started project in ERPNext with one open task per step still
 ahead, in order (`erpnext/procedure/orient-a-person`).
