@@ -1,5 +1,5 @@
 ---
-source_sha256: 3dfe2f61e8cc7258f33dc9c52458d68841d06a198d6475ea5cc82c8d55749ef2
+source_sha256: c118bd2a7f273d0f4e2817ffa76e8f4f04447d19f5c3ad186f461577b572153c
 model: claude-opus-5-6
 ---
 - scope = all agent operations against ERPNext sites.
@@ -42,6 +42,9 @@ model: claude-opus-5-6
 - MUST proceed with submission when determined event calls for it.
 - MUST state intended master change -> write -> read back -- masters have no draft.
 - MUST compose writes from live document type and compare stored record to intent -- server silently drops unknown fields; ERPNext owns validation, permissions and transactions.
+- MUST give every project and task it creates its type (from those the site has, by what the work is), company, known start and end, and a task the project it belongs to -- ERPNext saves them without and reports nothing, and the work is missing from everything that selects by them, such as a calendar.
+- MUST ask once for an unknown date | say the work stays unplanned until there is one.
+- MUST complete such a record when coming across one in its work.
 - MUST have reviewers inspect read-back for each write and preview for submission.
 - MUST carry reviewed version on change or submission so ERPNext refuses concurrent changes.
 - MUST read immediately before cancellation and cancel only reviewed state -- cancellation cannot carry version.

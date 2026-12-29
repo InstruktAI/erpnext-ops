@@ -79,6 +79,11 @@ rather than repeating the generic access profiles already owned by the `erpnext`
 where it is kept and who changes it: the system administrator, on a wish recorded as a to-do
 (`general/principle/priming`).
 
+Create the company's task types before its first task. ERPNext comes with project types and
+without task types, so until then no task can have one. Two are enough to begin with: work on a
+job, which the whole team may see, and office work, which concerns those who run the company.
+Set the first as the default of `Type` on the task form.
+
 Create the company's getting-started project in ERPNext with one open task per step still
 ahead, in order (`erpnext/procedure/orient-a-person`).
 
