@@ -228,7 +228,6 @@ Scenario: A Worker's hours carry the configured rates and the hours worked, what
   And rates that a Company Admin set on a draft stay when the worker corrects its hours and submits it
 ```
 
-<!-- planned:calendar-task-crew-and-work-site -->
 ### UC-APP15:
 
 ```gherkin
@@ -241,7 +240,6 @@ Scenario: Company admin plans a crew and a work site, and only what the company 
   And the street, the contact number, the surnames and the logins are in no answer
   And an identity whose grant permits neither receives the same planned interval without them
 ```
-<!-- /planned:calendar-task-crew-and-work-site -->
 
 ## Known caveats
 

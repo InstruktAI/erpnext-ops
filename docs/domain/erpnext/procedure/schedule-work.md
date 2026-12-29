@@ -1,8 +1,6 @@
 ---
 description: Record who is expected at which work site and when, as one dated task per interval, and keep that plan correct when the crew, the place or the time changes.
 activation_trigger: Use when a person says who goes to which job or visit and when, wants to move or cancel planned work or change its crew or place, or when anyone asks who works where.
-delivered_by:
-  - calendar-task-crew-and-work-site
 ---
 
 # Schedule Work — Procedure

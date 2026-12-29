@@ -29,20 +29,12 @@ can resolve a blocker. A change to the plan leaves one current account of the jo
 
 ### 1. Find the confirmed plan
 
-<!-- planned-change:calendar-task-crew-and-work-site -->
-Use the company's local date and working calendar. Read the next working day's
-approved plan from the projects and tasks, including changes since the last round.
-Check the customer, job, planned interval, site and confirmed crew. A deadline,
-time entry or general assignment alone does not establish a site visit.
-Keep unscheduled work available for questions without putting it on the plan.
-<!-- change:calendar-task-crew-and-work-site -->
 Use the company's local date and working calendar. Read the next working day's
 approved plan from the projects and tasks, including changes since the last round.
 Check the customer, job, planned interval, site and confirmed crew. Interval, site and
 crew are those on the task (`erpnext/procedure/schedule-work`). A deadline, time entry
 or general assignment alone does not establish a site visit.
 Keep unscheduled work available for questions without putting it on the plan.
-<!-- /planned-change:calendar-task-crew-and-work-site -->
 
 ### 2. Establish what remains
 

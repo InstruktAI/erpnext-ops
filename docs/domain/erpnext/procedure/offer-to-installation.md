@@ -41,16 +41,10 @@ and linked follow-ups before applying.
 
 ### 4. Convert accepted work
 
-<!-- planned-change:calendar-task-crew-and-work-site -->
-When the customer accepts, use workflow commands to move from Quotation toward Sales Order or
-Project work. Preserve the acceptance source and create follow-up for unresolved scheduling,
-site access, supplier timing, or installation prerequisites.
-<!-- change:calendar-task-crew-and-work-site -->
 When the customer accepts, use workflow commands to move from Quotation toward Sales Order or
 Project work. Preserve the acceptance source and create follow-up for unresolved scheduling,
 site access, supplier timing, or installation prerequisites. Once it is agreed who installs
 when, plan it (`erpnext/procedure/schedule-work`).
-<!-- /planned-change:calendar-task-crew-and-work-site -->
 
 When a received deposit secures the work, compose `erpnext/procedure/customer-advance-to-invoice` from the
 submitted Sales Order. A requested or promised deposit remains follow-up until receipt is true.

@@ -86,11 +86,6 @@ company's choice; there is no silent default.
   out, so a calendar never receives its own entries back.
 - **Unpaid is what ERPNext still shows open:** A payment that names an instalment settles that
   one. Any other settlement counts towards the oldest instalments first.
-<!-- planned-change:calendar-task-crew-and-work-site -->
-- **Permitted content:** A generic label for the kind, plus only the details and link the grant
-  permits. To-do text, event descriptions, notes, contact details and hold reasons never leave
-  ERPNext.
-<!-- change:calendar-task-crew-and-work-site -->
 - **Permitted content:** A generic label for the kind, plus only the details and link the grant
   permits. To-do text, event descriptions, notes, contact details, street addresses and hold
   reasons never leave ERPNext.
@@ -104,7 +99,6 @@ company's choice; there is no silent default.
 - **A crew is shown whole or not at all:** A crew member without an approved display name, or
   on the staff of another accounting `Company`, halts that source, so that an incomplete crew
   is never read as the full one.
-<!-- /planned-change:calendar-task-crew-and-work-site -->
 - **Restricted readers:** Financial entries and assignments reach only a calendar whose readers
   are all authorised by the grant.
 - **Identity follows the record:** Moving a record moves its entry. An amended document is a new
@@ -116,18 +110,12 @@ company's choice; there is no silent default.
   External all-day projections preserve inclusive days through exclusive provider end dates
   (one calendar day after the final inclusive day) using civil dates without UTC midnight
   conversion, preserving single-day, multi-day, leap-day, and daylight-saving boundaries.
-<!-- planned-change:calendar-task-crew-and-work-site -->
-- **Clock times only where both were planned:** Planned work or an appointment with a start and
-  an end time is published as those instants in the site's timezone. A date alone stays a whole
-  day. An instalment, delivery, deadline or due date is always a whole day.
-<!-- change:calendar-task-crew-and-work-site -->
 - **Clock times only where both were planned:** Planned work or an appointment with a start and
   an end time is published as those instants in the site's timezone. A date alone stays a whole
   day. An instalment, delivery, deadline or due date is always a whole day.
 - **One interval, one entry:** A task is one interval from its start to its end. Work with a
   pause, another crew or another place in between is recorded as several tasks, and each has
   an entry of its own that moves, changes and ends by itself.
-<!-- /planned-change:calendar-task-crew-and-work-site -->
 - **Partial days without invented hours:** When an approved leave marks a half day on a date
   within its range, that date projects as a distinct generic partial-day all-day entry
   without inventing morning, afternoon, or clock hours. A multi-day leave containing a half
@@ -150,7 +138,5 @@ company's choice; there is no silent default.
 
 - [erpnext/policy/operating-disciplines](../policy/operating-disciplines.md)
 - [erpnext/procedure/record-absence](../procedure/record-absence.md)
-<!-- planned:calendar-task-crew-and-work-site -->
 - [erpnext/procedure/schedule-work](../procedure/schedule-work.md)
-<!-- /planned:calendar-task-crew-and-work-site -->
 - [erpnext/spec/access-profiles](access-profiles.md)

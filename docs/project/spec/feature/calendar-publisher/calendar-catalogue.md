@@ -31,19 +31,6 @@ provisioning are shared with absence publication
 
 ### Record kinds
 
-<!-- planned-change:calendar-task-crew-and-work-site -->
-| Kind | Entry | Company selects | Permitted details |
-|---|---|---|---|
-| `company_closure` | closed day, or half day | holiday lists, and every listed date or named dates | title |
-| `project_timeline` | expected start to expected end | project types | title, party |
-| `task` | planned work, deadline, or both | task types and which parts | title, project |
-| `todo_assignment` | due date | types of record the to-do belongs to | assignee, reference |
-| `event_appointment` | appointment, each repetition separately | event categories, and whether appointments without a company record count | title |
-| `maintenance_visit` | scheduled visit | granting the source selects all submitted schedules | party, item, assignee |
-| `expected_delivery` | goods still to arrive, per order and date | what to do without a confirmed date | party, reference |
-| `receivable` | unpaid instalment of a sales invoice | granting the source selects all open invoices | party, reference, amount |
-| `payable` | unpaid instalment of a purchase invoice | granting the source selects all open invoices | party, reference, amount |
-<!-- change:calendar-task-crew-and-work-site -->
 | Kind | Entry | Company selects | Permitted details |
 |---|---|---|---|
 | `company_closure` | closed day, or half day | holiday lists, and every listed date or named dates | title |
@@ -55,18 +42,12 @@ provisioning are shared with absence publication
 | `expected_delivery` | goods still to arrive, per order and date | what to do without a confirmed date | party, reference |
 | `receivable` | unpaid instalment of a sales invoice | granting the source selects all open invoices | party, reference, amount |
 | `payable` | unpaid instalment of a purchase invoice | granting the source selects all open invoices | party, reference, amount |
-<!-- /planned-change:calendar-task-crew-and-work-site -->
 
 ### Entry content
 
-<!-- planned-change:calendar-task-crew-and-work-site -->
-- **Summary:** The mapping's label, followed by the title when permitted, otherwise the party
-  when permitted.
-<!-- change:calendar-task-crew-and-work-site -->
 - **Summary:** The mapping's label, followed by the title when permitted, otherwise the party
   when permitted. For planned work the permitted work site and crew follow, so a reader sees
   who is expected where without opening the entry.
-<!-- /planned-change:calendar-task-crew-and-work-site -->
 - **Description:** The other permitted details, one per line, and the ERPNext link when the
   grant permits links. It is empty when nothing is permitted.
 - **Dates:** A civil date stays that date in every timezone. A clock time is read in the site's
@@ -215,7 +196,6 @@ Scenario: Two companies use the same release with different catalogues
   And neither company's calendars hold anything of the other company
 ```
 
-<!-- planned:calendar-task-crew-and-work-site -->
 ### UC-CC14:
 
 ```gherkin
@@ -242,7 +222,6 @@ Scenario: Crew names and work sites reach only the calendars whose company permi
   And withdrawing the crew from the grant removes the names from the existing entries at the next run and keeps the work site
   And a crew member without the approved display name stops that calendar with an alert and leaves its entries as they are
 ```
-<!-- /planned:calendar-task-crew-and-work-site -->
 
 ## Known caveats
 
