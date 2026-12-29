@@ -1,0 +1,129 @@
+name: delivery
+
+# Holds a pull request until it met every delivery check its change owes:
+# the publisher's release test, a fresh company, and one upgraded from the
+# published release. The first job says which are owed and why, and refuses an
+# image that changes without becoming a new release. The last job, `delivery`, is
+# the one the default branch requires. tools/delivery.py holds the rules.
+#
+# A pull request from a todo's work branch leaves these checks to the integration
+# candidate, but only while its base requires `delivery`. Its last job then has
+# another name, so the commit still lacks the required check when integration
+# proposes the same one. That job always runs: GitHub lets a skipped check pass.
+#
+# As in verify.yml, the run logs are public and nothing here is private. The only
+# credential is the job's own token, which can read this public repository and is
+# used to ask what the base branch requires.
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+cache-mode: none
+
+concurrency:
+  group: delivery-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  scope:
+    name: scope and image release
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 10
+    outputs:
+      gate: ${{ steps.scope.outputs.gate }}
+      publisher: ${{ steps.scope.outputs.publisher }}
+      missions: ${{ steps.scope.outputs.missions }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
+        with:
+          enable-cache: false
+
+      - name: Say which checks are owed
+        id: scope
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: uv run --frozen python -m tools.delivery scope
+
+      - name: Check the image release
+        if: steps.scope.outputs.image == 'true'
+        run: uv run --frozen python -m verification.bench_image check
+
+  publisher:
+    needs: scope
+    if: needs.scope.outputs.publisher == 'true'
+    # The system and Python of ci.yml, where the other publisher tests run.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
+        with:
+          enable-cache: false
+
+      - run: make e2e CHECK=publisher
+
+  mission:
+    name: mission (${{ matrix.mission }})
+    needs: scope
+    if: needs.scope.outputs.missions != '[]'
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        mission: ${{ fromJSON(needs.scope.outputs.missions) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
+        with:
+          enable-cache: false
+
+      - name: Run the mission
+        env:
+          VERIFY_CANDIDATE_REF: ${{ github.event.pull_request.head.ref }}
+          VERIFY_CANDIDATE_SHA: ${{ github.event.pull_request.head.sha }}
+        run: make e2e CHECK=${{ matrix.mission }}
+
+  delivery:
+    name: ${{ needs.scope.outputs.gate || 'delivery' }}
+    needs: [scope, publisher, mission]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
+        with:
+          enable-cache: false
+
+      - name: Compare what ran with what was owed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: uv run --frozen python -m tools.delivery conclude

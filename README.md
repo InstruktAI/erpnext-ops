@@ -51,13 +51,18 @@ describes that.
 make install   # the pinned tools
 make lint      # lint and type-check the repository Python code
 make test      # validate the released plugin and run the functional tests
-make e2e       # run sandbox integration acceptance tests
 ```
 
-`uv run --frozen python -m verification` runs the live check on a computer with Docker. A
-pull request that changes the site applications, the image, the tests or the check itself
-runs it on CI.
-`docs/project/spec/verification-substrate.md` describes it.
+These need no Docker and no ERPNext, and `make lint test` is all that work in progress calls for.
+
+`make e2e` runs the delivery checks: the publisher's installed release, a fresh company on a
+disposable ERPNext, and a company upgraded from the previous image release. CI runs the ones a
+change owes before it is delivered, and says why in the run's summary. `make e2e CHECK=publisher`
+runs one of them; `baseline` and `upgrade` need Docker.
+
+To answer one question about a running ERPNext, pass a small mission to
+`uv run --frozen python -m verification --mission '<json>'`. A mission with `"tenants": ["alpha"]`
+starts one company instead of two. `docs/project/spec/verification-substrate.md` describes all of it.
 
 After changing the operating knowledge, check it the way publication does:
 
