@@ -50,7 +50,7 @@ def test_the_books_stock_hours_and_files_are_kept() -> None:
 
 def test_planned_work_and_the_company_s_own_field_on_it_are_kept() -> None:
     planned = rows(
-        sign_in(WORKER),
+        sign_in("Administrator"),
         "Task",
         {"subject": "Upgrade planned work"},
         "status",

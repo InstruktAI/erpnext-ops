@@ -156,7 +156,8 @@ def test_a_company_is_at_work_on_the_previous_release() -> None:
         time_logs=[{"activity_type": activity, "from_time": f"{TODAY} 09:00:00", "hours": 3}],
     )
 
-    create(admin, "Custom Field", dt="Task", label="Gate Code", fieldtype="Data", insert_after="subject")
+    # On a level that a Worker does not read, so it adds nothing to the reach the suite compares.
+    create(admin, "Custom Field", dt="Task", label="Gate Code", fieldtype="Data", insert_after="subject", permlevel=3)
     create(
         admin,
         "Task",
