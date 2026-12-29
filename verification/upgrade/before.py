@@ -122,6 +122,8 @@ def test_a_company_is_at_work_on_the_previous_release() -> None:
         "Sales Invoice",
         customer=customer,
         company="Sandbox Co",
+        # The site is in another time zone, so its own date can be a day ahead of this one.
+        set_posting_time=1,
         posting_date=TODAY,
         due_date=TODAY,
         items=[{"item_code": service, "qty": 1, "rate": 250}],
