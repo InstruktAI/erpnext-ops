@@ -30,8 +30,7 @@ the gap. The workarounds in place stay under that same condition.
 - Fewer new workarounds, and a stated reason to remove each one we have.
 - Gaps that need a person with a login to act in bad faith stay open on our sites until
   upstream closes them.
-- Reports to upstream become part of the work, with a person's approval for each one sent in
-  their name.
+- Reports to upstream become part of the work of whoever finds the gap.
 - An upgrade reviews the workarounds in the site blueprint as it already did the patches.
 
 ## Alternatives Considered

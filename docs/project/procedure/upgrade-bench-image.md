@@ -45,8 +45,8 @@ version, and leave no folder for the old one.
 
 Go through the workarounds in `apps/site_blueprint/` in the same way: the methods and
 controllers it replaces and the document hooks that correct what upstream stores. Remove each
-one the new versions make unnecessary, and prepare the upstream report for each remaining one
-that has none (`project/erpnext-ops/policy/upstream-first`).
+one the new versions make unnecessary, and report each remaining one upstream that has no
+report yet (`project/erpnext-ops/policy/upstream-first`).
 
 ### 3. Review what the new versions open
 

@@ -7,14 +7,14 @@ description: A gap in Frappe, ERPNext or Frappe HR is reported upstream; this pr
 ## Rules
 
 - **A gap in Frappe, ERPNext or Frappe HR goes upstream.** Whoever finds that one of them
-  misbehaves, or lacks something our sites need, prepares a report for that project. The
-  report stands on its own there: it names the released version, the steps and what was
-  expected, and nothing about our companies.
+  misbehaves, or lacks something our sites need, reports it to that project and needs
+  nobody's go-ahead for it. The report comes after a search for an existing one and a
+  reproduction on the released version without our changes. It stands on its own there: it
+  names that version, the steps with synthetic data and what was expected, and nothing about
+  our companies.
 - **A gap that exposes data goes upstream privately.** Each of these projects names its
   private channel in its security policy. Our public repository and its issues then say only
   that a gap was reported.
-- **A person approves a report before it is sent in their name.** They see its full text and
-  where it goes.
 - **A workaround needs harm in honest daily use.** A person and their agent, each doing their
   work in good faith, would be shown data their role does not have, would produce a wrong
   amount, or could not do the work. The todo that builds the workaround names which of the
