@@ -1,6 +1,6 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["github>InstruktAI/workflows//renovate/default#v1", ":dependencyDashboard"],
+  "extends": ["github>InstruktAI/workflows//renovate/default#v1.3.1", ":dependencyDashboard"],
   "customManagers": [
     {
       "description": "The marked pins of the ERPNext image.",
