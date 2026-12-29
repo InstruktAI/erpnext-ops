@@ -4,12 +4,13 @@ Generic Frappe application that provisions uniform `Company Admin` and `Worker` 
 per-DocType custom permission sets, field permission-level Property Setters, automatic `Worker`
 Role Profile assignment on staff-linked login creation, and `User.allow_rename = 0` on company
 ERPNext sites. It gives every mail a site sends one frame with the company's name at the top. A
-site with several companies names none in it, except in mails about a login, which name the site's
-default company. The app also carries the mail that welcomes a new person in their company's name,
-and lets the password link in it work for one day. Where a site's `Welcome Mail Settings` name the
-company's team chat and its assistant, that mail also says what happens next. Where they hold the
-mail domain the team chat admits and the address to join at, a person on that domain is told to
-join by themselves.
+site with several companies names none in it, except in mails about a login, which name the
+site's default company. It adds a crew and a work site to `Task`, for planning who is expected
+where and when. The app also carries the mail that welcomes a new person in their company's
+name, and lets the password link in it work for one day. Where a site's `Welcome Mail Settings`
+name the company's team chat and its assistant, that mail also says what happens next. Where
+they hold the mail domain the team chat admits and the address to join at, a person on that
+domain is told to join by themselves.
 
 ## Prerequisites
 
@@ -67,12 +68,17 @@ source.
 |---|---|---|
 | `company_closure` | `holiday_lists`: names; `closed_on`: dates, or `"every_listed_date"` | `title` |
 | `project_timeline` | `project_types`: names | `title`, `party` |
-| `task` | `task_types`: names; `parts`: `work`, `deadline` or both | `title`, `project` |
+| `task` | `task_types`: names; `parts`: `work`, `deadline` or both | `title`, `project`; for `work` also `crew`, `work_site` |
 | `todo_assignment` | `reference_doctypes`: record types with a company of their own | `assignee`, `reference` |
 | `event_appointment` | `event_categories`: names, except `Other`; `unlinked`: `"exclude"`, or `"sole_company"` for events without a company record | `title` |
 | `maintenance_visit` | none | `party`, `item`, `assignee` |
 | `expected_delivery` | `unconfirmed`: `"skip"`, or `"required_by"` to use the order's own date | `party`, `reference` |
 | `receivable`, `payable` | none | `party`, `reference`, `amount` |
+
+`crew` gives the display names of the staff on the task's crew, in the `display_name_field` of the
+binding. `work_site` gives the town of the address chosen as the task's work site, and nothing else
+of that address. A crew member without that name, or on the staff of another company, refuses the
+whole source.
 
 Frappe keeps the site configuration in memory for up to a minute, so a changed or removed grant
 takes effect within a minute.

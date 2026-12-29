@@ -48,6 +48,19 @@ def test_the_books_stock_hours_and_files_are_kept() -> None:
         assert admin.get(f"{ALPHA}{path}", timeout=60).text == content
 
 
+def test_planned_work_and_the_company_s_own_field_on_it_are_kept() -> None:
+    planned = rows(
+        sign_in(WORKER),
+        "Task",
+        {"subject": "Upgrade planned work"},
+        "status",
+        "exp_start_date",
+        "exp_end_date",
+        "custom_gate_code",
+    )
+    assert planned == [["Open", "2027-03-02 08:00:00", "2027-03-02 17:00:00", "4711"]]
+
+
 def test_a_worker_keeps_their_hours_and_their_limits() -> None:
     worker = sign_in(WORKER)
     assert rows(worker, "Timesheet", {}, "total_hours", "docstatus") == [[3.0, 0]]

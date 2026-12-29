@@ -1,4 +1,4 @@
-"""Scenario-bound sandbox acceptance tests for site_blueprint (UC-APP1 through UC-APP13)."""
+"""Scenario-bound sandbox acceptance tests for site_blueprint (UC-APP1 through UC-APP14)."""
 
 import json
 import subprocess
@@ -4781,3 +4781,123 @@ def test_worker_reaches_only_what_was_accepted_for_the_installed_release(
     # The snapshot report stops a hundred lines after the first difference; a review needs all of them.
     print(json.dumps(reach, indent=1))
     assert reach == snapshot
+
+
+@pytest.mark.integration
+@pytest.mark.spec(SPEC_ID, "UC-APP14")
+def test_planned_crew_and_work_site_are_shared_on_the_site_and_leave_it_only_as_permitted(
+    admin_client: FrappeSandboxClient,
+    cleanup: CleanupTracker,
+) -> None:
+    """UC-APP14: A company admin plans who works where; a calendar gets names and town only by grant."""
+    company, _ = _ensure_sandbox_company(admin_client)
+    token = _uid()
+    _, planner = _create_sandbox_user(
+        admin_client, cleanup, prefix="planner", password=f"PlanPw!{token}", role_profile="Company Admin"
+    )
+    crew_logins: list[str] = []
+    crew: list[str] = []
+    for prefix in ("ada", "bas"):
+        employee, login, worker = _create_worker_via_company_admin(
+            admin_client, planner, cleanup, company=company, prefix=prefix, password=f"CrewPw!{token}"
+        )
+        planner.update_doc("Employee", employee, {"last_name": f"Surname{token}", "cell_number": "555-0100"})
+        crew.append(employee)
+        crew_logins.append(login)
+    names = sorted(_as_str(planner.get_doc("Employee", employee)["first_name"]) for employee in crew)
+
+    task_type = _as_str(admin_client.create_doc("Task Type", {"__newname": f"Site work {token}"})["name"])
+    cleanup.track_doc("Task Type", task_type)
+    address = planner.create_doc(
+        "Address",
+        {
+            "address_title": f"Quay {token}",
+            "address_type": "Other",
+            "address_line1": f"Private Street {token}",
+            "city": f"Delft {token}",
+            "country": "Netherlands",
+            "phone": "555-0199",
+        },
+    )
+    work_site = _as_str(address["name"])
+    cleanup.track_doc("Address", work_site)
+    day = (date.today() + timedelta(days=6)).isoformat()
+    task = _as_str(
+        planner.create_doc(
+            "Task",
+            {
+                "subject": f"Mount panels {token}",
+                "type": task_type,
+                "company": company,
+                "exp_start_date": f"{day} 08:00:00",
+                "exp_end_date": f"{day} 17:00:00",
+            },
+        )["name"]
+    )
+    cleanup.track_doc("Task", task)
+
+    planner.update_doc("Task", task, {"work_site": work_site, "crew": [{"employee": employee} for employee in crew]})
+    seen = worker.get_doc("Task", task)
+    assert seen["work_site"] == work_site
+    assert [row["employee"] for row in _as_dict_list(seen["crew"])] == crew
+    assert worker.update_doc_response("Task", task, {"crew": []}).status_code == 403
+    assert worker.update_doc_response("Task", task, {"work_site": None}).status_code == 403
+
+    def _grant(details: list[str]) -> JsonObject:
+        return {
+            "kind": "task",
+            "reader_groups": ["planning@sandbox.test"],
+            "select": {"task_types": [task_type], "parts": ["work", "deadline"]},
+            "details": list(details),
+        }
+
+    publisher = f"cal-crew-{token}@sandbox.test"
+    _bind_calendar_publishers(
+        admin_client,
+        cleanup,
+        {
+            publisher: {
+                "company": company,
+                "site_fqdn": admin_client.config.site.lower(),
+                "display_name_field": "first_name",
+                "absences": False,
+                "sources": {"attendance": _grant(["crew", "work_site"]), "bare": _grant([])},
+            }
+        },
+    )
+    headers = _create_token_user(
+        admin_client,
+        cleanup,
+        email=publisher,
+        first_name=f"CalCrew{token}",
+        user_type="Website User",
+        roles=("Calendar Publisher Read",),
+    )
+    client = cleanup.track_client(admin_client.new_anonymous_session())
+    deadline: JsonObject = {
+        "entry_key": f"{task}:deadline",
+        "segment": "deadline",
+        "timed": False,
+        "start": day,
+        "end": day,
+        "details": {},
+        "link_path": None,
+    }
+    work: JsonObject = {
+        "entry_key": f"{task}:work",
+        "segment": None,
+        "timed": True,
+        "start": f"{day}T08:00:00",
+        "end": f"{day}T17:00:00",
+        "details": {},
+        "link_path": None,
+    }
+    header, attendance = _read_calendar_source(client, headers, company=company, source="attendance")
+    assert attendance == [deadline, {**work, "details": {"crew": ", ".join(names), "work_site": f"Delft {token}"}}]
+    _, bare = _read_calendar_source(client, headers, company=company, source="bare")
+    assert bare == [deadline, work]
+    answers = json.dumps([header, attendance, bare])
+    for private in (f"Private Street {token}", f"Quay {token}", "555-01", f"Surname{token}", *crew_logins, *crew):
+        assert private not in answers
+    for doctype in ("Address", "Employee", "Task"):
+        assert client.request("GET", f"/api/resource/{doctype}", headers=headers).status_code == 403, doctype

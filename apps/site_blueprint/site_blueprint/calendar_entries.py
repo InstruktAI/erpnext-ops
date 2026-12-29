@@ -60,6 +60,8 @@ class Detail(StrEnum):
     ASSIGNEE = "assignee"
     REFERENCE = "reference"
     AMOUNT = "amount"
+    CREW = "crew"
+    WORK_SITE = "work_site"
 
 
 class TaskPart(StrEnum):
@@ -99,7 +101,7 @@ _SELECT_KEYS: Mapping[EntryKind, frozenset[str]] = {
 _PERMITTED_DETAILS: Mapping[EntryKind, frozenset[Detail]] = {
     EntryKind.COMPANY_CLOSURE: frozenset({Detail.TITLE}),
     EntryKind.PROJECT_TIMELINE: frozenset({Detail.TITLE, Detail.PARTY}),
-    EntryKind.TASK: frozenset({Detail.TITLE, Detail.PROJECT}),
+    EntryKind.TASK: frozenset({Detail.TITLE, Detail.PROJECT, Detail.CREW, Detail.WORK_SITE}),
     EntryKind.TODO_ASSIGNMENT: frozenset({Detail.ASSIGNEE, Detail.REFERENCE}),
     EntryKind.EVENT_APPOINTMENT: frozenset({Detail.TITLE}),
     EntryKind.MAINTENANCE_VISIT: frozenset({Detail.PARTY, Detail.ITEM, Detail.ASSIGNEE}),
@@ -268,12 +270,17 @@ def _entry(
     key: str,
     start: date,
     end: date,
-    details: Mapping[Detail, str],
+    details: Mapping[Detail, str | tuple[str, ...]],
     record: tuple[str, str],
     segment: Segment | None = None,
 ) -> Entry:
     """Build one entry: inclusive civil days, or two site-local clock times when both are datetimes."""
-    permitted = {d.value: _clean(text) for d, text in details.items() if d in grant.details}
+    permitted = {
+        # A list is shortened by name, never as a whole, so nobody on it goes missing.
+        d.value: _clean(value) if isinstance(value, str) else ", ".join(_clean(name) for name in value)
+        for d, value in details.items()
+        if d in grant.details
+    }
     return {
         "entry_key": key,
         "segment": segment.value if segment else None,
@@ -362,7 +369,10 @@ def _tasks(grant: SourceGrant, binding: PublisherBinding) -> list[Entry]:
         "is_group": 0,
         "is_template": 0,
     }
-    tasks = _rows("Task", ["name", "subject", "project", "exp_start_date", "exp_end_date"], filters)
+    fields = ["name", "subject", "project", "exp_start_date", "exp_end_date"]
+    if Detail.WORK_SITE in grant.details:
+        fields.append("work_site")
+    tasks = _rows("Task", fields, filters)
     used = sorted({_text(row, "project") for row in tasks} - {""})
     project_filters = {"name": ["in", used], "company": binding.company, "status": "Open"}
     projects = (
@@ -375,18 +385,26 @@ def _tasks(grant: SourceGrant, binding: PublisherBinding) -> list[Entry]:
     )
     for name in _personnel_projects():
         projects.pop(name, None)
+    tasks = [row for row in tasks if not _text(row, "project") or _text(row, "project") in projects]
+    planned = [row for row in tasks if TaskPart.WORK in parts and row.get("exp_start_date") and row.get("exp_end_date")]
+    crews = _crews(planned, binding) if Detail.CREW in grant.details else {}
+    # Only the town of an address: its street, contact details and the names it is filed under stay inside.
+    towns = _labels("Address", "city", (_text(row, "work_site") for row in planned))
     entries: list[Entry] = []
     for row in tasks:
         name, project = _text(row, "name"), _text(row, "project")
-        if project and project not in projects:
-            continue
         start, end = _moment(row, "exp_start_date"), _moment(row, "exp_end_date")
         details = {Detail.TITLE: _text(row, "subject"), Detail.PROJECT: projects.get(project, "")}
         record = ("Task", name)
         if TaskPart.WORK in parts and start and end:
             work_start, work_end = _work_span(start, end)
             key = f"{name}:{TaskPart.WORK}"
-            entries.append(_entry(grant, key=key, start=work_start, end=work_end, details=details, record=record))
+            work_details: dict[Detail, str | tuple[str, ...]] = {
+                **details,
+                Detail.CREW: crews.get(name, ()),
+                Detail.WORK_SITE: towns.get(_text(row, "work_site"), ""),
+            }
+            entries.append(_entry(grant, key=key, start=work_start, end=work_end, details=work_details, record=record))
         if TaskPart.DEADLINE in parts and end:
             entries.append(
                 _entry(
@@ -400,6 +418,25 @@ def _tasks(grant: SourceGrant, binding: PublisherBinding) -> list[Entry]:
                 )
             )
     return entries
+
+
+def _crews(tasks: list[Row], binding: PublisherBinding) -> dict[str, tuple[str, ...]]:
+    """Return the display names of each task's crew, in an order that does not depend on how it was entered."""
+    members = {
+        name: {_text(member, "employee") for member in rows}
+        for name, rows in _child_rows(
+            "Task Crew Member", "Task", (_text(r, "name") for r in tasks), ["employee"]
+        ).items()
+    }
+    expected = sorted(set().union(*members.values()))
+    field = binding.display_name_field
+    staff_filters = {"name": ["in", expected], "company": binding.company}
+    staff = _rows("Employee", ["name", field], staff_filters) if expected else []
+    names = {_text(row, "name"): _text(row, field) for row in staff if _text(row, field)}
+    if set(expected) - set(names):
+        # Leaving one person out would show an incomplete crew as the whole one.
+        reject("A crew member has no approved display name, or is not on the staff of the bound accounting company")
+    return {task: tuple(sorted(names[member] for member in crew)) for task, crew in members.items()}
 
 
 def _work_span(start: datetime, end: datetime) -> tuple[date, date]:

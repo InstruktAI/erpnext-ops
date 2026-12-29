@@ -1,5 +1,34 @@
 {
-  "custom_fields": [],
+  "custom_fields": [
+    {
+      "docstatus": 0,
+      "doctype": "Custom Field",
+      "dt": "Task",
+      "is_system_generated": 0,
+      "module": "Site Blueprint",
+      "name": "Task-work_site",
+      "fieldname": "work_site",
+      "fieldtype": "Link",
+      "options": "Address",
+      "label": "Work Site",
+      "insert_after": "expected_time",
+      "description": "The address where this work takes place. A customer's address is a work site only when it is chosen here."
+    },
+    {
+      "docstatus": 0,
+      "doctype": "Custom Field",
+      "dt": "Task",
+      "is_system_generated": 0,
+      "module": "Site Blueprint",
+      "name": "Task-crew",
+      "fieldname": "crew",
+      "fieldtype": "Table",
+      "options": "Task Crew Member",
+      "label": "Crew",
+      "insert_after": "exp_end_date",
+      "description": "Who is expected at the work site during this interval. Being responsible for the task or assigned to it does not put a person on the crew."
+    }
+  ],
   "custom_perms": [
     {
       "docstatus": 0,

@@ -1945,6 +1945,11 @@
         'task_weight',
         'template_task',
         'type',
+        'work_site',
+      ]),
+      'Task.crew': list([
+        'employee',
+        'employee_name',
       ]),
       'Task.depends_on': list([
         'project',

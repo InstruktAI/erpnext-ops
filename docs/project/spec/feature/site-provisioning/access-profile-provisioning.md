@@ -216,6 +216,21 @@ Scenario: System administrator moves a company site to a newer ERPNext release w
 ```
 
 
+<!-- planned:calendar-task-crew-and-work-site -->
+### UC-APP14:
+
+```gherkin
+Scenario: Company admin plans a crew and a work site, and only what the company permits leaves the site
+  Given a company site provisioned with the site access blueprint
+  And a task with a planned interval, staff records and an address with a street and a contact number
+  When a company admin designates two staff members as the crew and that address as the work site of the task
+  Then a worker reads the crew and the work site and is refused when changing them
+  And a calendar-publisher identity whose grant permits crew and work site receives the crew's approved display names and the town for the planned interval alone
+  And the street, the contact number, the surnames and the logins are in no answer
+  And an identity whose grant permits neither receives the same planned interval without them
+```
+<!-- /planned:calendar-task-crew-and-work-site -->
+
 ## Known caveats
 
 - Company-specific setup (optional custom fields from company intake, company statements, and

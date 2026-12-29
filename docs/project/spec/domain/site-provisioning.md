@@ -6,7 +6,11 @@ description: Domain model, ownership boundary, and invariants for the site-provi
 
 ## What it is
 
+<!-- planned-change:calendar-task-crew-and-work-site -->
 Owns repeatable, company-agnostic provisioning of uniform role-based access configuration on company ERPNext sites through the `site_blueprint` Frappe application and its inclusion in the bench container image. It manages blueprint Role Profiles, per-DocType custom permission sets, Property Setters (field permission levels and login-rename protection), scoped automatic `Worker` profile assignment on staff-linked login creation, the look of every mail a site sends and the text that welcomes a new person, and whitelisted-method access guards (`Material Request` status, pricing helpers, and stock-entry mapping, plus permlevel-protected stock valuation, stock-value, item-detail, customer party-detail, timesheet rate and billing, and employee contact helpers).
+<!-- change:calendar-task-crew-and-work-site -->
+Owns repeatable, company-agnostic provisioning of uniform role-based access configuration on company ERPNext sites through the `site_blueprint` Frappe application and its inclusion in the bench container image. It manages blueprint Role Profiles, per-DocType custom permission sets, Property Setters (field permission levels and login-rename protection), scoped automatic `Worker` profile assignment on staff-linked login creation, the crew and the work site a planner records on a task, the look of every mail a site sends and the text that welcomes a new person, and whitelisted-method access guards (`Material Request` status, pricing helpers, and stock-entry mapping, plus permlevel-protected stock valuation, stock-value, item-detail, customer party-detail, timesheet rate and billing, and employee contact helpers).
+<!-- /planned-change:calendar-task-crew-and-work-site -->
 
 It also owns the bench image's version-bound Frappe patch set applied at image build time: the sign-in provider every site on the bench image serves (`project/erpnext-ops/spec/feature/site-provisioning/mcp-client-sign-in`), and query and filter-lookup permission enforcement across Frappe `QueryEngine` and `frappe.client.get` so permlevel-hidden child fields and `if_owner`-restricted records remain protected across all query and lookup routes on every site the image serves.
 
@@ -21,14 +25,23 @@ It does not own business-domain access semantics (`erpnext/spec/access-profiles`
 - **Root entity:** `site_blueprint` application package.
 - **Contained entities and value objects:**
   - Predefined `Role Profile` definitions (`Company Admin`, `Worker`).
+<!-- planned-change:calendar-task-crew-and-work-site -->
   - Per-DocType access customization sets (`Custom DocPerm` full permission tables and `Property Setter` overrides for field permission levels and `User.allow_rename = 0`).
+<!-- change:calendar-task-crew-and-work-site -->
+  - Per-DocType access customization sets (`Custom DocPerm` full permission tables and `Property Setter` overrides for field permission levels and `User.allow_rename = 0`).
+  - The planning fields of `Task`: its crew, a table of staff records, and its work site, a link to an address (`erpnext/procedure/schedule-work`).
+<!-- /planned-change:calendar-task-crew-and-work-site -->
   - Scoped automatic `Worker` profile assignment policy for newly created staff-linked logins.
   - The mail templates: the frame around every mail a site sends, which carries the company's name (`project/erpnext-ops/spec/feature/site-provisioning/company-mail`), and the welcome with the link to choose a password. Password links work for one day.
   - The welcome mail settings: the names of the company's team chat and of its assistant, and the mail domain and web address with which people on a company address join the team chat by themselves. The welcome uses them to say what happens next (`project/erpnext-ops/spec/feature/site-provisioning/new-person-welcome`). The package ships them empty.
 - **Identifier:** Frappe application name `site_blueprint`.
 - **Invariants:**
   - **Company-agnostic payload:** Zero company-specific data, tenant references, user accounts, or per-person `User Permission` records exist in the package or are created by installing or migrating it.
+<!-- planned-change:calendar-task-crew-and-work-site -->
   - **Idempotent convergence:** Installing or migrating `site_blueprint` converges blueprint-owned Role Profiles, per-DocType `Custom DocPerm` tables, and blueprint `Property Setter` values (including re-asserting `User.allow_rename = 0`) with zero duplicate rules and without modifying existing company records, user logins, unrelated `Property Setter`s, or company-specific `Custom Field`s.
+<!-- change:calendar-task-crew-and-work-site -->
+  - **Idempotent convergence:** Installing or migrating `site_blueprint` converges blueprint-owned Role Profiles, per-DocType `Custom DocPerm` tables, blueprint `Property Setter` values (including re-asserting `User.allow_rename = 0`), and the blueprint's own `Custom Field`s with zero duplicate rules and without modifying existing company records, user logins, unrelated `Property Setter`s, or company-specific `Custom Field`s.
+<!-- /planned-change:calendar-task-crew-and-work-site -->
   - **Whole-DocType permission completeness:** Every blueprint-governed DocType carries a complete `Custom DocPerm` table that preserves full expected `System Administrator` reach across all assignable enabled roles (`project/erpnext-ops/spec/feature/site-provisioning/access-profile-provisioning`).
   - **Scoped automatic `Worker` assignment:** Only a newly created staff-linked login carrying no explicit Role Profile and no explicit non-Employee roles receives the `Worker` Role Profile automatically; existing users, standalone logins, and explicitly assigned `Company Admin` or administrative logins are never modified or downgraded.
 - **Lifecycle:** Built into the bench container image, installed on a site on setup, and converged on subsequent site migrations (`project/erpnext-ops/design/architecture/site-blueprint-packaging`).
@@ -78,7 +91,11 @@ None.
 
 ## Ownership boundary
 
+<!-- planned-change:calendar-task-crew-and-work-site -->
 - **Owns:** The `site_blueprint` Frappe application package, its exact Role Profile, `Custom DocPerm`, and `Property Setter` manifests, the scoped automatic `Worker` profile assignment rule on staff-linked login creation, whitelisted-method access guards (`Material Request` status, pricing helpers, and stock-entry mapping, plus permlevel-protected stock valuation, stock-value, item-detail, customer party-detail, timesheet rate and billing, employee contact, project costing, goal-graph, and employee profile helpers), install/migrate convergence invariants, and inclusion of `site_blueprint` in the bench container image; the version-bound Frappe patch set (sign-in provider and query and filter-lookup permission enforcement), its canonical issuer resolution, and the image build step that binds it to the pinned Frappe version; and the releases of the bench image.
+<!-- change:calendar-task-crew-and-work-site -->
+- **Owns:** The `site_blueprint` Frappe application package, its exact Role Profile, `Custom DocPerm`, `Property Setter`, and `Custom Field` manifests, the scoped automatic `Worker` profile assignment rule on staff-linked login creation, whitelisted-method access guards (`Material Request` status, pricing helpers, and stock-entry mapping, plus permlevel-protected stock valuation, stock-value, item-detail, customer party-detail, timesheet rate and billing, employee contact, project costing, goal-graph, and employee profile helpers), install/migrate convergence invariants, and inclusion of `site_blueprint` in the bench container image; the version-bound Frappe patch set (sign-in provider and query and filter-lookup permission enforcement), its canonical issuer resolution, and the image build step that binds it to the pinned Frappe version; and the releases of the bench image.
+<!-- /planned-change:calendar-task-crew-and-work-site -->
 - **Does not own:** Role-level business meaning, profile boundaries, and operating invariants (`erpnext/spec/access-profiles`, `erpnext/principle/role-based-access`, `erpnext/principle/business-and-system`); what a signed-in person may do through the MCP server (`erpnext/spec/agent-surface`); per-company onboarding choices, company statements, charts of accounts, and company-specific custom fields (`project/erpnext-ops/procedure/customer-onboarding`); tenant site creation, each site's configured public address, desired state, image promotion, and live fleet rollout (`project/erpnext-ops/procedure/create-site`, itsUP); or the `erpnext` skill rendered from `docs/domain/erpnext/`.
 - **Published contracts:**
   - Installable Frappe application `site_blueprint` bundled in the bench container image built by `.github/workflows/image.yml`.
@@ -99,7 +116,11 @@ This context emits no platform or domain events; it consumes only in-process Fra
 
 ## Use cases
 
+<!-- planned-change:calendar-task-crew-and-work-site -->
 - `project/erpnext-ops/spec/feature/site-provisioning/access-profile-provisioning`: Repeatable provisioning, idempotent migration, scoped automatic `Worker` assignment, login-rename protection, and runtime enforcement of `Company Admin`, `Worker`, and `System Administrator` access boundaries, of the calendar-publisher identity, and of what a Worker reaches after an upgrade (`UC-APP1` through `UC-APP13`).
+<!-- change:calendar-task-crew-and-work-site -->
+- `project/erpnext-ops/spec/feature/site-provisioning/access-profile-provisioning`: Repeatable provisioning, idempotent migration, scoped automatic `Worker` assignment, login-rename protection, and runtime enforcement of `Company Admin`, `Worker`, and `System Administrator` access boundaries, of the calendar-publisher identity, of what a Worker reaches after an upgrade, and of a planned crew and work site (`UC-APP1` through `UC-APP14`).
+<!-- /planned-change:calendar-task-crew-and-work-site -->
 - `project/erpnext-ops/spec/feature/site-provisioning/mcp-client-sign-in`: Issuer-verified sign-in from a person's own MCP client discovered from the site's MCP endpoint, consent denial, and refusal when the site's public address cannot be trusted (`UC-MCS1`, `UC-MCS2`, `UC-MCS4`).
 - `project/erpnext-ops/spec/feature/site-provisioning/new-person-welcome`: The mail that gives a new person the link to choose their password and tells them what happens next. It has no use case of its own.
 - `project/erpnext-ops/spec/feature/site-provisioning/company-mail`: The one look of every mail a site sends, with the company's name at the top, and a document mailed to a customer (`UC-CM1`).
