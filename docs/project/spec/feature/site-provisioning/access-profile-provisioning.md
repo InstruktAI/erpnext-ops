@@ -216,7 +216,6 @@ Scenario: System administrator moves a company site to a newer ERPNext release w
 ```
 
 
-<!-- planned:fix-worker-timesheet-hidden-billing-writes -->
 ### UC-APP14:
 
 ```gherkin
@@ -228,7 +227,6 @@ Scenario: A Worker's hours carry the configured rates and the hours worked, what
   Then ERPNext bills the hours worked at the rates configured for the activity, on every time log and in its record's totals
   And rates that a Company Admin set on a draft stay when the worker corrects its hours and submits it
 ```
-<!-- /planned:fix-worker-timesheet-hidden-billing-writes -->
 
 ## Known caveats
 
