@@ -23,18 +23,23 @@ import requests
 from tools.tasks import Check
 from verification import bench_image
 
-# The check a base branch requires before it takes a change. A pull request that
-# leaves its checks to integration reports under the other name, so that its
-# commit still lacks this one.
-DELIVERY = "delivery"
-DEFERRED = "delivery checks left to integration"
-WORK_BRANCH = "/work"
-
 NOTHING: frozenset[Check] = frozenset()
 MISSIONS = frozenset({Check.BASELINE, Check.UPGRADE})
 EVERYTHING = frozenset(Check)
 
 JsonObject = dict[str, object]
+
+
+class Gate(StrEnum):
+    """The names the last job reports under.
+
+    A base branch requires the first before it takes a change. A pull request
+    that leaves its checks to integration reports under the second, so that its
+    commit still lacks the required one.
+    """
+
+    DELIVERY = "delivery"
+    DEFERRED = "delivery checks left to integration"
 
 
 @dataclass(frozen=True)
@@ -129,7 +134,7 @@ def _requires_delivery(repository: str, branch: str) -> bool:
         )
         answer.raise_for_status()
         required = answer.json()["protection"]["required_status_checks"]
-        return required["enforcement_level"] != "off" and DELIVERY in required["contexts"]
+        return required["enforcement_level"] != "off" and Gate.DELIVERY in required["contexts"]
     except (requests.RequestException, KeyError, TypeError) as error:
         print(f"the required checks of {branch} are unknown: {type(error).__name__}", flush=True)
         return False
@@ -147,7 +152,7 @@ def scope() -> None:
     image = changed is None or any(path.startswith(f"{part}/") for path in changed for part in bench_image.INPUTS)
 
     ours = head["repo"] is not None and head["repo"]["full_name"] == base["repo"]["full_name"]
-    on_work_branch = ours and head["ref"].endswith(WORK_BRANCH)
+    on_work_branch = ours and head["ref"].endswith("/work")
     deferred = on_work_branch and _requires_delivery(base["repo"]["full_name"], base["ref"])
 
     # Paths are the author's text: quoted, none of them can start a line of its own.
@@ -163,13 +168,17 @@ def scope() -> None:
         *(() if changed else ("- git shows no difference with the base to judge by, so everything is owed",)),
     )
     if deferred:
-        _report(f"This is work in progress. `{base['ref']}` requires `{DELIVERY}`, so integration runs these checks.")
+        _report(
+            f"This is work in progress. `{base['ref']}` requires `{Gate.DELIVERY}`, so integration runs these checks."
+        )
     elif on_work_branch:
-        _report(f"`{base['ref']}` is not known to require `{DELIVERY}`, so this work branch runs its checks itself.")
+        _report(
+            f"`{base['ref']}` is not known to require `{Gate.DELIVERY}`, so this work branch runs its checks itself."
+        )
 
     runs = NOTHING if deferred else owed
     outputs = {
-        "gate": DEFERRED if deferred else DELIVERY,
+        "gate": Gate.DEFERRED if deferred else Gate.DELIVERY,
         "image": json.dumps(image),
         "publisher": json.dumps(Check.PUBLISHER in runs),
         "missions": json.dumps(sorted(runs & MISSIONS)),

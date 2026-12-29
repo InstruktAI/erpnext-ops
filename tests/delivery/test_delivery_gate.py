@@ -9,8 +9,10 @@ from pathlib import Path
 from threading import Thread
 
 import pytest
+from syrupy.assertion import SnapshotAssertion
 
 from tools import delivery
+from tools.tasks import Check
 
 REPOSITORY = "example/erp"
 
@@ -91,84 +93,75 @@ def forge(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Forge]:
 
 
 @pytest.mark.functional
-def test_a_site_file_moved_into_the_documents_still_owes_a_site(forge: Forge) -> None:
+def test_a_site_file_moved_into_the_documents_still_owes_a_site(forge: Forge, snapshot: SnapshotAssertion) -> None:
     forge.write("tests/site_provisioning/notes.md")
     base = forge.commit()
     (forge.checkout / "docs").mkdir()
     forge.git("mv", "tests/site_provisioning/notes.md", "docs/notes.md")
     forge.commit()
 
-    assert forge.scope(base) == {"gate": "delivery", "image": "false", "publisher": "false", "missions": '["baseline"]'}
+    assert forge.scope(base) == snapshot
 
 
 @pytest.mark.functional
-def test_a_publisher_change_starts_no_site(forge: Forge) -> None:
+def test_a_publisher_change_starts_no_site(forge: Forge, snapshot: SnapshotAssertion) -> None:
     forge.write("README.md")
     base = forge.commit()
     forge.write("apps/calendar_publisher/calendar_publisher/cli.py")
     forge.write("docs/project/note.md")
     forge.commit()
 
-    assert forge.scope(base) == {"gate": "delivery", "image": "false", "publisher": "true", "missions": "[]"}
+    assert forge.scope(base) == snapshot
 
 
 @pytest.mark.functional
-def test_a_path_nobody_named_owes_everything(forge: Forge) -> None:
+def test_a_path_nobody_named_owes_everything(forge: Forge, snapshot: SnapshotAssertion) -> None:
     forge.write("README.md")
     base = forge.commit()
     forge.write("docs/project/note.md")
     forge.write("scripts/new.py")
     forge.commit()
 
-    assert forge.scope(base) == {
-        "gate": "delivery",
-        "image": "false",
-        "publisher": "true",
-        "missions": '["baseline", "upgrade"]',
-    }
+    assert forge.scope(base) == snapshot
 
 
 @pytest.mark.functional
-def test_a_base_git_does_not_have_owes_everything(forge: Forge) -> None:
+def test_a_base_git_does_not_have_owes_everything(forge: Forge, snapshot: SnapshotAssertion) -> None:
     forge.write("README.md")
     forge.commit()
 
-    assert forge.scope("0" * 40) == {
-        "gate": "delivery",
-        "image": "true",
-        "publisher": "true",
-        "missions": '["baseline", "upgrade"]',
-    }
+    assert forge.scope("0" * 40) == snapshot
 
 
 @pytest.mark.functional
-def test_one_commit_is_deferred_on_its_work_branch_and_checked_in_integration(forge: Forge) -> None:
-    forge.required = ["ci / ci", "delivery"]
+def test_one_commit_is_deferred_on_its_work_branch_and_checked_in_integration(
+    forge: Forge, snapshot: SnapshotAssertion
+) -> None:
+    forge.required = ["ci / ci", delivery.Gate.DELIVERY]
     forge.write("README.md")
     base = forge.commit()
     forge.write("image/Containerfile")
     forge.commit()
 
-    assert [forge.scope(base, branch) for branch in ("example/work", "integrate")] == [
-        {"gate": "delivery checks left to integration", "image": "true", "publisher": "false", "missions": "[]"},
-        {"gate": "delivery", "image": "true", "publisher": "false", "missions": '["baseline", "upgrade"]'},
-    ]
+    assert [forge.scope(base, branch) for branch in ("example/work", "integrate")] == snapshot
 
 
 @pytest.mark.functional
-def test_a_work_branch_runs_its_checks_while_its_base_does_not_require_them(forge: Forge) -> None:
+def test_a_work_branch_runs_its_checks_while_its_base_does_not_require_them(
+    forge: Forge, snapshot: SnapshotAssertion
+) -> None:
     forge.required = ["ci / ci"]
     forge.write("README.md")
     base = forge.commit()
     forge.write("tests/site_provisioning/test_new.py")
     forge.commit()
 
-    assert forge.scope(base, "example/work")["missions"] == '["baseline"]'
+    assert forge.scope(base, "example/work") == snapshot
 
 
 @pytest.mark.functional
 def test_an_owed_check_that_was_skipped_fails_the_gate(forge: Forge, monkeypatch: pytest.MonkeyPatch) -> None:
-    outputs = {"gate": "delivery", "publisher": "false", "missions": '["baseline"]'}
+    outputs = {"gate": delivery.Gate.DELIVERY, "publisher": "false", "missions": json.dumps([Check.BASELINE])}
     needs = {
         "scope": {"result": "success", "outputs": outputs},
         "publisher": {"result": "skipped", "outputs": {}},
