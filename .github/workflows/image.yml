@@ -1,7 +1,7 @@
 name: image
 
 # Publishes the ERPNext image the sites run on Docker Hub, for the ARM hosts.
-# image/docker-bake.hcl defines it, and verify.yml has already built and run that
+# image/docker-bake.hcl defines it, and delivery.yml has already built and run that
 # same definition on the pull request. Only main reaches this workflow, and with
 # it the registry credential. A release is published once: a run that finds it
 # there does nothing, or fails when the image has changed since. The deployment

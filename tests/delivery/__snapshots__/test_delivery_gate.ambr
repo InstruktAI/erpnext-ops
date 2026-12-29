@@ -1,0 +1,57 @@
+# serializer version: 1
+# name: test_a_base_git_does_not_have_owes_everything
+  dict({
+    'gate': 'delivery',
+    'image': 'true',
+    'missions': '["baseline", "upgrade"]',
+    'publisher': 'true',
+  })
+# ---
+# name: test_a_path_nobody_named_owes_everything
+  dict({
+    'gate': 'delivery',
+    'image': 'false',
+    'missions': '["baseline", "upgrade"]',
+    'publisher': 'true',
+  })
+# ---
+# name: test_a_publisher_change_starts_no_site
+  dict({
+    'gate': 'delivery',
+    'image': 'false',
+    'missions': '[]',
+    'publisher': 'true',
+  })
+# ---
+# name: test_a_site_file_moved_into_the_documents_still_owes_a_site
+  dict({
+    'gate': 'delivery',
+    'image': 'false',
+    'missions': '["baseline"]',
+    'publisher': 'false',
+  })
+# ---
+# name: test_a_work_branch_runs_its_checks_while_its_base_does_not_require_them
+  dict({
+    'gate': 'delivery',
+    'image': 'false',
+    'missions': '["baseline"]',
+    'publisher': 'false',
+  })
+# ---
+# name: test_one_commit_is_deferred_on_its_work_branch_and_checked_in_integration
+  list([
+    dict({
+      'gate': 'delivery checks left to integration',
+      'image': 'true',
+      'missions': '[]',
+      'publisher': 'false',
+    }),
+    dict({
+      'gate': 'delivery',
+      'image': 'true',
+      'missions': '["baseline", "upgrade"]',
+      'publisher': 'false',
+    }),
+  ])
+# ---

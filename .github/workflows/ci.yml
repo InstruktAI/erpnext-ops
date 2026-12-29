@@ -12,4 +12,5 @@ jobs:
   ci:
     uses: InstruktAI/workflows/.github/workflows/ci-python.yml@v1
     with:
+      # The delivery checks run in delivery.yml, which picks the ones a change owes.
       run-e2e: false

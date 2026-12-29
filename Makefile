@@ -13,4 +13,4 @@ test:
 	uv run --frozen python -m tools.tasks test
 
 e2e:
-	uv run --frozen python -m tools.tasks e2e
+	uv run --frozen python -m tools.tasks e2e $(CHECK)

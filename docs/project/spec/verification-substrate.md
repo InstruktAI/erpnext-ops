@@ -164,7 +164,9 @@ execution takes a credential.
 **Work in progress.** Intermediate todo pull requests get fast checks and
 the image release check for image changes. Their eventual integration candidate
 carries the delivery checks. A branch name alone is insufficient evidence
-that a change can bypass those checks.
+that a change can bypass those checks. A work branch leaves them to
+integration only while its base branch requires the check `delivery` on
+GitHub. Otherwise it runs what its change owes.
 
 **Independent verification.** Dispatch the goal and its observations through
 the default branch's harness against `candidate_ref` and `candidate_sha`.
@@ -174,7 +176,10 @@ Include candidate tests only for additional evidence the mission needs.
 Apply `sdlc/procedure/lifecycle/work/verify` to changes to the harness itself.
 
 **Delivery.** CI calls `make e2e` for the applicable work on the exact
-integration candidate and on direct and dependency pull requests. The
+integration candidate and on direct and dependency pull requests, in
+`.github/workflows/delivery.yml`. `tools/delivery.py` says what a changed
+path owes, and the run's summary gives the reason for each. The check
+`delivery` passes when everything owed has succeeded. The
 publisher's release check runs once when its inputs change, outside the
 tenant matrix. A change confined to the publisher or its tests starts no
 tenant for regression testing. A change to how the publisher talks to a
@@ -190,7 +195,9 @@ and starting image (`project/erpnext-ops/procedure/upgrade-bench-image`).
 Changes to the verification workflow or shared harness exercise both
 missions. Mixed changes take the union of checks. Uncertain scope runs all
 checks. A skipped work-branch job cannot supply a delivery result, even
-on the same commit.
+on the same commit: a work branch that left its checks to integration
+reports under another name. A pull request from a fork runs none of them
+and fails `delivery`.
 <!-- /planned-change:scope-erpnext-verification -->
 
 The public run log is the raw evidence. That holds while the workflow's token
