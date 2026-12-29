@@ -36,11 +36,20 @@ uncertainty on the activity trail.
 
 ### 2. Resolve the business object
 
+<!-- planned-change:calendar-task-crew-and-work-site -->
 Resolve the Customer and any existing Project, Quotation, or Sales Order before creating
 anything. Reuse the resolved Project when one represents the same work; otherwise create it
 with the customer and delivery dates. Create only the missing Task records with their expected
 dates. Store the outside reference of the work on each record created, so a later search
 finds it.
+<!-- change:calendar-task-crew-and-work-site -->
+Resolve the Customer and any existing Project, Quotation, or Sales Order before creating
+anything. Reuse the resolved Project when one represents the same work; otherwise create it
+with the customer and delivery dates. Create only the missing Task records with their expected
+dates. Store the outside reference of the work on each record created, so a later search
+finds it. Who goes where and when is
+planned on the tasks (`erpnext/procedure/schedule-work`).
+<!-- /planned-change:calendar-task-crew-and-work-site -->
 
 ### 3. Bind the commercial promise to the project
 
