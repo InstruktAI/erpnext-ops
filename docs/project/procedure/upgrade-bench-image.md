@@ -34,7 +34,7 @@ software and give no instructions. Check these against each other:
 
 When a component has to stay behind, write down what holds it and what would release it.
 
-### 2. Derive the Frappe patches again
+### 2. Drop what upstream has closed and derive the rest again
 
 The build takes its patches from the folder of the exact Frappe version
 (`project/erpnext-ops/design/architecture/sign-in-provider`,
@@ -42,6 +42,11 @@ The build takes its patches from the folder of the exact Frappe version
 set, look whether the new Frappe does it itself. What it does goes out of the set, and the
 commit says where upstream does it. Fit the rest to the new source, move the folder to the new
 version, and leave no folder for the old one.
+
+Go through the workarounds in `apps/site_blueprint/` in the same way: the methods and
+controllers it replaces and the document hooks that correct what upstream stores. Remove each
+one the new versions make unnecessary, and prepare the upstream report for each remaining one
+that has none (`project/erpnext-ops/policy/upstream-first`).
 
 ### 3. Review what the new versions open
 
@@ -56,8 +61,10 @@ which every Worker holds. Compare the two versions of ERPNext and Frappe HR on:
 - methods the site blueprint wraps: their arguments. The image build finds the modules that
   import them and stops at one whose path has no guard.
 
-Close or guard what falls outside the Worker's contract in `apps/site_blueprint/`, then set the
-versions it was reviewed against in that application's `pyproject.toml`.
+Close what falls outside the Worker's contract with the permissions and field levels in
+`apps/site_blueprint/`. Where those do not reach, `project/erpnext-ops/policy/upstream-first`
+decides whether it gets a guard. Then set the versions it was reviewed against in that
+application's `pyproject.toml`.
 
 The acceptance test of `UC-APP13` reads the first two from the running release: every record type
 a Worker reaches, with the actions and the readable fields, compared with the accepted snapshot.
@@ -125,6 +132,7 @@ release, needs its section of `UPGRADING.md` first.
 
 ## See Also
 
+- [project/erpnext-ops/policy/upstream-first](../policy/upstream-first.md)
 - [project/erpnext-ops/adr/0008-the-bench-image-has-its-own-release-number](../adr/0008-the-bench-image-has-its-own-release-number.md)
 - [project/erpnext-ops/adr/0004-sign-in-provider-as-version-bound-frappe-patch](../adr/0004-sign-in-provider-as-version-bound-frappe-patch.md)
 - [project/erpnext-ops/spec/verification-substrate](../spec/verification-substrate.md)

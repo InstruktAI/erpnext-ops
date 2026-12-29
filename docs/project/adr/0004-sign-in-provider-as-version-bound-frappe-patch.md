@@ -65,3 +65,7 @@ version, or when the patch set does not apply cleanly. No part of the behavior i
   doubles what each Frappe bump must re-review. Rejected.
 - **Proxy rewriting, waiting for upstream, or contributing upstream first.** Excluded by the
   owner.
+
+## Status
+
+Superseded in part by ADR-0009: contributing upstream is no longer excluded, and the patch stays only until a pinned Frappe release makes it unnecessary.
