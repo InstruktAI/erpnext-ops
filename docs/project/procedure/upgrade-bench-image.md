@@ -72,10 +72,19 @@ start the upgrade from the release this one replaces, by tag and digest.
 
 ### 5. Run the upgrade
 
+<!-- planned-change:scope-erpnext-verification -->
 Run both checked-in missions on the slot (`project/erpnext-ops/spec/verification-substrate`).
 The upgrade mission takes a company from the previous release to this one, returns it by
 restoring its backup, and upgrades it again. When the new versions migrate a kind of record the
 seeded company does not have, add that record to the mission first.
+<!-- change:scope-erpnext-verification -->
+Use the fresh-install and upgrade results for the release candidate in CI
+(`project/erpnext-ops/spec/verification-substrate`). Check both before
+publication. The upgrade mission takes a company from the previous release
+to this one, restores its backup and upgrades it again. When a migration
+touches a kind of record the seeded company lacks, add that record to the
+mission first.
+<!-- /planned-change:scope-erpnext-verification -->
 
 ### 6. Write what a deployment has to do
 

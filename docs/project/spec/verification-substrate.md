@@ -19,6 +19,7 @@ reaches.
 
 ### Surfaces and their cheapest honest oracle
 
+<!-- planned-change:scope-erpnext-verification -->
 | Surface | Oracle |
 | --- | --- |
 | Tenant sites: `apps/site_blueprint/`, the bench image and its Frappe patches in `image/` | A disposable slot running the bench image built from the candidate, driven over https, with a separate read of the sites' databases |
@@ -26,9 +27,20 @@ reaches.
 | The operating knowledge and its skill: `docs/domain/erpnext/` | `instrukt docs skills --validate`, and a rendering in a disposable clone, installed with the vendor's plugin command and read for what it holds. No live run |
 | The released plugin and its catalog: `plugins/erpnext/`, `.claude-plugin/` | The vendor's validator in `make test`. No live run |
 | Project documents | `instrukt docs validate`, `instrukt docs render --check` and independent review. No live run |
+<!-- change:scope-erpnext-verification -->
+| Surface | Oracle |
+| --- | --- |
+| Tenant sites: `apps/site_blueprint/`, the bench image and its Frappe patches in `image/` | A disposable slot running the bench image built from the candidate, driven over https, with a separate read of the sites' databases |
+| A client’s interaction with a tenant site | The client runs in the driver container against a disposable site reached by its own name |
+| Calendar publisher behavior independent of tenant runtime | Functional checks with synthetic protocol emulators and the installed release check at delivery |
+| The operating knowledge and its skill: `docs/domain/erpnext/` | `instrukt docs skills --validate`, and a rendering in a disposable clone, installed with the vendor's plugin command and read for what it holds. No live run |
+| The released plugin and its catalog: `plugins/erpnext/`, `.claude-plugin/` | The vendor's validator in `make test`. No live run |
+| Project documents | `instrukt docs validate`, `instrukt docs render --check` and independent review. No live run |
+<!-- /planned-change:scope-erpnext-verification -->
 
 ### Execution host
 
+<!-- planned-change:scope-erpnext-verification -->
 `execution_host: ci`, in the workflow `.github/workflows/verify.yml`. The
 default runner has the architecture the sites run on. Another Linux runner with
 Docker is chosen by its label alone. The same command runs a slot on a computer
@@ -37,6 +49,22 @@ with Docker, for building a mission or finding a failure:
 ```sh
 uv run --frozen python -m verification
 ```
+<!-- change:scope-erpnext-verification -->
+`execution_host: ci` in `.github/workflows/verify.yml`. Use the sites'
+architecture for live checks. A Linux runner with Docker needs only its label.
+
+During development, run `make lint test`. On an idle ARM64 macOS development machine
+with the locked dependencies and plugin validator installed, the median of
+three consecutive `time make test` runs must stay within 20 seconds. Count the
+entire command, including plugin checks and test collection. The publisher's
+release test installs one archive into two clean environments. It belongs to
+delivery and needs no ERPNext site.
+
+Use a local slot to answer a specific question while building a mission or
+reproducing a failure. Pass the focused mission to
+`uv run --frozen python -m verification --mission '<json>'`. The unqualified
+command runs the complete baseline.
+<!-- /planned-change:scope-erpnext-verification -->
 
 ### Isolation and concurrency
 
@@ -69,6 +97,7 @@ previous release. That image and every other one is pinned by digest.
 
 ### Seeding
 
+<!-- planned-change:scope-erpnext-verification -->
 `verification/seed/` creates two companies, each on its own site, with different
 countries, currencies and time zones. It follows
 `project/erpnext-ops/procedure/company-site-setup`: the native setup wizard
@@ -76,6 +105,19 @@ first, then the settings that let agents connect, then the site blueprint. Each
 site gets one person with the `Company Admin` profile. Steps that can report
 success without effect are read back. Mail goes to a mailbox inside the slot,
 which the driver can read.
+<!-- change:scope-erpnext-verification -->
+A focused mission can ask for only the first site. Use it when that site
+alone can show the outcome. A cross-site claim needs both independent sites.
+Missions that omit the choice retain both sites. Upgrades always need both.
+Reject a request for observations on a site the mission omits before boot.
+
+`verification/seed/` follows `project/erpnext-ops/procedure/company-site-setup`
+on each selected site. The native wizard creates a company before the agent
+settings and blueprint are applied. Each company has a person with the
+`Company Admin` profile. The two companies differ in country, currency and
+time zone. Steps that can report success without effect are read back.
+The driver can read mail in the slot's own mailbox.
+<!-- /planned-change:scope-erpnext-verification -->
 
 ### Missions
 
@@ -105,6 +147,7 @@ execution takes a credential.
 
 ### Runs and evidence
 
+<!-- planned-change:scope-erpnext-verification -->
 - **Pull request:** the checked-in missions at the pull request's head commit.
   `baseline` is one person's first day at a fresh company and the whole
   integration suite. `upgrade` is a company at work on the previous release,
@@ -117,6 +160,38 @@ execution takes a credential.
   the named branch. A candidate that changes the harness itself is also dispatched on
   its own branch, as `sdlc/procedure/lifecycle/work/verify` describes for a
   candidate that modifies the verification workflow.
+<!-- change:scope-erpnext-verification -->
+**Work in progress.** Intermediate todo pull requests get fast checks and
+the image release check for image changes. Their eventual integration candidate
+carries the delivery checks. A branch name alone is insufficient evidence
+that a change can bypass those checks.
+
+**Independent verification.** Dispatch the goal and its observations through
+the default branch's harness against `candidate_ref` and `candidate_sha`.
+The run refuses a commit outside that branch. Choose the smallest mission
+that exercises the changed behavior and the applicable reliability checks.
+Include candidate tests only for additional evidence the mission needs.
+Apply `sdlc/procedure/lifecycle/work/verify` to changes to the harness itself.
+
+**Delivery.** CI calls `make e2e` for the applicable work on the exact
+integration candidate and on direct and dependency pull requests. The
+publisher's release check runs once when its inputs change, outside the
+tenant matrix. A change confined to the publisher or its tests starts no
+tenant for regression testing. A change to how the publisher talks to a
+site still needs independent verification against that site.
+
+A change to the tenant runtime or its integration tests needs the fresh-site
+baseline. It checks a person's first day, cross-site isolation, sign-in
+discovery and the site integration suite. Changes to the bench
+image or blueprint also need the same suite on upgraded sites, including
+the access matrix. The upgrade exercises backup, restore and migration
+from the release being replaced. The release check guards the version
+and starting image (`project/erpnext-ops/procedure/upgrade-bench-image`).
+Changes to the verification workflow or shared harness exercise both
+missions. Mixed changes take the union of checks. Uncertain scope runs all
+checks. A skipped work-branch job cannot supply a delivery result, even
+on the same commit.
+<!-- /planned-change:scope-erpnext-verification -->
 
 The public run log is the raw evidence. That holds while the workflow's token
 only reads the repository, the workflow uses no secret, and all data is

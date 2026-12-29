@@ -71,7 +71,11 @@ Defines the packaging structure, Frappe v16 synchronization mechanics, runtime h
 
 ### Bench image build
 
+<!-- planned-change:scope-erpnext-verification -->
 1. A pull request that touches the image or the blueprint builds the image for its verification slot. After the merge, `.github/workflows/image.yml` builds the same definition again and publishes it once under its release number.
+<!-- change:scope-erpnext-verification -->
+1. CI builds the image for the delivery candidate's verification slots (`project/erpnext-ops/spec/verification-substrate`). After the merge, `.github/workflows/image.yml` builds the same definition again and publishes it once under its release number.
+<!-- /planned-change:scope-erpnext-verification -->
 2. The definition takes the container scripts from `frappe/frappe_docker` at its pinned commit and everything else from this repository, and passes the pinned versions to `image/Containerfile`.
 3. In `image/Containerfile`'s `builder` stage, `bench init` installs `frappe`, `erpnext`, and `hrms`, strips their `.git` directories, and sets group permissions.
 4. A single-line `RUN` step applies the version-bound Frappe patch set for the pinned Frappe version (sign-in provider and query and filter-lookup permission enforcement) to the installed Frappe source, refusing the build on any version mismatch or unclean apply (`project/erpnext-ops/design/architecture/sign-in-provider`).
