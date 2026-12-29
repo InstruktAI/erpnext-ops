@@ -1,5 +1,5 @@
-# One verification slot: a bench with two synthetic companies, each on its own
-# site, behind an https edge. `python -m verification` supplies the variables
+# One verification slot: a bench with one or two synthetic companies, each on its
+# own site, behind an https edge. `python -m verification` supplies the variables
 # and owns the slot's life from boot to teardown.
 #
 # Both networks are internal: nothing in a slot can reach the internet, and no
@@ -36,7 +36,7 @@ x-client: &client
     REQUESTS_CA_BUNDLE: *ca
     SSL_CERT_FILE: *ca
     VERIFY_ALPHA_URL: https://alpha.sandbox.test
-    VERIFY_BETA_URL: https://beta.sandbox.test
+    VERIFY_BETA_URL: ${VERIFY_BETA_URL?}
     VERIFY_MAIL_URL: http://mail:8025
     VERIFY_PASSWORD: ${VERIFY_PASSWORD:?}
 

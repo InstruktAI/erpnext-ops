@@ -51,6 +51,7 @@ class Mission:
     With an `upgrade` it runs twice: on the previous image restored from its
     backup, and on the candidate.
     `suite` holds pytest arguments that select tests the candidate itself carries.
+    `tenants` are the sites the slot gets: both, or only the first.
     """
 
     name: str
@@ -59,6 +60,7 @@ class Mission:
     suite: list[str]
     observations: list[Observation]
     upgrade: Upgrade | None
+    tenants: list[Tenant]
 
 
 def _strings(value: object, field: str) -> list[str]:
@@ -105,6 +107,15 @@ def _upgrade(value: object) -> Upgrade:
     return Upgrade(image, _text(fields["driver"], "driver"))
 
 
+def _tenants(value: object) -> list[Tenant]:
+    # Every client in a slot works for the first site; the second is there to compare it with.
+    choices = [[Tenant.ALPHA], list(Tenant)]
+    for tenants in choices:
+        if value == tenants:
+            return tenants
+    raise MissionError(f"'tenants' must be one of {json.dumps(choices)}")
+
+
 def load(name: str, missions: Path = Path(__file__).parent) -> dict[str, object]:
     """Read a checked-in mission; its drivers are files beside it."""
     directory = missions / name
@@ -124,7 +135,7 @@ def parse(handoff: str) -> Mission:
         raise MissionError(f"the mission is not JSON: {error}") from error
     if isinstance(value, str) and value in CHECKED_IN:
         value = load(value)
-    fields = _fields(value, "a mission", {"name", "goal"}, {"driver", "suite", "observations", "upgrade"})
+    fields = _fields(value, "a mission", {"name", "goal"}, {"driver", "suite", "observations", "upgrade", "tenants"})
     name = _text(fields["name"], "name")
     if not NAME.fullmatch(name):
         raise MissionError(f"'name' must match {NAME.pattern}")
@@ -138,9 +149,15 @@ def parse(handoff: str) -> Mission:
         suite=_strings(fields.get("suite", []), "suite"),
         observations=[_observation(observation) for observation in observations],
         upgrade=_upgrade(fields["upgrade"]) if "upgrade" in fields else None,
+        tenants=_tenants(fields["tenants"]) if "tenants" in fields else list(Tenant),
     )
     if not mission.driver and not mission.suite:
         raise MissionError("a mission needs a 'driver', a 'suite' selection, or both")
     if mission.upgrade and not mission.driver:
         raise MissionError("an upgrade needs a 'driver' that proves what it keeps")
+    if mission.upgrade and mission.tenants != list(Tenant):
+        raise MissionError("an upgrade needs every tenant")
+    for observation in mission.observations:
+        if observation.tenant not in mission.tenants:
+            raise MissionError(f"the mission observes {observation.tenant}, which is not one of its tenants")
     return mission

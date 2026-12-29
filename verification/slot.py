@@ -41,8 +41,8 @@ class Slot:
         self.environment["VERIFY_BENCH_IMAGE"] = image
         self.compose("up", "--detach", "--wait", "--quiet-pull", "proxy", "worker", "mail")
 
-    def seed(self) -> None:
-        for tenant in Tenant:
+    def seed(self, tenants: list[Tenant]) -> None:
+        for tenant in tenants:
             self.bench_script("create_site.sh", tenant)
             self._seed_company("company", tenant)
             self.bench_script("apply_blueprint.sh", tenant)
@@ -129,12 +129,14 @@ def booted(mission: Mission, images: Images, subject: Path, handoff: Path) -> It
             "VERIFY_DRIVER_IMAGE": images.driver,
             "VERIFY_SUBJECT": str(subject),
             "VERIFY_MISSION": str(handoff),
+            # Without the second site a driver gets no address for it: a refusal there would look like isolation.
+            "VERIFY_BETA_URL": "https://beta.sandbox.test" if Tenant.BETA in mission.tenants else "",
             "VERIFY_PASSWORD": secrets.token_urlsafe(24),
         },
     )
     try:
         slot.serve(start)
-        slot.seed()
+        slot.seed(mission.tenants)
         if mission.upgrade:
             slot.upgrade(mission.upgrade.image, images.bench)
         yield slot
