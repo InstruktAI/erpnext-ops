@@ -10,6 +10,9 @@ name: delivery
 # candidate, but only while its base requires `delivery`. Its last job then has
 # another name, so the commit still lacks the required check when integration
 # proposes the same one. That job always runs: GitHub lets a skipped check pass.
+# GitHub reads only the newest run of a workflow on a commit. When a work pull
+# request at that commit runs again after integration passed, GitHub stops the
+# merge until the integration pull request is closed and reopened.
 #
 # As in verify.yml, the run logs are public and nothing here is private. The only
 # credential is the job's own token, which can read this public repository and is
@@ -81,7 +84,6 @@ jobs:
       - run: make e2e CHECK=publisher
 
   mission:
-    name: mission (${{ matrix.mission }})
     needs: scope
     if: needs.scope.outputs.missions != '[]'
     runs-on: ubuntu-26.04-arm
