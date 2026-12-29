@@ -145,11 +145,19 @@ application execution boundary.
   isolation on an unchanged release, synthetic audience lifecycle acceptance, cold state
   recovery, grant rotation/revocation custody, and concurrent lock contention (`UC-CP1`
   through `UC-CP13`).
+<!-- planned-change:calendar-task-crew-and-work-site -->
 - `project/erpnext-ops/spec/feature/calendar-publisher/calendar-catalogue`: Closures, project
   timelines, tasks, to-dos, appointments, maintenance visits, expected deliveries, receivables
   and payables from company-granted sources, their authorised audiences, isolation between
   sources, cleanup of one mapping, and two companies on an unchanged release (`UC-CC1` through
   `UC-CC13`).
+<!-- change:calendar-task-crew-and-work-site -->
+- `project/erpnext-ops/spec/feature/calendar-publisher/calendar-catalogue`: Closures, project
+  timelines, tasks with their crew and work site, to-dos, appointments, maintenance visits, expected deliveries, receivables
+  and payables from company-granted sources, their authorised audiences, isolation between
+  sources, cleanup of one mapping, and two companies on an unchanged release (`UC-CC1` through
+  `UC-CC15`).
+<!-- /planned-change:calendar-task-crew-and-work-site -->
 
 ## Governing designs and decisions
 

@@ -118,8 +118,19 @@ leaking private HR data, or disturbing unrelated calendars, events, or MCP conne
 5. Enable the approved mapping in company configuration, run initial backfill via
    `erpnext-calendar-publisher run`, and verify effective member subscription, reader-only
    visibility on real desktop/mobile clients, and absence of private fields.
+<!-- planned-change:calendar-task-crew-and-work-site -->
 6. Add one kind at a time: grant it, add its mapping disabled, run `check` and `preview`, let the
    company confirm the entries, then enable it.
+<!-- change:calendar-task-crew-and-work-site -->
+6. Add one kind at a time: grant it, add its mapping disabled, run `check` and `preview`, let the
+   company confirm the entries, then enable it.
+   To show who is expected where, add `crew`, `work_site` or both to the `details` of the grant
+   that selects the planned work. They apply to `work` and never to `deadline`. Crew names
+   follow `display_name_field`. The next run shows them at once, so on a mapping that already
+   publishes set `enabled` to `false` first, then change the grant, and enable it again after
+   the company confirmed the `preview`. Upgrade the publisher before a grant names them: it
+   refuses a source with a detail it does not know.
+<!-- /planned-change:calendar-task-crew-and-work-site -->
 7. Before changing the calendar, kind or `mapping_id` of a published mapping, and after
    withdrawing its grant, remove its entries with
    `erpnext-calendar-publisher cleanup --mapping <mapping_id>`, first with `--dry-run`. The
@@ -155,11 +166,22 @@ leaking private HR data, or disturbing unrelated calendars, events, or MCP conne
 1. **Upgrade:** Verify the new release SHA-256 and `min_rollback_state_version`; stage
    without activating; quiesce the running timer and acquire the exclusive lock; run `migrate`
    and `check`; switch active release and confirm one clean `run`.
+<!-- planned-change:calendar-task-crew-and-work-site -->
 2. **Rollback:** If validation or post-switch reconciliation fails and state schema version
    remains compatible (`>= min_rollback_state_version`), quiesce under exclusive lock, switch
    back to the prior verified release, and confirm `check` + `run`. A release refuses mapping
    kinds it does not know: before switching back to one, clean up those mappings (Step 4.7) and
    take them out of the configuration.
+<!-- change:calendar-task-crew-and-work-site -->
+2. **Rollback:** If validation or post-switch reconciliation fails and state schema version
+   remains compatible (`>= min_rollback_state_version`), quiesce under exclusive lock, switch
+   back to the prior verified release, and confirm `check` + `run`. A release refuses mapping
+   kinds it does not know: before switching back to one, clean up those mappings (Step 4.7) and
+   take them out of the configuration.
+   A release also refuses a source with a detail it does not know. Before switching back to
+   one, or taking the site back to such a release, take that detail out of the grant and let
+   one `run` remove it from the entries.
+<!-- /planned-change:calendar-task-crew-and-work-site -->
 3. **Cold recovery:** Restore config, credentials, and `ownership_key` from encrypted backup
    into a clean state directory; run `check` then `run`. Normal reconciliation does not
    depend on local `state.json`; the publisher reconstructs ownership from authenticated
@@ -205,6 +227,12 @@ leaking private HR data, or disturbing unrelated calendars, events, or MCP conne
     a later mapping hit a transient outage, `status` is `partial` and `metrics` reflects
     confirmed mutations already committed on the healthy mapping; allow scheduled retry or
     trigger a manual recovery run once the affected upstream recovers.
+<!-- planned:calendar-task-crew-and-work-site -->
+  - If one mapping with `crew` in its grant keeps failing while the others run, a crew member
+    of planned work has no value in the `display_name_field` or is on the staff of another
+    accounting company. Its entries stay as they are until that is corrected on the staff
+    record or the task (`erpnext/procedure/schedule-work`), so tell whoever plans the work.
+<!-- /planned:calendar-task-crew-and-work-site -->
 - **`run` or `cleanup` exits `30` (revoked authorization):** Re-authorize the runtime
   publisher grant via Step 3 and verify with `check` before resuming (or complete cleanup
   under Step 7).

@@ -1,4 +1,4 @@
-"""Scenario-bound functional acceptance tests for the calendar catalogue (UC-CC1 through UC-CC13)."""
+"""Scenario-bound functional acceptance tests for the calendar catalogue (UC-CC1 through UC-CC15)."""
 
 import json
 from collections.abc import Iterator, Mapping
@@ -221,6 +221,21 @@ def _task(name: str, **values: object) -> Row:
         "exp_end_date": None,
         **values,
     }
+
+
+def _crew(task: str, *employees: str) -> list[Row]:
+    return [
+        {"name": f"{task}-{employee}", "parent": task, "parenttype": "Task", "employee": employee}
+        for employee in employees
+    ]
+
+
+def _employee(name: str, first_name: str | None, **values: object) -> Row:
+    return {"name": name, "first_name": first_name, "last_name": "Privé", "company": "Harbour BV", **values}
+
+
+def _address(name: str, city: str) -> Row:
+    return {"name": name, "address_line1": "Private Street 12", "phone": "555-0100", "city": city}
 
 
 def _todo(name: str, **values: object) -> Row:
@@ -835,3 +850,124 @@ def test_two_companies_run_the_same_release_with_different_catalogues(
             catalogue.publish()
         assert first.shown("appointments") == snapshot(name="orchard calendar")
         assert second.shown("receivables") + second.shown("projects") == snapshot(name="harbour calendars")
+
+
+@pytest.mark.functional
+@pytest.mark.spec(SPEC_ID, "UC-CC14")
+def test_planning_calendar_shows_who_is_expected_where_for_each_interval(
+    tmp_path: Path, snapshot: SnapshotAssertion
+) -> None:
+    sources = {
+        "planning": {
+            "kind": MappingKind.TASK,
+            "select": {"task_types": ["Site work"], "parts": ["work"]},
+            "details": ["title", "crew", "work_site"],
+        }
+    }
+    records: dict[str, list[Row]] = {
+        "Employee": [_employee("EMP-1", "Noor"), _employee("EMP-2", "Sam"), _employee("EMP-3", "Bo")],
+        "Address": [_address("ADR-1", "Delft"), _address("ADR-2", "Gouda")],
+        "Task": [
+            _task(
+                "TASK-FIRST",
+                exp_start_date="2026-04-07 08:00:00",
+                exp_end_date="2026-04-07 17:00:00",
+                work_site="ADR-1",
+            ),
+            _task(
+                "TASK-SECOND",
+                exp_start_date="2026-04-08 00:00:00",
+                exp_end_date="2026-04-08 00:00:00",
+                work_site="ADR-1",
+            ),
+            _task("TASK-OPEN", exp_start_date="2026-04-09 08:00:00", exp_end_date="2026-04-09 12:00:00"),
+        ],
+        "Task Crew Member": [*_crew("TASK-FIRST", "EMP-1", "EMP-2"), *_crew("TASK-SECOND", "EMP-1")],
+    }
+    with _catalogue(tmp_path, sources=sources, records=records) as catalogue:
+        catalogue.publish()
+        assert catalogue.shown("planning") == snapshot(name="planned")
+        before = list(catalogue.ids("planning").values())
+
+        catalogue.records["Task Crew Member"].reverse()
+        assert catalogue.publish()["unchanged"] == 3
+
+        catalogue.record("Task Crew Member", "TASK-FIRST-EMP-2").update(employee="EMP-3")
+        assert catalogue.publish()["updated"] == 1
+        catalogue.record("Task", "TASK-FIRST").update(work_site="ADR-2")
+        assert catalogue.publish()["updated"] == 1
+        catalogue.record("Task", "TASK-FIRST").update(
+            exp_start_date="2026-04-10 09:00:00", exp_end_date="2026-04-10 15:00:00"
+        )
+        assert catalogue.publish()["updated"] == 1
+        assert catalogue.shown("planning") == snapshot(name="replanned")
+        assert sorted(catalogue.ids("planning").values()) == sorted(before)
+
+        catalogue.record("Task", "TASK-FIRST").update(status="Cancelled")
+        assert catalogue.publish()["deleted"] == 1
+        assert sorted(catalogue.ids("planning")) == ["2026-04-08", "2026-04-09T08:00:00+02:00"]
+
+
+@pytest.mark.functional
+@pytest.mark.spec(SPEC_ID, "UC-CC15")
+def test_crew_and_work_site_reach_only_calendars_whose_company_permits_them(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], snapshot: SnapshotAssertion
+) -> None:
+    def _planning(details: list[str]) -> dict[str, dict[str, Any]]:
+        return {
+            "planning": {
+                "kind": MappingKind.TASK,
+                "select": {"task_types": ["Site work"], "parts": ["work", "deadline"]},
+                "details": details,
+            }
+        }
+
+    def _planned(company: str) -> dict[str, list[Row]]:
+        return {
+            "Employee": [_employee("EMP-1", "Noor", company=company), _employee("EMP-2", "Sam", company=company)],
+            "Address": [_address("ADR-1", "Delft")],
+            "Task": [
+                _task(
+                    "TASK-1",
+                    company=company,
+                    exp_start_date="2026-04-07 08:00:00",
+                    exp_end_date="2026-04-07 17:00:00",
+                    work_site="ADR-1",
+                )
+            ],
+            "Task Crew Member": _crew("TASK-1", "EMP-1", "EMP-2"),
+        }
+
+    provider = GoogleEmulatorState()
+    harbour = _catalogue(
+        tmp_path / "harbour",
+        sources=_planning(["title", "crew", "work_site"]),
+        records=_planned("Harbour BV"),
+        provider=provider,
+    )
+    orchard = _catalogue(
+        tmp_path / "orchard",
+        key="orchard",
+        time_zone="America/New_York",
+        sources=_planning(["title"]),
+        records=_planned("Orchard BV"),
+        provider=provider,
+    )
+    with harbour as permitting, orchard as withholding:
+        permitting.publish()
+        withholding.publish()
+        assert permitting.shown("planning") == snapshot(name="crew and work site permitted")
+        assert withholding.shown("planning") == snapshot(name="neither permitted")
+
+        permitting.grants["planning"]["details"] = ["title", "work_site"]
+        assert permitting.publish()["updated"] == 1
+        assert permitting.shown("planning") == snapshot(name="crew withdrawn")
+
+        permitting.grants["planning"]["details"] = ["title", "crew"]
+        permitting.record("Employee", "EMP-2").update(first_name=None)
+        left = permitting.shown("planning")
+        capsys.readouterr()
+        assert permitting.execute(CommandName.RUN) is ExitCode.TRANSIENT
+        alerts = json.loads(capsys.readouterr().out)["alerts"]
+        assert [alert["mapping_id"] for alert in alerts] == ["planning"]
+        assert permitting.shown("planning") == left

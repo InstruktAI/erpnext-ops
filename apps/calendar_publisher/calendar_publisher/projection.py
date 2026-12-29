@@ -55,6 +55,8 @@ _DESCRIBED_DETAILS: Mapping[EntryDetail, str] = {
     EntryDetail.REFERENCE: "Reference",
     EntryDetail.AMOUNT: "Amount",
 }
+# Where the work is and who is expected there, read at a glance and therefore not in the description.
+_SUMMARY_DETAILS = (EntryDetail.WORK_SITE, EntryDetail.CREW)
 
 
 def _hmac_hex(key: bytes, payload: str) -> str:
@@ -367,6 +369,7 @@ def project_source_entries(
         if entry.segment is not None:
             label = f"{label} {_SEGMENT_WORDING[entry.segment]}"
         summary = f"{label}: {headline}" if headline else label
+        summary = " · ".join([summary, *(details[key] for key in _SUMMARY_DETAILS if details.get(key))])
         lines = [f"{wording}: {details[key]}" for key, wording in _DESCRIBED_DETAILS.items() if details.get(key)]
         if entry.link_path is not None:
             lines.append(f"Open in ERPNext: https://{site_fqdn}{entry.link_path}")

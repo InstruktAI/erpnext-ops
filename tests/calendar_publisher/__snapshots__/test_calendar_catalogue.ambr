@@ -129,6 +129,84 @@
     }),
   ])
 # ---
+# name: test_crew_and_work_site_reach_only_calendars_whose_company_permits_them[crew and work site permitted]
+  list([
+    dict({
+      'description': '',
+      'end': dict({
+        'date': '2026-04-08',
+      }),
+      'start': dict({
+        'date': '2026-04-07',
+      }),
+      'summary': 'Task deadline: TASK-1 subject',
+    }),
+    dict({
+      'description': '',
+      'end': dict({
+        'dateTime': '2026-04-07T17:00:00+02:00',
+        'timeZone': 'Europe/Amsterdam',
+      }),
+      'start': dict({
+        'dateTime': '2026-04-07T08:00:00+02:00',
+        'timeZone': 'Europe/Amsterdam',
+      }),
+      'summary': 'Task: TASK-1 subject · Delft · Noor, Sam',
+    }),
+  ])
+# ---
+# name: test_crew_and_work_site_reach_only_calendars_whose_company_permits_them[crew withdrawn]
+  list([
+    dict({
+      'description': '',
+      'end': dict({
+        'date': '2026-04-08',
+      }),
+      'start': dict({
+        'date': '2026-04-07',
+      }),
+      'summary': 'Task deadline: TASK-1 subject',
+    }),
+    dict({
+      'description': '',
+      'end': dict({
+        'dateTime': '2026-04-07T17:00:00+02:00',
+        'timeZone': 'Europe/Amsterdam',
+      }),
+      'start': dict({
+        'dateTime': '2026-04-07T08:00:00+02:00',
+        'timeZone': 'Europe/Amsterdam',
+      }),
+      'summary': 'Task: TASK-1 subject · Delft',
+    }),
+  ])
+# ---
+# name: test_crew_and_work_site_reach_only_calendars_whose_company_permits_them[neither permitted]
+  list([
+    dict({
+      'description': '',
+      'end': dict({
+        'date': '2026-04-08',
+      }),
+      'start': dict({
+        'date': '2026-04-07',
+      }),
+      'summary': 'Task deadline: TASK-1 subject',
+    }),
+    dict({
+      'description': '',
+      'end': dict({
+        'dateTime': '2026-04-07T17:00:00-04:00',
+        'timeZone': 'America/New_York',
+      }),
+      'start': dict({
+        'dateTime': '2026-04-07T08:00:00-04:00',
+        'timeZone': 'America/New_York',
+      }),
+      'summary': 'Task: TASK-1 subject',
+    }),
+  ])
+# ---
 # name: test_delivery_calendar_shows_goods_still_to_arrive_on_the_confirmed_date
   list([
     dict({
@@ -228,6 +306,82 @@
         'date': '2026-05-20',
       }),
       'summary': 'Payable due: Crane Rental',
+    }),
+  ])
+# ---
+# name: test_planning_calendar_shows_who_is_expected_where_for_each_interval[planned]
+  list([
+    dict({
+      'description': '',
+      'end': dict({
+        'dateTime': '2026-04-07T17:00:00+02:00',
+        'timeZone': 'Europe/Amsterdam',
+      }),
+      'start': dict({
+        'dateTime': '2026-04-07T08:00:00+02:00',
+        'timeZone': 'Europe/Amsterdam',
+      }),
+      'summary': 'Task: TASK-FIRST subject · Delft · Noor, Sam',
+    }),
+    dict({
+      'description': '',
+      'end': dict({
+        'date': '2026-04-09',
+      }),
+      'start': dict({
+        'date': '2026-04-08',
+      }),
+      'summary': 'Task: TASK-SECOND subject · Delft · Noor',
+    }),
+    dict({
+      'description': '',
+      'end': dict({
+        'dateTime': '2026-04-09T12:00:00+02:00',
+        'timeZone': 'Europe/Amsterdam',
+      }),
+      'start': dict({
+        'dateTime': '2026-04-09T08:00:00+02:00',
+        'timeZone': 'Europe/Amsterdam',
+      }),
+      'summary': 'Task: TASK-OPEN subject',
+    }),
+  ])
+# ---
+# name: test_planning_calendar_shows_who_is_expected_where_for_each_interval[replanned]
+  list([
+    dict({
+      'description': '',
+      'end': dict({
+        'date': '2026-04-09',
+      }),
+      'start': dict({
+        'date': '2026-04-08',
+      }),
+      'summary': 'Task: TASK-SECOND subject · Delft · Noor',
+    }),
+    dict({
+      'description': '',
+      'end': dict({
+        'dateTime': '2026-04-09T12:00:00+02:00',
+        'timeZone': 'Europe/Amsterdam',
+      }),
+      'start': dict({
+        'dateTime': '2026-04-09T08:00:00+02:00',
+        'timeZone': 'Europe/Amsterdam',
+      }),
+      'summary': 'Task: TASK-OPEN subject',
+    }),
+    dict({
+      'description': '',
+      'end': dict({
+        'dateTime': '2026-04-10T15:00:00+02:00',
+        'timeZone': 'Europe/Amsterdam',
+      }),
+      'start': dict({
+        'dateTime': '2026-04-10T09:00:00+02:00',
+        'timeZone': 'Europe/Amsterdam',
+      }),
+      'summary': 'Task: TASK-FIRST subject · Gouda · Bo, Noor',
     }),
   ])
 # ---
