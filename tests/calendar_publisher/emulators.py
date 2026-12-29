@@ -1071,3 +1071,4 @@ def run_google_emulator(state: GoogleEmulatorState) -> Iterator[str]:
         server.shutdown()
         server.server_close()
         thread.join(timeout=5.0)
+# Trial of the delivery gate; never merged.
