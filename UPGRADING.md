@@ -3,6 +3,40 @@
 Steps required when upgrading running ERPNext installations to a new image release where
 `bench --site all migrate` alone cannot prepare or repair the site.
 
+## Image `1.1.0`
+
+`site_blueprint` 0.4.0 on the versions of the previous release. Tasks get a crew and a work site,
+so that ERPNext holds who is expected where and when. Nothing fills them in and nothing publishes
+them by itself: calendars show what they showed before until a company permits the new details.
+
+### Before the migration
+
+1. **Look for fields a company made with the same names.** On each site, list the `Custom Field`
+   records of `Task` whose field name is `crew` or `work_site`. Frappe's form editor gives its
+   fields another name, so only one made through the API can match. The migration would take such a
+   field over with everything in it. Rename it first, and use the new name wherever the company's
+   integrations refer to it.
+
+### Showing crew and work site in a calendar
+
+Do this per company, after its site runs this image, and only once the company has decided who may
+see what:
+
+2. **Upgrade the calendar publisher to `0.3.0` first.** An older one refuses a source that permits
+   a detail it does not know, and its calendar stands still until the detail is taken out again.
+   Publisher `0.3.0` works with older images too.
+3. **Plan some work.** Company admins record the crew and the work site on the tasks
+   (`erpnext/procedure/schedule-work`).
+4. **Permit the details and look at the result before it is published**, as step 4.6 of
+   `project/erpnext-ops/procedure/calendar-publisher-operations` describes. `crew` and `work_site`
+   are separate details of a `task` source.
+
+### Going back
+
+Take `crew` and `work_site` out of every grant and let the publisher run once, so that they leave
+the calendars. The previous image refuses a grant that names them. Then go back as the section on
+`1.0.0` describes, by restoring the backup from before the migration.
+
 ## Image `1.0.0`
 
 Frappe 16.68.0, ERPNext 16.64.1, Frappe HR 16.62.0 and `site_blueprint` 0.3.0. From this release
