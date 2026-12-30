@@ -8,3 +8,4 @@ listed:
   - project/erpnext-ops/policy/upstream-first
   - project/erpnext-ops/spec/verification-substrate
   - project/erpnext-ops/policy/reliability-checklist
+  - project/erpnext-ops/spec/dependency-update-focus
