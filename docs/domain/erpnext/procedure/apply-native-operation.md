@@ -1,6 +1,5 @@
 ---
 description: Apply one ERPNext change and act on its result as exactly one of a fixed set of outcomes, so every agent knows what each result means and what follows it.
-activation_trigger: Use before any write to ERPNext — creating, changing, submitting, cancelling or deleting a record, or calling a method that changes one.
 ---
 
 # Apply a Native Operation — Procedure

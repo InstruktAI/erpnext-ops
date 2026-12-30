@@ -1,6 +1,6 @@
 ---
-source_sha256: 5a31ab30ea8401feddddcf53455296b6c2431c37306ff0977e6c4badf518471f
-model: claude-fable-5-2
+source_sha256: 4a7fc189b77fa180ef168ade6bd9fc65085150ce1828c4ca1aecb5121989542c
+model: gpt-6.3-astra
 ---
 - MUST publish ERP knowledge from owning repository for discovery in any context, small global entry -> domain baseline -> procedure bodies on demand -- publication grants neither project identity nor data access.
 - MUST name company on every ERP command -- remote site follows company on every host.
@@ -11,8 +11,8 @@ model: claude-fable-5-2
 - MUST retain established business lineage and organization/project scope from platform-resolved context.
 - MUST explicitly associate company membership, project assignment, ERP site, accounting Company and ERP operator in configuration.
 - MUST have coordinator maintain native work records, reconcile input and dispatch coherent focused outcomes.
-- MUST have workers select knowledge and actions within assigned scope.
-- MUST use catalogue descriptions and triggers for dispatch or self-selection.
+- MUST coordinator or assigned worker follow `erpnext/procedure/operating-cycle` to decide what needs attention across open work.
+- MUST stay within assignment and follow named procedure; self-selection -> match work to catalogue descriptions and on-demand cues.
 - MAY skip loading the procedure body when dispatching if selection and scope are clear.
 - MUST have executor load the chosen procedure body and its required reads.
 - MUST keep long-running sessions alive while responsibility continues -- turn, assignment and mandate completion differ.
@@ -25,7 +25,7 @@ model: claude-fable-5-2
 - awaiting response/child = still assigned; inactivity prompts responsibility check.
 - MUST settle or explicitly transfer work, children and waiting obligations before closure under session contract.
 - TeleClaude = sessions, dispatch, subscriptions, history, reminders, scheduled jobs, identity and configured messaging/event delivery under published contracts.
-- MUST use reminders for future attention in an existing session.
+- session reminders = return agent to conversation (`erpnext/policy/operating-disciplines`).
 - MUST run scheduled jobs under their declared procedure and own reporting contract without assuming coordinator session reuse.
 - MUST have periodic assignments inspect unmet expectations and stale work and resolve them or hand them to the standing owner per scope.
 - MUST inspect work record on child turn notification -- notification alone cannot settle assignment.

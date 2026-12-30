@@ -1,6 +1,5 @@
 ---
 description: Before creating, mapping, or submitting, establish from native ERPNext state whether the business event is already recorded, and continue from what exists rather than from a remembered command.
-activation_trigger: Use when a create, mapper, or submit response was lost, a run is resumed after interruption, or a business event may already be recorded and writing again would duplicate it.
 ---
 # Resume From Native State — Procedure
 

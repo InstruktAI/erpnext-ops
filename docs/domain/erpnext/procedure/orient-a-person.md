@@ -1,6 +1,6 @@
 ---
 description: Tell a person what the agent can do for them in their company's ERPNext, from what the company uses, what is ready and what that person may do, and lead them to the next step.
-activation_trigger: Use when a person asks what you can do for them or their business, is new to working with you, or does not know what to ask or what comes next.
+activation_trigger: When introducing someone to what they can do in ERPNext or helping them choose where to start.
 ---
 
 # Orient a Person — Procedure

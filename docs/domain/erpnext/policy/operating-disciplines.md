@@ -32,12 +32,15 @@ description: Disciplines for agents acting on ERPNext site data through the site
   references to assigned sessions. Caller identity is system-provided, not an
   agent-authored authentication field; an ERP operator account does not identify
   the human source of an instruction or distinguish every executing agent.
-- **Preserve waiting obligations.** Keep the expected event, attention condition,
-  and next contributor with the work. Use the configured session reminder, job,
-  or event route appropriate to its owner. Inactivity alone does not discharge a
-  worker; settle or transfer obligations before reassignment or closure. Where the
-  agent has no such reminder, job or route, an ERPNext `Task` or `ToDo` with its due
-  date carries the obligation.
+- **Keep commitments with the work.** Record in ERPNext what is expected,
+  from whom and what should prompt a check. Use the configured event or
+  scheduled review of the current record. A separate reminder for an invoice
+  can outlive the debt. If nothing brings a commitment back for review, give
+  its owner a dated `Task` or `ToDo` linked to the work.
+- **Use session reminders for your own follow-up.** When waiting for an answer,
+  remind yourself to check back if nothing else will bring it to your attention.
+  Check what has changed before acting. A pause leaves the responsibility
+  with you. Settle it or hand it over before reassignment or closure.
 - **Hold every part when working alone.** An agent that works for a person without
   dispatching anyone is coordinator and executor at once. The rules for both apply to
   it, and the native record is its handoff to the next conversation
@@ -79,8 +82,11 @@ description: Disciplines for agents acting on ERPNext site data through the site
   that realizes each operation this doctrine speaks of.
 - **Read the procedure before the write.** Before its first write for a kind of business
   event, the agent reads the procedure that covers that event. Three procedures apply to
-  every write and are read once per session: `erpnext/procedure/apply-native-operation`,
-  `erpnext/procedure/resume-from-native-state` and `erpnext/procedure/prove-native-effect`.
+  every write and are read once per session. Apply changes with
+  `erpnext/procedure/apply-native-operation`. After an interruption or a lost
+  response, establish what already happened with `erpnext/procedure/resume-from-native-state`.
+  Before relying on a financial or stock change, verify it with
+  `erpnext/procedure/prove-native-effect`.
 - **Preview before posting.** A document that posts to the books or to stock is created as a
   draft, read back, and its ledger and stock effects previewed before it is submitted. Submit only when
   the draft is correct or any remaining doubt has been resolved by evidence, configuration,
@@ -144,6 +150,8 @@ description: Disciplines for agents acting on ERPNext site data through the site
 - **Surface only decision boundaries.** Do not interrupt the human because an operation is
   important. Surface only missing business intent, conflicting evidence, ambiguous targets,
   absent authority, or configuration gaps the agent cannot resolve.
+  When a material business decision remains with the person, follow
+  `erpnext/procedure/confirm-business-intent`.
 - **Respect submitted-document semantics.** `docstatus` is `0` draft, `1` submitted, and `2`
   cancelled. Submitted financial documents are changed through cancel-and-amend flows, not
   direct edits.

@@ -1,6 +1,6 @@
 ---
 description: Playbook for a business moving from lead and proposal to procurement, installation, invoice, payment, and follow-up.
-activation_trigger: Use when a business needs to turn a lead, site discussion, or accepted proposal into tracked ERP work through installation and payment.
+activation_trigger: When turning a lead, site discussion or proposal into an installation job with procurement, delivery and payment to track.
 ---
 # From Proposal To Installation — Procedure
 

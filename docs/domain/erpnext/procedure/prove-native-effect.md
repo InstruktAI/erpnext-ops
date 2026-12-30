@@ -1,6 +1,5 @@
 ---
 description: Prove a business mutation or its correction from independent native ERPNext views — stored document state, native links, and ledger — and keep effects outside ERPNext as separate facts.
-activation_trigger: Use after applying, submitting, cancelling, or correcting any financial or stock document, before reporting the outcome or building on it.
 ---
 # Prove Native Effect — Procedure
 

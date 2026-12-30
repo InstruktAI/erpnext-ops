@@ -1,6 +1,6 @@
 ---
-source_sha256: b18cb872fb7a5ae493079166845dc5a423a93aec0e44171605730cc6ec1ea321
-model: claude-opus-5-6
+source_sha256: bf5c1952fe3c2b822604352786981b21ba115323d89525e0a52e262e9f2ab700
+model: gpt-6.3-astra
 ---
 - scope = all agent operations against ERPNext sites.
 - MUST recover scoped work and relevant changes on activation/resumption before selecting action -- standing mandate needs no fresh request.
@@ -19,8 +19,9 @@ model: claude-opus-5-6
 - MUST preserve native work IDs and assigned session references -- ERP operator alone identifies neither human source nor each executor.
 - MUST rely on system-provided caller identity.
 - NEVER self-author authentication.
-- MUST keep expected event, attention condition and next contributor with waiting work.
-- MUST use owner's configured session reminder, job or event route; agent has none -> ERPNext `Task` | `ToDo` with its due date carries the obligation.
+- MUST keep expectation, next contributor and condition for checking in ERPNext.
+- MUST use configured event | scheduled review of current record; no route -> give owner linked dated `Task` | `ToDo` -- separate invoice reminder can outlive debt.
+- MUST use session reminder to check for answer when nothing else brings it to attention; check changes before acting.
 - MUST settle or transfer obligations before reassignment or closure regardless of inactivity.
 - agent working for a person without dispatching anyone = coordinator and executor at once; rules for both apply, native record is its handoff to the next conversation (`erpnext/concept/operating-state`).
 - MUST retain source-backed party preferences and observations.
@@ -36,7 +37,7 @@ model: claude-opus-5-6
 - MUST follow company's stated document location and folder mapping; absent mapping use `erpnext/policy/documents-convention`, including first action with nothing recorded.
 - MUST operate through site's MCP server as authenticated user (`erpnext/spec/agent-surface`) unless active procedure explicitly authorizes another path.
 - MUST before first write for a kind of business event read the procedure covering it.
-- MUST read once per session the three procedures applying to every write: `erpnext/procedure/apply-native-operation`, `erpnext/procedure/resume-from-native-state`, `erpnext/procedure/prove-native-effect`.
+- MUST read all three once per session for every write: apply changes via `erpnext/procedure/apply-native-operation`, recover after interruption or lost response via `erpnext/procedure/resume-from-native-state`, verify financial or stock change before relying on it via `erpnext/procedure/prove-native-effect`.
 - MUST draft new business documents while state incomplete or uncertain.
 - MUST for posting to books or stock create draft -> read back -> preview ledger and stock effects -> submit when correct (resolving doubt through evidence, configuration, standard practice or genuine human decision) -> read back.
 - MUST proceed with submission when determined event calls for it.
@@ -61,6 +62,7 @@ model: claude-opus-5-6
 - MUST record human instruction or informal business input causing, influencing or potentially justifying ERP state as traceable activity linked to known business object.
 - MUST resolve unresolved commitments, missing details, expected deliveries, callbacks and future checks now | retain follow-up work.
 - MUST interrupt only for missing business intent, conflicting evidence, ambiguous targets, absent authority or configuration gaps unresolved from evidence, configuration, party preferences, templates, ERPNext state or standard practice -- importance alone requires no decision.
+- MUST follow `erpnext/procedure/confirm-business-intent` when a material business decision remains with the person.
 - `docstatus` = `0` draft, `1` submitted, `2` cancelled.
 - MUST change submitted financial documents through cancel-and-amend.
 - MUST establish submission, cancellation, deletion or outbound message as expected effect before applying.

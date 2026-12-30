@@ -1,6 +1,6 @@
 ---
 description: Playbook for service or project businesses moving from proposal and tasks to completed work, invoice, payment, and unresolved follow-up.
-activation_trigger: Use when a service, production, tour, or custom project business needs to track work, obligations, billing, and payment without stock-centric assumptions.
+activation_trigger: When linking a service agreement to project tasks, completed work and the milestone or hours to bill.
 ---
 # Project Work To Invoice — Procedure
 

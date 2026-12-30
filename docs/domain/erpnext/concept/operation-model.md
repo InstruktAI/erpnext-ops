@@ -38,11 +38,12 @@ standing responsibilities, and company mandate. This is a business responsibilit
 not acquisition of TeleClaude's platform fleet-coordinator role.
 
 The coordinator maintains native work records, reconciles new input, and gives
-workers coherent outcomes with a small focus. Workers select the knowledge and
-actions needed within that scope. The activatable-procedure catalogue supplies
-descriptions and triggers for both dispatch and self-selection; a dispatcher need
-not load a procedure body unless its selection or scope is unclear. The executor
-loads the chosen procedure and its required reads.
+workers coherent outcomes with a small focus. To decide what needs attention
+across open work, the coordinator or assigned worker follows
+`erpnext/procedure/operating-cycle`. Within the assignment, use the procedure
+it names. When choosing one yourself, match the work to the catalogue's
+descriptions and on-demand cues. A dispatcher need only open the procedure
+if the choice or scope is unclear. The executor loads it and its required reads.
 
 Business responsibility retains its established lineage and organization/project
 scope. These come from the platform's resolved context, not from choosing a role
@@ -90,9 +91,10 @@ TeleClaude supplies sessions, dispatch, subscriptions, history, reminders,
 scheduled jobs, identity, and configured messaging and event delivery. Their
 published contracts own the mechanics:
 
-- Session reminders carry future attention into an existing session. Scheduled
-  jobs execute their declared procedure and retain their own run-report contract;
-  they are not assumed to reuse the standing coordinator session.
+- Session reminders return the agent to a conversation
+  (`erpnext/policy/operating-disciplines`). Scheduled jobs execute their declared
+  procedure and retain their own run-report contract. They need not run in the
+  coordinator's session.
 - A periodic assignment inspects unmet expectations and stale work. Its configured
   scope determines whether it resolves them or hands them to the standing owner.
 - A child turn notification prompts inspection of its work record. A recorded
@@ -158,7 +160,6 @@ records, and the site's own refusals instead of a fixed model of the application
 - [erpnext/principle/operational-attention](../principle/operational-attention.md)
 - [erpnext/concept/operating-state](operating-state.md)
 - [erpnext/concept/business-relationships](business-relationships.md)
-- [erpnext/procedure/operating-cycle](../procedure/operating-cycle.md)
 - [erpnext/concept/multi-tenancy](multi-tenancy.md)
 - [erpnext/concept/business-activity-trail](business-activity-trail.md)
 - [erpnext/concept/composable-business-procedures](composable-business-procedures.md)

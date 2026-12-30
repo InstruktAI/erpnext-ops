@@ -1,7 +1,6 @@
 ---
 description: Orient or resume an ERP coordinator or scoped worker, assess changed facts and unmet expectations, select or delegate useful work, and preserve native outcomes and continuity.
 visibility: local
-activation_trigger: When an ERP agent starts or resumes a standing responsibility or bounded assignment, receives relevant human or event input, or wakes to assess due expectations and unfinished work.
 ---
 
 # Operating Cycle — Procedure
@@ -24,7 +23,7 @@ to continue under the same mandate.
 
 - The operating site, company scope, and standing mandate or bounded assignment
   are available or resolvable from the entry context and company knowledge.
-- The `erpnext` domain documentation (`instrukt docs get --domain erpnext`) is loaded once for this session.
+- The `erpnext` domain is loaded for this session.
 - The activation identifies available input or points to the work to inspect.
   An empty queue or absence of new human input does not itself end the mandate.
 
@@ -130,14 +129,9 @@ diagnosis under the session-operation procedure. A worker leaves its result in
 its own turn output; the platform's parent notification carries attention upward.
 
 Update dependent work from the recorded outcome and current business facts.
-Keep business commitments and their due dates in ERPNext. Use the configured
-event or periodic review that checks those records. A separate reminder for each
-deadline can outlive a payment or a change of plan.
-
-Use a session reminder when you need to return to an interaction, such as a
-question awaiting an answer. On waking, check what has changed before following
-up. Retain or transfer outstanding expectations. Yield when no useful action is
-due and resume on the next activation. Review idle workers for reuse or
+Establish who will follow up and what will bring the work back to their
+attention (`erpnext/policy/operating-disciplines`). Yield when no useful action
+is due and resume on the next activation. Review idle workers for reuse or
 closure only after accounting for their obligations and descendants.
 
 ## Outputs

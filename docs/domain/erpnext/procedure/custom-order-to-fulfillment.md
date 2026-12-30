@@ -1,6 +1,6 @@
 ---
 description: Playbook for custom product businesses moving from configured customer order to production batch, delivery, invoice, and follow-up.
-activation_trigger: Use when a business sells custom or batch-produced goods that must be tracked from order intake through production, delivery, invoice, and customer follow-up.
+activation_trigger: When tracking a custom order from its specifications through production, delivery and billing.
 ---
 # Custom Order To Fulfillment — Procedure
 

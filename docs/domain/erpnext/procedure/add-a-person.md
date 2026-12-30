@@ -1,6 +1,6 @@
 ---
 description: Add a person to the company — a staff record, a Worker login created from it without per-person access records, their usual working days, and what their colleagues need to know about them — when a company admin asks for it.
-activation_trigger: Use when a company admin says a person joins the company, asks how to add an employee or a worker, or asks why a colleague cannot log in or log their work.
+activation_trigger: When a company admin wants to add a worker or check why a staff record or linked Worker login is missing or incomplete.
 ---
 
 # Add a Person — Procedure
