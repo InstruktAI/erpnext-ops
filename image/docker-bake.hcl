@@ -44,7 +44,7 @@ variable "BASE_IMAGE" {
 # The start scripts and nginx template of the containers.
 # renovate: datasource=git-refs depName=https://github.com/frappe/frappe_docker branch=main
 variable "FRAPPE_DOCKER_REVISION" {
-  default = "2555cfab0968e35a770920191ec22b893312d19e"
+  default = "59b1c77182e77f5a703d471030040abdad4da51e"
 }
 
 # The two values the builder supplies about its own checkout. An image built
