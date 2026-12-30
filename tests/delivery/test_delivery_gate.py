@@ -160,6 +160,21 @@ def test_a_work_branch_runs_its_checks_while_its_base_does_not_require_them(
 
 
 @pytest.mark.functional
+def test_codeql_workflow_owes_no_delivery_checks(forge: Forge) -> None:
+    forge.write("README.md")
+    base = forge.commit()
+    forge.write(".github/workflows/codeql.yml")
+    forge.commit()
+
+    assert forge.scope(base) == {
+        "gate": delivery.Gate.DELIVERY,
+        "image": "false",
+        "publisher": "false",
+        "missions": "[]",
+    }
+
+
+@pytest.mark.functional
 def test_an_owed_check_that_was_skipped_fails_the_gate(forge: Forge, monkeypatch: pytest.MonkeyPatch) -> None:
     outputs = {"gate": delivery.Gate.DELIVERY, "publisher": "false", "missions": json.dumps([Check.BASELINE])}
     needs = {
