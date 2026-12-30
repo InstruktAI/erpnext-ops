@@ -130,9 +130,14 @@ diagnosis under the session-operation procedure. A worker leaves its result in
 its own turn output; the platform's parent notification carries attention upward.
 
 Update dependent work from the recorded outcome and current business facts.
-Retain or transfer outstanding expectations and select an appropriate configured
-event, session reminder, or periodic check. Yield when no useful action is due; continue the
-standing responsibility on its next activation. Review idle workers for reuse or
+Keep business commitments and their due dates in ERPNext. Use the configured
+event or periodic review that checks those records. A separate reminder for each
+deadline can outlive a payment or a change of plan.
+
+Use a session reminder when you need to return to an interaction, such as a
+question awaiting an answer. On waking, check what has changed before following
+up. Retain or transfer outstanding expectations. Yield when no useful action is
+due and resume on the next activation. Review idle workers for reuse or
 closure only after accounting for their obligations and descendants.
 
 ## Outputs
