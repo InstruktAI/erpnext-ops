@@ -75,7 +75,13 @@ AREAS = (
     ),
     Area(("plugins/", ".claude-plugin/"), NOTHING, "the fast checks validate the plugin"),
     Area(
-        (".github/workflows/ci.yml", ".github/workflows/image.yml", "renovate.json", "instrukt.yaml"),
+        (
+            ".github/workflows/ci.yml",
+            ".github/workflows/dep-review.yml",
+            ".github/workflows/image.yml",
+            "renovate.json",
+            "instrukt.yaml",
+        ),
         NOTHING,
         "no delivery check reads it",
     ),

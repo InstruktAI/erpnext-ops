@@ -15,19 +15,36 @@
   ],
   "packageRules": [
     {
-      "description": "One image, one pull request. It stays open until an agent has carried the update through.",
+      "description": "Major updates wait for an agent to assess, settle, and have them reviewed.",
+      "matchUpdateTypes": ["major"],
+      "automerge": false,
+      "addLabels": ["needs-agent"]
+    },
+    {
+      "description": "One image release, one pull request. It stays open until an agent carries the upgrade through.",
       "matchFileNames": ["image/docker-bake.hcl"],
+      "matchDatasources": ["docker", "github-tags"],
       "groupName": "ERPNext image",
       "groupSlug": "erpnext-image",
       "automerge": false,
+      "addLabels": ["needs-agent"],
       "prBodyNotes": [
         "This update is unfinished: it needs a new image release, patches for the new Frappe version and a review of what the new versions open to a Worker. `instrukt docs get project/erpnext-ops/procedure/upgrade-bench-image --closure` carries it through on this branch."
       ]
     },
     {
-      "description": "A branch head has no release date to wait for.",
+      "description": "frappe_docker main moves frequently and has no release date; check it monthly outside the ERPNext image group so unrelated commits neither ask for a new image release nor delay Frappe, ERPNext, or Frappe HR updates.",
+      "matchFileNames": ["image/docker-bake.hcl"],
       "matchDatasources": ["git-refs"],
-      "minimumReleaseAge": null
+      "groupName": "frappe_docker",
+      "groupSlug": "frappe-docker",
+      "minimumReleaseAge": null,
+      "schedule": ["* 0-4 1 * *"],
+      "automerge": false,
+      "addLabels": ["needs-agent"],
+      "prBodyNotes": [
+        "Only container scripts and nginx templates under `resources/core/` are copied by `image/Containerfile`. An agent checks whether those files changed before cutting a new bench image release."
+      ]
     },
     {
       "description": "The verification slot runs the database and cache series the sites run; a new series starts with their deployment.",
