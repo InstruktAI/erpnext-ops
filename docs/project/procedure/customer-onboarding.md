@@ -148,12 +148,14 @@ A company's own skill is a folder in the same repository, listed in the catalog 
 path. It is rendered from the knowledge in that repository.
 
 Copy the catalog file and its updater from an existing company's repository into the one
-the general onboarding created. Have the owner confirm their GitHub account name, then
+the general onboarding created. Of the plugins it lists, keep only `erpnext`: the entry of
+the company's own plugin is set when its knowledge is rendered. Have the owner confirm their GitHub account name, then
 invite that account to the repository with administrator rights.
 
 The owner then connects the catalog once, in the Claude organization's settings for
 plugins and skills: sync from GitHub, the company's repository, automatic sync on,
-and the plugin's default access set to installed for everyone. Those settings are the
+and default access set to installed for everyone for both plugins, `erpnext` and the company's
+own. Those settings are the
 organization's admin pages on the web; a person's own plugin screen, which is all the
 mobile app shows, installs for that person only. Where the dialog asks for the Claude
 GitHub App on the repository, the provider approves it in the GitHub organization.
