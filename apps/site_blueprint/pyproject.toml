@@ -11,7 +11,7 @@ license = { text = "GPL-3.0-or-later" }
 dependencies = []
 
 [build-system]
-requires = ["flit_core >=3.4,<4"]
+requires = ["flit_core >=4.2,<5"]
 build-backend = "flit_core.buildapi"
 
 [tool.bench.dev-dependencies]
