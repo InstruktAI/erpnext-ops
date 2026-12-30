@@ -183,10 +183,16 @@ def test_a_mail_from_a_site_with_several_companies_names_none_of_them(
         name = str(claim_type["name"])
         accounts = admin_client.get_doc("Expense Claim Type", name)["accounts"]
         cleanup.track_restore(partial(admin_client.update_doc, "Expense Claim Type", name, {"accounts": accounts}))
+    token = uuid.uuid4().hex[:8]
     second = str(
         admin_client.create_doc(
             "Company",
-            {"company_name": f"Second {uuid.uuid4().hex[:8]}", "default_currency": "EUR", "country": "Netherlands"},
+            {
+                "company_name": f"Second {token}",
+                "abbr": f"S2{token[:4].upper()}",
+                "default_currency": "EUR",
+                "country": "Netherlands",
+            },
         )["name"]
     )
     cleanup.track_doc("Company", second)
