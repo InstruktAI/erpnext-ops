@@ -77,6 +77,7 @@ AREAS = (
     Area(
         (
             ".github/workflows/ci.yml",
+            ".github/workflows/codeql.yml",
             ".github/workflows/dep-review.yml",
             ".github/workflows/image.yml",
             "renovate.json",
