@@ -1,5 +1,5 @@
 ---
-description: The default way a company's documents are laid out in its document storage and tied to its ERPNext records — split by role level at the top, a folder per customer and project, named from the record — and when a company's own mapping replaces it.
+description: The default way a company's customer and project documents are laid out in its document storage and tied to its ERPNext records — the same structure under each top folder that holds job files, a folder per customer and project, named from the record — and when a company's own mapping replaces it.
 ---
 
 # Documents Convention — Policy
@@ -8,22 +8,22 @@ description: The default way a company's documents are laid out in its document 
 
 ### Which mapping applies
 
-- **A company's own mapping comes first.** Where what the company states about itself
-  holds a document mapping, the agent follows that mapping, whole, and this convention
-  does not apply.
+- **A company's own mapping comes first.** Where the company's knowledge holds a document
+  mapping, the agent follows that mapping, whole, and this convention does not apply.
 - **Both outcomes are recorded.** Establishing the mapping is a step of onboarding a
-  company. Its result is written into what the company states about itself: its own
-  mapping, or that it follows this convention.
+  company. Its result is written into the company's knowledge: its own mapping, or that it
+  follows this convention.
 - **No record means nobody has looked.** An agent that finds neither establishes the
   mapping with a company admin before it creates the first folder.
 
 ### The convention
 
-- **The top level is split by role level.** The storage has one top folder for each level
-  of the company that sees different things. The default is two: one for the people who
-  decide and one for the people who carry out the work. Access is granted on these top
-  folders.
-- **The same structure sits under each top folder.** A folder per customer holding a folder
+- **Job files are split by who may see them.** The company's knowledge names its top
+  folders and who can open each. Customers and projects are kept under the ones for its
+  own people, by default two: `Management` for the people who decide and `Operations` for
+  the people who carry out the work. Access is granted on these top folders. A folder the
+  company keeps for public files holds no customers or projects.
+- **The same structure sits under each of them.** A folder per customer holding a folder
   per project, and one folder for internal projects that have no customer.
 - **A folder is named from its record.** The record's number first, then the customer when
   the project has one, then the place when the company works on location. A part that

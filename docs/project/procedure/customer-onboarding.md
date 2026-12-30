@@ -42,7 +42,6 @@ gave.
 | Does it have people who do its work and report it themselves? | Has workers |
 | Does it work on location? | Works on location |
 | Does it plan work for its people on set days? | Plans jobs |
-| Which document storage does it use, and does it already have a structure there? | Document storage, document mapping |
 | Which system issues its legal invoices and carries its statutory books? | Legal invoicing |
 
 ### 2. Set up what each answer leads to
@@ -55,7 +54,7 @@ gave.
 | Has workers | Staff administration is declared for the site; workers receive the site's `Worker` access (`erpnext/spec/access-profiles`) |
 | Works on location | Projects carry a place field; where the documents convention applies, the place is part of a folder's name (`erpnext/policy/documents-convention`); each new person is asked what their colleagues should be able to tell a medic (`erpnext/procedure/add-a-person`) |
 | Plans jobs | A calendar for the team and one for those who run the company are proposed, previewed and turned on (`company/procedure/onboarding/calendars`, `project/erpnext-ops/procedure/calendar-publisher-operations`). Each customer with work gets a channel (`company/principle/working-in-the-open`). The evening round that asks what got done is offered with the other routines (`erpnext/procedure/ask-about-the-day`). Work appears in a calendar once its project or task has a type and both dates, so the company hears that these are filled in when a job is planned |
-| Document storage, document mapping | Customers and projects carry a link field to their documents folder; the outcome of the document mapping is recorded (`erpnext/policy/documents-convention`) |
+| Document storage and its structure (general intake) | Customers and projects carry a link field to their documents folder; the outcome of the document mapping is recorded in the company's knowledge (`erpnext/policy/documents-convention`) |
 | Legal invoicing in another system | ERPNext's standard chart of accounts; invoices and payments stay closed in the company's statement until how the two systems work together is settled |
 | Legal invoicing in ERPNext | The chart is decided with the company's accountant (`project/erpnext-ops/policy/chart-before-booking`) |
 
@@ -72,14 +71,23 @@ the first booking (`project/erpnext-ops/policy/chart-before-booking`).
 
 ### 4. Record the company's facts and statement
 
-Write the company's site statement with company-specific operating facts: what it does, how
-its people work, its facts from the intake, which parts of the business are ready in ERPNext
-and which are not yet. Store it in the site setting that ERPNext hands to every connecting
-agent (`System Settings > AI Agents`). Keep the statement focused on company-specific facts
-rather than repeating the generic access profiles already owned by the `erpnext` skill
-(`erpnext/principle/role-based-access`, `erpnext/spec/access-profiles`), and end it with
-where it is kept and who changes it: the system administrator, on a wish recorded as a to-do
-(`general/principle/priming`).
+Write what the company is and how it works, with its facts from the intake, in the company's
+own knowledge, which the general onboarding set up (`ops/procedure/onboarding`). That is the
+one place for them: the company's agent and its people's own Claude both read it there, and its
+people keep it up to date themselves. The same fact in ERPNext would be a second copy that
+nobody corrects.
+
+Write the site's statement in the setting that ERPNext hands to every connecting agent
+(`System Settings > AI Agents`). It opens by telling the agent to read the company's knowledge
+before it does anything else, and then holds only what someone needs to work in this site:
+
+- which parts of the business are ready in ERPNext and which are not yet;
+- how the company uses its records here, such as its activity types, stages and own fields;
+- where the statement is kept and who changes it: the system administrator, on a wish recorded
+  as a to-do.
+
+The generic access profiles stay with the `erpnext` skill
+(`erpnext/principle/role-based-access`, `erpnext/spec/access-profiles`).
 
 Create the company's task types before its first task. ERPNext comes with project types and
 without task types, so until then no task can have one. Two are enough to begin with: work on a
@@ -137,8 +145,7 @@ knowledge goes, and the catalog its Claude organization reads. Its catalog file 
 version to the latest release.
 
 A company's own skill is a folder in the same repository, listed in the catalog file by its
-path. This procedure creates no skill for the company; until the company has one, its
-catalog lists the `erpnext` plugin alone.
+path. It is rendered from the knowledge in that repository.
 
 Copy the catalog file and its updater from an existing company's repository into the one
 the general onboarding created. Have the owner confirm their GitHub account name, then
@@ -220,8 +227,9 @@ their own login and read it back as another.
 
 ## Outputs
 
-- The company's site, with its company, its people's logins and its statement holding its
-  facts.
+- The company's site, with its company, its people's logins and its statement of what is ready
+  and how the site is used.
+- The company's facts in its own knowledge.
 - Access applied and proven by the closing test.
 - The company's private catalog, connected to its Claude organization with automatic sync.
 - The connector added for the organization and connected by each person.
@@ -236,9 +244,10 @@ their own login and read it back as another.
 - **The owner has no GitHub account and will not make one.** The owner uploads the
   released plugin file once for the organization and again for each release, or each
   person adds this public repository as a marketplace from their own plugin settings.
-- **The owner's Claude does not mention the company.** The statement did not reach it
-  through the connector: have the owner store the same text in the instructions of the
-  company's Claude organization.
+- **The owner's Claude does not mention the company.** The company's knowledge or the site did
+  not reach it. Check that the catalog has synced, that the company's own plugin and the
+  `erpnext` plugin are installed for everyone, and that the person has connected the site.
+  Correct what is missing there, so that the company's facts keep their one place.
 - **The chart fails the check after the company exists.** While the company has no ledger
   entries, replace the chart on the site's host in one transaction, after a site backup
   and a rehearsal on the sandbox with a throwaway company. Remove every record that points

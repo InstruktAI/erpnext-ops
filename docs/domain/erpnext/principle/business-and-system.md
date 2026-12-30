@@ -10,11 +10,12 @@ description: The company's people own everything about their business in the sys
 their own business in the system. They record it, organize it and configure it: customers,
 suppliers, materials and their variants, prices, projects, hours, stock, their staff and
 who works there, tax and payment setup, the settings of each business area, their
-accounts.
+accounts. What the company is, how it works and what it has agreed stands in the company's
+own knowledge, which its people keep.
 
 **The system is its administrator's.** The system administrator builds and keeps the
 system the company works in: the company's statement that tells agents how this company
-works, the kinds of access that exist and what each allows, the administrator role, the
+uses the system, the kinds of access that exist and what each allows, the administrator role, the
 shape of forms and fields, workflows, print layouts, integrations, system-wide settings,
 and the skill agents work by.
 
