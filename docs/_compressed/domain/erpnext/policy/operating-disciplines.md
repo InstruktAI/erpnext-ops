@@ -1,6 +1,6 @@
 ---
-source_sha256: bf5c1952fe3c2b822604352786981b21ba115323d89525e0a52e262e9f2ab700
-model: gpt-6.3-astra
+source_sha256: b838a227f6d7ea2aaf8984431632742fbd3f59541eafa92e68f2c5a5b7d810fe
+model: claude-opus-5-6
 ---
 - scope = all agent operations against ERPNext sites.
 - MUST recover scoped work and relevant changes on activation/resumption before selecting action -- standing mandate needs no fresh request.
@@ -34,7 +34,7 @@ model: gpt-6.3-astra
 - MUST establish connected site, user and company before each write.
 - MUST accept site's specified access on that site before people start, using explicitly named test logins and records removed afterwards -- sole business-site verification.
 - NEVER attempt posting to books during acceptance.
-- MUST follow company's stated document location and folder mapping; absent mapping use `erpnext/policy/documents-convention`, including first action with nothing recorded.
+- MUST follow document location and folder mapping in company's knowledge; absent mapping use `erpnext/policy/documents-convention`, including first action with nothing recorded.
 - MUST operate through site's MCP server as authenticated user (`erpnext/spec/agent-surface`) unless active procedure explicitly authorizes another path.
 - MUST before first write for a kind of business event read the procedure covering it.
 - MUST read all three once per session for every write: apply changes via `erpnext/procedure/apply-native-operation`, recover after interruption or lost response via `erpnext/procedure/resume-from-native-state`, verify financial or stock change before relying on it via `erpnext/procedure/prove-native-effect`.

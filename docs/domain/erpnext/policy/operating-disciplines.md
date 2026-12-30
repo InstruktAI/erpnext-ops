@@ -71,8 +71,8 @@ description: Disciplines for agents acting on ERPNext site data through the site
 ### Documents
 
 - **Follow the company's document mapping.** Where a company's documents live and how
-  their folders are named follows the mapping the company states about itself. Where it
-  states none of its own, `erpnext/policy/documents-convention` decides, including what
+  their folders are named follows the mapping in the company's knowledge. Where that holds
+  none of its own, `erpnext/policy/documents-convention` decides, including what
   comes first when nothing is recorded yet.
 
 ### Native operations
