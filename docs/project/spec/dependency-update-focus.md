@@ -24,9 +24,8 @@ replacing, routing, or closing a dependency update.
 | `renovate/erpnext-image` | `ERPNext image` (`erpnext-image`) | `project/erpnext-ops/procedure/upgrade-bench-image` | Keep open until the todo delivers the updated pins on `main` |
 | `renovate/frappe-docker` | `frappe_docker` (`frappe-docker`) | `project/erpnext-ops/procedure/upgrade-bench-image` when copied container scripts changed; close otherwise | Keep open while an upgrade todo is active; close with the diff reason when no copied file changed |
 
-- **`renovate/erpnext-image`:** covers the release-versioned pins in
-  `image/docker-bake.hcl` (`FRAPPE_VERSION`, `ERPNEXT_VERSION`, `HRMS_VERSION`,
-  `BUILD_IMAGE`, `BASE_IMAGE`). When this branch wakes the integrator, file or
+- **`renovate/erpnext-image`:** covers the release-versioned pins marked in
+  `image/docker-bake.hcl`. When this branch wakes the integrator, file or
   reuse one `change` todo under `sdlc/policy/todo-creation-discipline` naming
   `project/erpnext-ops/procedure/upgrade-bench-image`, branch
   `renovate/erpnext-image`, and the pull request number. Never merge the bot's
@@ -36,20 +35,19 @@ replacing, routing, or closing a dependency update.
   `UPGRADING.md` notes in one reviewed change. Keep the grouped pull request
   open while the todo is active so Renovate closes it automatically once `main`
   carries the new pins.
-- **`renovate/frappe-docker`:** covers `FRAPPE_DOCKER_REVISION` in
-  `image/docker-bake.hcl`, checked monthly on `frappe/frappe_docker` `main`.
-  Before filing a todo, compare the pinned and proposed commits in
-  `frappe/frappe_docker` against the six files `image/Containerfile` copies
-  under `resources/core/` (`nginx/nginx-template.conf`,
-  `nginx/nginx-entrypoint.sh`, `nginx/security_headers.conf`,
-  `main-entrypoint.sh`, `check-backend.js`, `start.sh`). When any of those
-  files changed — or when an ERPNext image upgrade todo is already active —
-  route the update to `project/erpnext-ops/procedure/upgrade-bench-image`
-  (filing or reusing one `change` todo) and keep the pull request open until
-  delivery. When none of those six files changed, close the pull request with
-  the verified diff reason so no unwarranted bench-image release is cut
+- **`renovate/frappe-docker`:** covers the `frappe_docker` revision pin in
+  `image/docker-bake.hcl`. Before filing a todo, compare the pinned and
+  proposed commits in `frappe/frappe_docker` against the paths
+  `image/Containerfile` copies from the `frappe_docker` build context at the
+  current revision. When any copied path changed — or when an ERPNext image
+  upgrade todo is already active — route the update to
+  `project/erpnext-ops/procedure/upgrade-bench-image` (filing or reusing one
+  `change` todo) and keep the pull request open until delivery. When no copied
+  path changed, close the pull request with the verified diff reason so no
+  unwarranted bench-image release is cut
   (`project/erpnext-ops/adr/0008-the-bench-image-has-its-own-release-number`);
-  the next `upgrade-bench-image` pass or monthly cycle picks up later commits.
+  the next `upgrade-bench-image` pass or scheduled check picks up later
+  commits.
 
 ### Project-specific assessment criteria
 
@@ -65,17 +63,10 @@ replacing, routing, or closing a dependency update.
   non-image package when `apps/site_blueprint/` does not need the bump.
 - **`dep-pr-review` fail-closed blocks (`sdlc/policy/ci-pipeline-conventions`):**
   `.github/workflows/dep-review.yml` runs `dep-pr-review.yml` of
-  `InstruktAI/workflows` on `renovate[bot]` pull requests and blocks any file
-  or ecosystem it cannot verify (Dockerfiles, toolchain pins, `git-refs`,
-  non-registry sources, or newly added dependencies). When `dep-pr-review`
-  blocks a non-image update on an unsupported surface, verify upstream release
-  provenance and the diff manually before settling with independent review
-  (`general/policy/commits`).
-- **Verification slot database and cache (`verification/docker-compose.verify.yml`):**
-  major and minor updates for `mariadb` and `redis` stay disabled in
-  `renovate.json` because the verification slot matches the series live sites
-  run (`project/erpnext-ops/spec/verification-substrate`). Patch and digest
-  updates settle through the normal path.
+  `InstruktAI/workflows` on `renovate[bot]` pull requests and blocks any
+  surface it cannot verify. When it blocks a non-image update on an unsupported
+  surface, verify upstream release provenance and the diff manually before
+  settling with independent review (`general/policy/commits`).
 
 ## Known caveats
 
