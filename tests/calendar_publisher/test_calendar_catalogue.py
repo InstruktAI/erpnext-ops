@@ -405,7 +405,7 @@ def test_task_calendar_separates_planned_work_from_deadlines(tmp_path: Path, sna
             ),
             _task(
                 "TASK-DUE",
-                subject="Submit handover &lt;contact@customer.invalid&gt;",
+                subject="Submit handover <3dprint@studio.invalid> &lt;4sales@studio.invalid&gt;",
                 exp_end_date="2026-04-15 00:00:00",
             ),
             _task("TASK-OFFICE", type="Office", exp_end_date="2026-04-16 00:00:00"),
@@ -440,8 +440,10 @@ def test_task_calendar_separates_planned_work_from_deadlines(tmp_path: Path, sna
         catalogue.publish()
         assert catalogue.shown("tasks") == snapshot(name="initial")
         before_ids = {lkey: str(ev["id"]) for lkey, ev in catalogue.events_by_key("tasks").items()}
-        assert "unlisted@harbour.invalid" not in json.dumps(catalogue.events("tasks"))
-        assert "contact@customer.invalid" not in json.dumps(catalogue.events("tasks"))
+        tasks_dump = json.dumps(catalogue.events("tasks"))
+        assert "unlisted@harbour.invalid" not in tasks_dump
+        assert "3dprint@studio.invalid" not in tasks_dump
+        assert "4sales@studio.invalid" not in tasks_dump
 
         # Updating subject and assignee updates both managed entries in place without duplicates.
         catalogue.record("Task", "TASK-CLOCK").update(subject="Mount remaining 8 panels")
@@ -492,8 +494,8 @@ def test_assignment_calendar_never_shows_todo_text_or_personnel_records(
         "Task": [
             _task("TASK-1", subject="Mount remaining 8 panels", project="PROJ-1"),
             _task("TASK-2", subject="Keep pressure < 5 bar and > 2 bar"),
-            _task("TASK-3", subject="Check valve <DN50 before Friday"),
-            _task("TASK-4", subject="Follow up &lt;contact@customer.invalid&gt; on permit"),
+            _task("TASK-3", subject="Check valve <DN50 <!urgent before Friday"),
+            _task("TASK-4", subject="Follow up <3dprint@studio.invalid> &lt;4sales@studio.invalid&gt; on permit"),
             _task("TASK-JOINER", subject="Prepare badge", project="PROJ-JOINER"),
         ],
         "Lead": [
@@ -609,7 +611,8 @@ def test_assignment_calendar_never_shows_todo_text_or_personnel_records(
             "Private remark",
             "private.lead",
             "inbox.sender",
-            "contact@customer.invalid",
+            "3dprint@studio.invalid",
+            "4sales@studio.invalid",
             "unlisted@harbour.invalid",
             "Joiner Onboarding",
             "Prepare badge",

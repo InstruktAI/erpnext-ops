@@ -1,5 +1,6 @@
 """GET-only calendar entries from the business records a company granted to its calendar publisher."""
 
+import re
 from calendar import monthrange
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
@@ -180,6 +181,7 @@ _OPEN_TASK_STATUSES = ("Open", "Working", "Pending Review", "Overdue")
 _ENDED_ORDER_STATUSES = frozenset({"Closed", "On Hold", "Completed", "Cancelled", "Delivered"})
 _SMALLEST_AMOUNT = 0.005
 _MAX_TEXT = 140
+_BRACKETED_ADDRESS = re.compile(r"<[^<>\s]+@[^<>\s]+>")
 
 
 @dataclass(frozen=True)
@@ -343,7 +345,7 @@ def _strip_html(value: str) -> str:
         parser.feed(rest)
         parts.append(parser.take_text())
         tail = parser.rawdata
-        if not parser.ignoring and tail.startswith("<") and not tail.startswith(("<!--", "<!", "<?")):
+        if not parser.ignoring and tail.startswith("<") and not tail.startswith("<!--"):
             parts.append("<")
             rest = tail[1:]
         else:
@@ -357,6 +359,7 @@ def _clean(value: str) -> str:
     """Reduce stored text to one short plain line."""
     # Second pass strips markup or angle-bracketed addresses revealed by entity decoding without decoding twice.
     plain = _strip_html(_strip_html(value).replace("&", "&amp;"))
+    plain = _BRACKETED_ADDRESS.sub(" ", plain)
     return " ".join(plain.split())[:_MAX_TEXT].strip()
 
 

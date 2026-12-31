@@ -90,7 +90,7 @@
       'start': dict({
         'date': '2026-04-07',
       }),
-      'summary': 'Check valve <DN50 before Friday — Noor',
+      'summary': 'Check valve <DN50 <!urgent before Friday — Noor',
     }),
     dict({
       'description': '''
@@ -350,7 +350,7 @@
         Project: Harbour Roof
         Reference: Task TASK-1
         Open in ERPNext: https://erp.harbour.invalid/desk/task/TASK-1
-    + [2026-04-07..2026-04-08) Check valve <DN50 before Friday — Noor
+    + [2026-04-07..2026-04-08) Check valve <DN50 <!urgent before Friday — Noor
         Reference: Task TASK-3
         Open in ERPNext: https://erp.harbour.invalid/desk/task/TASK-3
     + [2026-04-07..2026-04-08) Follow up on permit — Noor
