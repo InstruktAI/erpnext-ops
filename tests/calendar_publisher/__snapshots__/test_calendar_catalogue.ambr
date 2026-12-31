@@ -81,6 +81,32 @@
     }),
     dict({
       'description': '''
+        Reference: Task TASK-3
+        Open in ERPNext: https://erp.harbour.invalid/desk/task/TASK-3
+      ''',
+      'end': dict({
+        'date': '2026-04-08',
+      }),
+      'start': dict({
+        'date': '2026-04-07',
+      }),
+      'summary': 'Check valve <DN50 before Friday — Noor',
+    }),
+    dict({
+      'description': '''
+        Reference: Task TASK-4
+        Open in ERPNext: https://erp.harbour.invalid/desk/task/TASK-4
+      ''',
+      'end': dict({
+        'date': '2026-04-08',
+      }),
+      'start': dict({
+        'date': '2026-04-07',
+      }),
+      'summary': 'Follow up on permit — Noor',
+    }),
+    dict({
+      'description': '''
         Reference: Task TASK-2
         Open in ERPNext: https://erp.harbour.invalid/desk/task/TASK-2
       ''',
@@ -212,6 +238,26 @@
       'summary': 'Assignment: Task TASK-2',
     }),
     dict({
+      'description': 'Open in ERPNext: https://erp.harbour.invalid/desk/task/TASK-3',
+      'end': dict({
+        'date': '2026-04-08',
+      }),
+      'start': dict({
+        'date': '2026-04-07',
+      }),
+      'summary': 'Assignment: Task TASK-3 — Noor',
+    }),
+    dict({
+      'description': 'Open in ERPNext: https://erp.harbour.invalid/desk/task/TASK-4',
+      'end': dict({
+        'date': '2026-04-08',
+      }),
+      'start': dict({
+        'date': '2026-04-07',
+      }),
+      'summary': 'Assignment: Task TASK-4 — Noor',
+    }),
+    dict({
       'description': 'Open in ERPNext: https://erp.harbour.invalid/desk/lead/LEAD-1',
       'end': dict({
         'date': '2026-04-09',
@@ -299,11 +345,17 @@
   Mapping: assignments (enabled=true)
   Destination: assignments@harbour.invalid (ownership=owned)
   Audience: assignments (groups=assignments-readers@harbour.invalid)
-  Planned: create=10 update=0 delete=0 unchanged=0 unrelated_preserved=1
+  Planned: create=12 update=0 delete=0 unchanged=0 unrelated_preserved=1
     + [2026-04-06..2026-04-07) Mount remaining 8 panels — Noor
         Project: Harbour Roof
         Reference: Task TASK-1
         Open in ERPNext: https://erp.harbour.invalid/desk/task/TASK-1
+    + [2026-04-07..2026-04-08) Check valve <DN50 before Friday — Noor
+        Reference: Task TASK-3
+        Open in ERPNext: https://erp.harbour.invalid/desk/task/TASK-3
+    + [2026-04-07..2026-04-08) Follow up on permit — Noor
+        Reference: Task TASK-4
+        Open in ERPNext: https://erp.harbour.invalid/desk/task/TASK-4
     + [2026-04-07..2026-04-08) Keep pressure < 5 bar and > 2 bar
         Reference: Task TASK-2
         Open in ERPNext: https://erp.harbour.invalid/desk/task/TASK-2
@@ -627,7 +679,7 @@
       'start': dict({
         'date': '2026-04-07',
       }),
-      'summary': 'Task: Inspect inverter wiring',
+      'summary': 'Task: Inspect valve <DN50 wiring',
     }),
     dict({
       'description': '',
@@ -637,7 +689,7 @@
       'start': dict({
         'date': '2026-04-09',
       }),
-      'summary': 'Task deadline: Inspect inverter wiring',
+      'summary': 'Task deadline: Inspect valve <DN50 wiring',
     }),
     dict({
       'description': '',
@@ -647,7 +699,7 @@
       'start': dict({
         'date': '2026-04-15',
       }),
-      'summary': 'Task deadline: Submit grid handover',
+      'summary': 'Task deadline: Submit handover',
     }),
   ])
 # ---
@@ -739,7 +791,7 @@
       'start': dict({
         'date': '2026-04-07',
       }),
-      'summary': 'Task: Inspect inverter wiring',
+      'summary': 'Task: Inspect valve <DN50 wiring',
     }),
     dict({
       'description': '',
@@ -749,7 +801,7 @@
       'start': dict({
         'date': '2026-04-09',
       }),
-      'summary': 'Task deadline: Inspect inverter wiring',
+      'summary': 'Task deadline: Inspect valve <DN50 wiring',
     }),
     dict({
       'description': '',
@@ -759,7 +811,7 @@
       'start': dict({
         'date': '2026-04-15',
       }),
-      'summary': 'Task deadline: Submit grid handover',
+      'summary': 'Task deadline: Submit handover',
     }),
   ])
 # ---

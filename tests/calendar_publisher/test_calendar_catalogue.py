@@ -399,11 +399,15 @@ def test_task_calendar_separates_planned_work_from_deadlines(tmp_path: Path, sna
             ),
             _task(
                 "TASK-DAYS",
-                subject="Inspect inverter wiring",
+                subject="Inspect valve <DN50 wiring",
                 exp_start_date="2026-04-07 00:00:00",
                 exp_end_date="2026-04-09 00:00:00",
             ),
-            _task("TASK-DUE", subject="Submit grid handover", exp_end_date="2026-04-15 00:00:00"),
+            _task(
+                "TASK-DUE",
+                subject="Submit handover &lt;contact@customer.invalid&gt;",
+                exp_end_date="2026-04-15 00:00:00",
+            ),
             _task("TASK-OFFICE", type="Office", exp_end_date="2026-04-16 00:00:00"),
         ],
         "ToDo": [
@@ -437,6 +441,7 @@ def test_task_calendar_separates_planned_work_from_deadlines(tmp_path: Path, sna
         assert catalogue.shown("tasks") == snapshot(name="initial")
         before_ids = {lkey: str(ev["id"]) for lkey, ev in catalogue.events_by_key("tasks").items()}
         assert "unlisted@harbour.invalid" not in json.dumps(catalogue.events("tasks"))
+        assert "contact@customer.invalid" not in json.dumps(catalogue.events("tasks"))
 
         # Updating subject and assignee updates both managed entries in place without duplicates.
         catalogue.record("Task", "TASK-CLOCK").update(subject="Mount remaining 8 panels")
@@ -487,6 +492,8 @@ def test_assignment_calendar_never_shows_todo_text_or_personnel_records(
         "Task": [
             _task("TASK-1", subject="Mount remaining 8 panels", project="PROJ-1"),
             _task("TASK-2", subject="Keep pressure < 5 bar and > 2 bar"),
+            _task("TASK-3", subject="Check valve <DN50 before Friday"),
+            _task("TASK-4", subject="Follow up &lt;contact@customer.invalid&gt; on permit"),
             _task("TASK-JOINER", subject="Prepare badge", project="PROJ-JOINER"),
         ],
         "Lead": [
@@ -554,6 +561,8 @@ def test_assignment_calendar_never_shows_todo_text_or_personnel_records(
                 date="2026-04-07",
                 allocated_to="unlisted@harbour.invalid",
             ),
+            _todo("todo-task-3", reference_type="Task", reference_name="TASK-3", date="2026-04-07"),
+            _todo("todo-task-4", reference_type="Task", reference_name="TASK-4", date="2026-04-07"),
             _todo("todo-lead-1", reference_type="Lead", reference_name="LEAD-1", date="2026-04-08"),
             _todo(
                 "todo-lead-2",
@@ -592,7 +601,7 @@ def test_assignment_calendar_never_shows_todo_text_or_personnel_records(
         preview_out = capsys.readouterr().out
         assert preview_out == snapshot(name="preview")
 
-        assert catalogue.publish()["created"] == 10
+        assert catalogue.publish()["created"] == 12
         shown_full = [ev for ev in catalogue.shown("assignments") if ev["summary"] != "Team standup"]
         assert shown_full == snapshot(name="full details")
         raw_dump = json.dumps(catalogue.events("assignments")) + preview_out
@@ -600,6 +609,7 @@ def test_assignment_calendar_never_shows_todo_text_or_personnel_records(
             "Private remark",
             "private.lead",
             "inbox.sender",
+            "contact@customer.invalid",
             "unlisted@harbour.invalid",
             "Joiner Onboarding",
             "Prepare badge",
@@ -609,13 +619,13 @@ def test_assignment_calendar_never_shows_todo_text_or_personnel_records(
             assert forbidden not in raw_dump
 
         before_ids = {lkey: str(ev["id"]) for lkey, ev in catalogue.events_by_key("assignments").items()}
-        assert len(before_ids) == 10
-        assert len(set(before_ids.values())) == 10
+        assert len(before_ids) == 12
+        assert len(set(before_ids.values())) == 12
 
         # Legacy deployed grant (assignee + reference only): no implicit linked-record disclosure, still distinguishable.
         catalogue.grants["assignments"]["details"] = ["assignee", "reference"]
         legacy_metrics = catalogue.publish()
-        assert (legacy_metrics["updated"], legacy_metrics["unchanged"]) == (7, 3)
+        assert (legacy_metrics["updated"], legacy_metrics["unchanged"]) == (9, 3)
         shown_legacy = [ev for ev in catalogue.shown("assignments") if ev["summary"] != "Team standup"]
         assert shown_legacy == snapshot(name="legacy details")
         assert {lkey: str(ev["id"]) for lkey, ev in catalogue.events_by_key("assignments").items()} == before_ids
@@ -652,12 +662,14 @@ def test_assignment_calendar_never_shows_todo_text_or_personnel_records(
         assert "Commission solar inverter — Noor" in updated_summaries
         assert "Lead follow-up: Quay Solar — Sam" in updated_summaries
         assert "Team standup" in updated_summaries
-        assert catalogue.publish() == {"created": 0, "updated": 0, "deleted": 0, "unchanged": 10, "errors": 0}
+        assert catalogue.publish() == {"created": 0, "updated": 0, "deleted": 0, "unchanged": 12, "errors": 0}
 
         # Closing and unassigning removes those entries while preserving unrelated calendar entries.
         for name in (
             "todo-task-1",
             "todo-task-2",
+            "todo-task-3",
+            "todo-task-4",
             "todo-lead-1",
             "todo-lead-2",
             "todo-lead-email",
@@ -668,7 +680,7 @@ def test_assignment_calendar_never_shows_todo_text_or_personnel_records(
         ):
             catalogue.record("ToDo", name).update(status="Closed")
         catalogue.record("ToDo", "todo-so-2").update(allocated_to=None)
-        assert catalogue.publish()["deleted"] == 10
+        assert catalogue.publish()["deleted"] == 12
         assert [ev["summary"] for ev in catalogue.events("assignments")] == ["Team standup"]
 
 

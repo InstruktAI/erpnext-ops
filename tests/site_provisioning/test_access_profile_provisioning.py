@@ -4460,7 +4460,10 @@ def test_calendar_publisher_identity_reads_only_the_business_records_its_company
     closures = _holiday_list(
         "Closures",
         [
-            {"holiday_date": _in(20), "description": "Yearly closure"},
+            {
+                "holiday_date": _in(20),
+                "description": "<div><!-- internal:\n call office first --></div><div>Yearly closure</div>",
+            },
             {"holiday_date": _in(21), "description": "Holiday the company works"},
         ],
     )
@@ -4496,7 +4499,7 @@ def test_calendar_publisher_identity_reads_only_the_business_records_its_company
     project = _project("Shared project", shared_type)
     internal_project = _project("Internal project", internal_type)
     foreign_project = _project("Foreign project", shared_type, foreign_company)
-    task = _task("Survey", field_task, project)
+    task = _task("Survey <DN50", field_task, project)
     _task("Office work", office_task, internal_project)
     _task("Foreign work", field_task, foreign_project, foreign_company)
 
@@ -4607,7 +4610,7 @@ def test_calendar_publisher_identity_reads_only_the_business_records_its_company
             payload["event_participants"] = [{"reference_doctype": reference[0], "reference_docname": reference[1]}]
         return _make("Event", payload)
 
-    appointment = _event("Site meeting", "Meeting", ("Project", project))
+    appointment = _event("Site meeting &lt;contact@lead.invalid&gt;", "Meeting", ("Project", project))
     _event("Foreign meeting", "Meeting", ("Project", foreign_project))
     _event("Unlinked meeting", "Meeting", None)
     _event("Personnel meeting", "Meeting", ("Project", personnel_project))
@@ -4798,7 +4801,7 @@ def test_calendar_publisher_identity_reads_only_the_business_records_its_company
         }
 
     task_details: JsonObject = {
-        "title": f"Survey {token}",
+        "title": f"Survey <DN50 {token}",
         "project": f"Shared project {token}",
         "assignee": f"Robin{token}",
     }
@@ -4842,7 +4845,7 @@ def test_calendar_publisher_identity_reads_only_the_business_records_its_company
                 todo,
                 _in(8),
                 details={
-                    "title": f"Survey {token}",
+                    "title": f"Survey <DN50 {token}",
                     "project": f"Shared project {token}",
                     "assignee": f"Robin{token}",
                     "reference": f"Task {task}",

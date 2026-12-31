@@ -298,6 +298,10 @@ class _PlainTextParser(HTMLParser):
         self._parts: list[str] = []
         self._ignored_depth = 0
 
+    @property
+    def ignoring(self) -> bool:
+        return self._ignored_depth > 0
+
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if tag.lower() in {"script", "style"}:
             self._ignored_depth += 1
@@ -324,16 +328,36 @@ class _PlainTextParser(HTMLParser):
     def unknown_decl(self, data: str) -> None:
         self._parts.append(" ")
 
-    def text(self) -> str:
-        return "".join(self._parts)
+    def take_text(self) -> str:
+        text = "".join(self._parts)
+        self._parts.clear()
+        return text
+
+
+def _strip_html(value: str) -> str:
+    """Strip HTML markup with stdlib HTMLParser without truncating unclosed literal '<' text on Python 3.14+."""
+    parts: list[str] = []
+    rest = value
+    while rest:
+        parser = _PlainTextParser()
+        parser.feed(rest)
+        parts.append(parser.take_text())
+        tail = parser.rawdata
+        if not parser.ignoring and tail.startswith("<") and not tail.startswith(("<!--", "<!", "<?")):
+            parts.append("<")
+            rest = tail[1:]
+        else:
+            parser.close()
+            parts.append(parser.take_text())
+            break
+    return "".join(parts)
 
 
 def _clean(value: str) -> str:
     """Reduce stored text to one short plain line."""
-    parser = _PlainTextParser()
-    parser.feed(value)
-    parser.close()
-    return " ".join(parser.text().split())[:_MAX_TEXT].strip()
+    # Second pass strips markup or angle-bracketed addresses revealed by entity decoding without decoding twice.
+    plain = _strip_html(_strip_html(value).replace("&", "&amp;"))
+    return " ".join(plain.split())[:_MAX_TEXT].strip()
 
 
 def _entry(
