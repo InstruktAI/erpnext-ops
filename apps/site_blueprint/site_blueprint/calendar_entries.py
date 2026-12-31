@@ -420,14 +420,14 @@ def _task_assignees(task_names: Iterable[str], binding: PublisherBinding) -> dic
 
 
 def _lead_display_name(row: Row) -> str:
-    """Return a Lead's recorded company or personal name, never an email-derived placeholder."""
+    """Return a Lead's recorded company or personal name, never an email address or email-derived placeholder."""
     company = _text(row, "company_name")
     if company:
-        return company
+        return "" if "@" in company else company
     personal = " ".join(
         part for part in (_text(row, "first_name"), _text(row, "middle_name"), _text(row, "last_name")) if part
     )
-    if not personal:
+    if not personal or "@" in personal:
         return ""
     email = _text(row, "email_id")
     if "@" in email and personal.casefold() == email.split("@", 1)[0].strip().casefold():

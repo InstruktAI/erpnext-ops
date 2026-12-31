@@ -507,6 +507,18 @@ def test_assignment_calendar_never_shows_todo_text_or_personnel_records(
                 "lead_name": "private.lead",
                 "title": "private.lead",
             },
+            # Inbox-created lead without sender display name: ERPNext stores the full email address in first_name.
+            {
+                "name": "LEAD-INBOX",
+                "company": "Harbour BV",
+                "company_name": "",
+                "first_name": "inbox.sender@customer.invalid",
+                "middle_name": "",
+                "last_name": "",
+                "email_id": "inbox.sender@customer.invalid",
+                "lead_name": "inbox.sender@customer.invalid",
+                "title": "inbox.sender@customer.invalid",
+            },
         ],
         "Sales Order": [
             {"name": "SO-1", "company": "Harbour BV", "customer_name": "Quay Works", "project": "PROJ-1"},
@@ -541,6 +553,7 @@ def test_assignment_calendar_never_shows_todo_text_or_personnel_records(
                 allocated_to="unlisted@harbour.invalid",
             ),
             _todo("todo-lead-email", reference_type="Lead", reference_name="LEAD-EMAIL", date="2026-04-09"),
+            _todo("todo-lead-inbox", reference_type="Lead", reference_name="LEAD-INBOX", date="2026-04-09"),
             _todo("todo-proj-1", reference_type="Project", reference_name="PROJ-1", date="2026-04-10"),
             # Two same-day Sales Orders for the same customer must remain distinguishable without collapsing.
             _todo("todo-so-1", reference_type="Sales Order", reference_name="SO-1", date="2026-04-11"),
@@ -569,13 +582,14 @@ def test_assignment_calendar_never_shows_todo_text_or_personnel_records(
         preview_out = capsys.readouterr().out
         assert preview_out == snapshot(name="preview")
 
-        assert catalogue.publish()["created"] == 9
+        assert catalogue.publish()["created"] == 10
         shown_full = [ev for ev in catalogue.shown("assignments") if ev["summary"] != "Team standup"]
         assert shown_full == snapshot(name="full details")
         raw_dump = json.dumps(catalogue.events("assignments")) + preview_out
         for forbidden in (
             "Private remark",
             "private.lead",
+            "inbox.sender",
             "unlisted@harbour.invalid",
             "Joiner Onboarding",
             "Prepare badge",
@@ -585,13 +599,13 @@ def test_assignment_calendar_never_shows_todo_text_or_personnel_records(
             assert forbidden not in raw_dump
 
         before_ids = {lkey: str(ev["id"]) for lkey, ev in catalogue.events_by_key("assignments").items()}
-        assert len(before_ids) == 9
-        assert len(set(before_ids.values())) == 9
+        assert len(before_ids) == 10
+        assert len(set(before_ids.values())) == 10
 
         # Legacy deployed grant (assignee + reference only): no implicit linked-record disclosure, still distinguishable.
         catalogue.grants["assignments"]["details"] = ["assignee", "reference"]
         legacy_metrics = catalogue.publish()
-        assert (legacy_metrics["updated"], legacy_metrics["unchanged"]) == (7, 2)
+        assert (legacy_metrics["updated"], legacy_metrics["unchanged"]) == (7, 3)
         shown_legacy = [ev for ev in catalogue.shown("assignments") if ev["summary"] != "Team standup"]
         assert shown_legacy == snapshot(name="legacy details")
         assert {lkey: str(ev["id"]) for lkey, ev in catalogue.events_by_key("assignments").items()} == before_ids
@@ -628,7 +642,7 @@ def test_assignment_calendar_never_shows_todo_text_or_personnel_records(
         assert "Commission solar inverter — Noor" in updated_summaries
         assert "Lead follow-up: Quay Solar — Sam" in updated_summaries
         assert "Team standup" in updated_summaries
-        assert catalogue.publish() == {"created": 0, "updated": 0, "deleted": 0, "unchanged": 9, "errors": 0}
+        assert catalogue.publish() == {"created": 0, "updated": 0, "deleted": 0, "unchanged": 10, "errors": 0}
 
         # Closing and unassigning removes those entries while preserving unrelated calendar entries.
         for name in (
@@ -637,13 +651,14 @@ def test_assignment_calendar_never_shows_todo_text_or_personnel_records(
             "todo-lead-1",
             "todo-lead-2",
             "todo-lead-email",
+            "todo-lead-inbox",
             "todo-proj-1",
             "todo-so-1",
             "todo-qtn-email",
         ):
             catalogue.record("ToDo", name).update(status="Closed")
         catalogue.record("ToDo", "todo-so-2").update(allocated_to=None)
-        assert catalogue.publish()["deleted"] == 9
+        assert catalogue.publish()["deleted"] == 10
         assert [ev["summary"] for ev in catalogue.events("assignments")] == ["Team standup"]
 
 

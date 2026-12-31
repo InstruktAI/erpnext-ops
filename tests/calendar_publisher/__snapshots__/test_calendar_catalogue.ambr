@@ -129,6 +129,16 @@
       'summary': 'Lead follow-up: LEAD-EMAIL — Noor',
     }),
     dict({
+      'description': 'Open in ERPNext: https://erp.harbour.invalid/desk/lead/LEAD-INBOX',
+      'end': dict({
+        'date': '2026-04-10',
+      }),
+      'start': dict({
+        'date': '2026-04-09',
+      }),
+      'summary': 'Lead follow-up: LEAD-INBOX — Noor',
+    }),
+    dict({
       'description': '''
         Reference: Project PROJ-1
         Open in ERPNext: https://erp.harbour.invalid/desk/project/PROJ-1
@@ -232,6 +242,16 @@
       'summary': 'Lead follow-up: LEAD-EMAIL — Noor',
     }),
     dict({
+      'description': 'Open in ERPNext: https://erp.harbour.invalid/desk/lead/LEAD-INBOX',
+      'end': dict({
+        'date': '2026-04-10',
+      }),
+      'start': dict({
+        'date': '2026-04-09',
+      }),
+      'summary': 'Lead follow-up: LEAD-INBOX — Noor',
+    }),
+    dict({
       'description': 'Open in ERPNext: https://erp.harbour.invalid/desk/project/PROJ-1',
       'end': dict({
         'date': '2026-04-11',
@@ -279,7 +299,7 @@
   Mapping: assignments (enabled=true)
   Destination: assignments@harbour.invalid (ownership=owned)
   Audience: assignments (groups=assignments-readers@harbour.invalid)
-  Planned: create=9 update=0 delete=0 unchanged=0 unrelated_preserved=1
+  Planned: create=10 update=0 delete=0 unchanged=0 unrelated_preserved=1
     + [2026-04-06..2026-04-07) Mount remaining 8 panels — Noor
         Project: Harbour Roof
         Reference: Task TASK-1
@@ -295,6 +315,8 @@
         Open in ERPNext: https://erp.harbour.invalid/desk/lead/LEAD-2
     + [2026-04-09..2026-04-10) Lead follow-up: LEAD-EMAIL — Noor
         Open in ERPNext: https://erp.harbour.invalid/desk/lead/LEAD-EMAIL
+    + [2026-04-09..2026-04-10) Lead follow-up: LEAD-INBOX — Noor
+        Open in ERPNext: https://erp.harbour.invalid/desk/lead/LEAD-INBOX
     + [2026-04-10..2026-04-11) Project assignment: Harbour Roof — Noor
         Reference: Project PROJ-1
         Open in ERPNext: https://erp.harbour.invalid/desk/project/PROJ-1
