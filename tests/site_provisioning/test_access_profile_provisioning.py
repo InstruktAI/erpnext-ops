@@ -4500,7 +4500,9 @@ def test_calendar_publisher_identity_reads_only_the_business_records_its_company
     internal_project = _project("Internal project", internal_type)
     foreign_project = _project("Foreign project", shared_type, foreign_company)
     task = _task("Survey <DN50", field_task, project)
-    digit_addr_task = _task("Mail <3dprint@lead.invalid> reply", field_task, project)
+    digit_addr_task = _task(
+        "Mail <3dprint@lead.invalid > <2hal@lead.invalid, 4hal@lead.invalid> reply", field_task, project
+    )
     _task("Office work", office_task, internal_project)
     _task("Foreign work", field_task, foreign_project, foreign_company)
 
@@ -4611,7 +4613,7 @@ def test_calendar_publisher_identity_reads_only_the_business_records_its_company
             payload["event_participants"] = [{"reference_doctype": reference[0], "reference_docname": reference[1]}]
         return _make("Event", payload)
 
-    appointment = _event("Site meeting &lt;4sales@lead.invalid&gt;", "Meeting", ("Project", project))
+    appointment = _event("Site meeting &lt; 4sales@lead.invalid &gt;", "Meeting", ("Project", project))
     _event("Foreign meeting", "Meeting", ("Project", foreign_project))
     _event("Unlinked meeting", "Meeting", None)
     _event("Personnel meeting", "Meeting", ("Project", personnel_project))

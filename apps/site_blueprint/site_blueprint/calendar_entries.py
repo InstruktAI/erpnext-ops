@@ -181,7 +181,7 @@ _OPEN_TASK_STATUSES = ("Open", "Working", "Pending Review", "Overdue")
 _ENDED_ORDER_STATUSES = frozenset({"Closed", "On Hold", "Completed", "Cancelled", "Delivered"})
 _SMALLEST_AMOUNT = 0.005
 _MAX_TEXT = 140
-_BRACKETED_ADDRESS = re.compile(r"<[^<>\s]+@[^<>\s]+>")
+_BRACKETED_ADDRESS = re.compile(r"<[^<>]*[^\s<>@]@[^\s<>@][^<>]*>")
 
 
 @dataclass(frozen=True)
