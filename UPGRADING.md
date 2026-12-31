@@ -23,9 +23,11 @@ upgrade.
    Wait up to one minute for Frappe's site-config cache to reload.
 3. **Preview and reconcile in place.** Quiesce the publisher timer, keep `mapping_id`,
    `calendar_id`, and `ownership_key` unchanged, run `erpnext-calendar-publisher check` and
-   `erpnext-calendar-publisher preview` for organizer review of rendered titles and privacy, then
-   run `erpnext-calendar-publisher run` twice (first run updates existing managed entries in place
-   with zero duplicates; second run reports zero changes).
+   `erpnext-calendar-publisher preview` for organizer review confirming that actual rendered
+   titles are immediately useful (stating what needs attention and whom or what it concerns
+   at a glance per `erpnext/spec/calendar-projection`) as well as correct and privacy-safe,
+   then run `erpnext-calendar-publisher run` twice (first run updates existing managed entries
+   in place with zero duplicates; second run reports zero changes).
 4. **Rollback.** Before downgrading the bench image below `1.1.0`, remove `title`, `party`, and
    `project` from `todo_assignment` grants and `assignee` from `task` grants in
    `site_config.json`, wait up to one minute, and reconcile once so the older site accepts the
