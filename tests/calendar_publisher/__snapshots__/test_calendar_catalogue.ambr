@@ -90,7 +90,7 @@
       'start': dict({
         'date': '2026-04-07',
       }),
-      'summary': 'Inspect inverter wiring',
+      'summary': 'Keep pressure < 5 bar and > 2 bar',
     }),
     dict({
       'description': '''
@@ -304,7 +304,7 @@
         Project: Harbour Roof
         Reference: Task TASK-1
         Open in ERPNext: https://erp.harbour.invalid/desk/task/TASK-1
-    + [2026-04-07..2026-04-08) Inspect inverter wiring
+    + [2026-04-07..2026-04-08) Keep pressure < 5 bar and > 2 bar
         Reference: Task TASK-2
         Open in ERPNext: https://erp.harbour.invalid/desk/task/TASK-2
     + [2026-04-08..2026-04-09) Lead follow-up: Quay Solar — Noor
@@ -648,6 +648,62 @@
         'date': '2026-04-15',
       }),
       'summary': 'Task deadline: Submit grid handover',
+    }),
+  ])
+# ---
+# name: test_task_calendar_separates_planned_work_from_deadlines[title withheld with project]
+  list([
+    dict({
+      'description': '',
+      'end': dict({
+        'date': '2026-04-07',
+      }),
+      'start': dict({
+        'date': '2026-04-06',
+      }),
+      'summary': 'Task deadline (project: Harbour Roof) — Sam',
+    }),
+    dict({
+      'description': '',
+      'end': dict({
+        'dateTime': '2026-04-06T12:30:00+02:00',
+        'timeZone': 'Europe/Amsterdam',
+      }),
+      'start': dict({
+        'dateTime': '2026-04-06T08:00:00+02:00',
+        'timeZone': 'Europe/Amsterdam',
+      }),
+      'summary': 'Task (project: Harbour Roof) — Sam',
+    }),
+    dict({
+      'description': '',
+      'end': dict({
+        'date': '2026-04-10',
+      }),
+      'start': dict({
+        'date': '2026-04-07',
+      }),
+      'summary': 'Task',
+    }),
+    dict({
+      'description': '',
+      'end': dict({
+        'date': '2026-04-10',
+      }),
+      'start': dict({
+        'date': '2026-04-09',
+      }),
+      'summary': 'Task deadline',
+    }),
+    dict({
+      'description': '',
+      'end': dict({
+        'date': '2026-04-16',
+      }),
+      'start': dict({
+        'date': '2026-04-15',
+      }),
+      'summary': 'Task deadline',
     }),
   ])
 # ---

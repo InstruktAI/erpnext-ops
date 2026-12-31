@@ -83,9 +83,11 @@ provisioning are shared with absence publication
     separates them, or a deterministic ordinal ordered by opaque logical identity when no
     permitted field distinguishes same-date entries — never exposing raw to-do IDs or
     collapsing separate assignments.
-  - **Tasks (`task`):** `<label>[ deadline]: <title>` (falling back to permitted project when
-    title is withheld, or `<label>`), appending ` — <assignee>` when task assignees are
-    permitted and resolved through the company's approved employee display-name policy.
+  - **Tasks (`task`):** `<label>[ deadline]: <title>` (falling back to
+    `<label>[ deadline] (project: <project>)` when title is withheld and project is permitted so
+    the project stays recognisable as a project, or `<label>[ deadline]`), appending
+    ` — <assignee>` when task assignees are permitted and resolved through the company's
+    approved employee display-name policy.
   - **Other kinds:** Preserve concise `<label>[ <segment>]: <headline>` summaries using the
     first permitted detail in truthful fallback order (`title` then `party` for closures,
     projects, and appointments; `party`, `item`, then `assignee` for maintenance visits;
@@ -147,6 +149,7 @@ Scenario: Planners see planned work and deadlines of selected tasks with actiona
   Given selected tasks planned with clock times, planned with dates only, and carrying only a deadline, including tasks with open assignees and one without a resolved display name
   When the publisher reconciles the task calendar
   Then planners see each task's subject and permitted assignee in the rendered title, with planned work at its clock times or as whole days and each deadline on its own date
+  And when task titles are withheld while projects remain permitted, each linked project stays recognisable as a project rather than appearing as a task title
   And changing a task's subject or assignee updates the existing managed entries in place without duplicates, and completing a task removes both of its entries
 ```
 <!-- /planned-change:actionable-calendar-titles -->

@@ -446,6 +446,14 @@ def test_task_calendar_separates_planned_work_from_deadlines(tmp_path: Path, sna
         assert catalogue.shown("tasks") == snapshot(name="updated")
         assert catalogue.publish() == {"created": 0, "updated": 0, "deleted": 0, "unchanged": 5, "errors": 0}
 
+        # Withholding title while permitting project keeps the project recognisable as a project on both work and deadline.
+        catalogue.grants["tasks"]["details"] = ["project", "assignee"]
+        catalogue.publish()
+        assert catalogue.shown("tasks") == snapshot(name="title withheld with project")
+        assert {lkey: str(ev["id"]) for lkey, ev in catalogue.events_by_key("tasks").items()} == before_ids
+
+        catalogue.grants["tasks"]["details"] = ["title", "project", "assignee"]
+        catalogue.publish()
         catalogue.record("Task", "TASK-CLOCK").update(status="Completed")
         assert catalogue.publish()["deleted"] == 2
         assert sorted(catalogue.ids("tasks")) == ["2026-04-07", "2026-04-09", "2026-04-15"]
@@ -476,7 +484,7 @@ def test_assignment_calendar_never_shows_todo_text_or_personnel_records(
         ],
         "Task": [
             _task("TASK-1", subject="Mount remaining 8 panels", project="PROJ-1"),
-            _task("TASK-2", subject="Inspect inverter wiring"),
+            _task("TASK-2", subject="Keep pressure < 5 bar and > 2 bar"),
             _task("TASK-JOINER", subject="Prepare badge", project="PROJ-JOINER"),
         ],
         "Lead": [

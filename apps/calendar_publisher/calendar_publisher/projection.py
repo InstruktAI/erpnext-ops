@@ -424,8 +424,12 @@ def _compose_entry_text(
             base = label
     elif mapping.kind is MappingKind.TASK:
         assignee = details.pop(EntryDetail.ASSIGNEE, "")
-        headline = details.pop(EntryDetail.TITLE, "") or details.pop(EntryDetail.PROJECT, "")
-        base = f"{label}: {headline}" if headline else label
+        if title := details.pop(EntryDetail.TITLE, ""):
+            base = f"{label}: {title}"
+        elif project := details.pop(EntryDetail.PROJECT, ""):
+            base = f"{label} (project: {project})"
+        else:
+            base = label
     elif mapping.kind is MappingKind.MAINTENANCE_VISIT:
         headline = details.pop(EntryDetail.PARTY, "") or details.pop(EntryDetail.ITEM, "")
         if headline:
