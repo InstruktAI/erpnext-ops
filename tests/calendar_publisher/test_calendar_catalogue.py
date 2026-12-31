@@ -495,12 +495,12 @@ def test_assignment_calendar_never_shows_todo_text_or_personnel_records(
                 "middle_name": "",
                 "last_name": "Costa",
             },
-            # Email-only lead: ERPNext copies email local part into lead_name/title; never expose it.
+            # Email-only lead: ERPNext v16.64.1 before_insert copies the email local part into first_name too.
             {
                 "name": "LEAD-EMAIL",
                 "company": "Harbour BV",
                 "company_name": "",
-                "first_name": "",
+                "first_name": "private.lead",
                 "middle_name": "",
                 "last_name": "",
                 "email_id": "private.lead@customer.invalid",

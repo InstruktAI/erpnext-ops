@@ -165,7 +165,7 @@ _LEAD_LINK_PARTY_SOURCE: Mapping[str, str] = {
     "Opportunity": "opportunity_from",
     "Quotation": "quotation_to",
 }
-_LEAD_NAME_FIELDS = ("company_name", "first_name", "middle_name", "last_name")
+_LEAD_NAME_FIELDS = ("company_name", "first_name", "middle_name", "last_name", "email_id")
 # Every other linked record, an Employee above all, keeps an event off the calendar.
 _EVENT_PARTY_RECORDS = frozenset({"Contact", "Customer", "Prospect", "Supplier"})
 # Absences recorded without leave tracking use "Other", so it cannot be selected.
@@ -424,9 +424,15 @@ def _lead_display_name(row: Row) -> str:
     company = _text(row, "company_name")
     if company:
         return company
-    return " ".join(
+    personal = " ".join(
         part for part in (_text(row, "first_name"), _text(row, "middle_name"), _text(row, "last_name")) if part
     )
+    if not personal:
+        return ""
+    email = _text(row, "email_id")
+    if "@" in email and personal.casefold() == email.split("@", 1)[0].strip().casefold():
+        return ""
+    return personal
 
 
 def _tasks(grant: SourceGrant, binding: PublisherBinding) -> list[Entry]:
