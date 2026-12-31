@@ -404,10 +404,7 @@ def _compose_entry_text(
         if title:
             base = title
         elif project := details.pop(EntryDetail.PROJECT, ""):
-            if ref_doctype in (None, "Project"):
-                base = f"Project assignment: {project}"
-            else:
-                base = f"{ref_doctype}: {project}"
+            base = f"Project assignment: {project}"
         elif party := details.pop(EntryDetail.PARTY, ""):
             if ref_doctype == "Lead":
                 base = f"Lead follow-up: {party}"

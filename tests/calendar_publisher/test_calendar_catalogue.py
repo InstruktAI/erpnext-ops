@@ -598,6 +598,17 @@ def test_assignment_calendar_never_shows_todo_text_or_personnel_records(
         assert "Mount remaining 8 panels" not in json.dumps(shown_legacy)
         assert "Quay Solar" not in json.dumps(shown_legacy)
 
+        # Grant permitting project + assignee + reference without title: a project-linked task never presents the
+        # project name as if it were the task's own subject.
+        catalogue.grants["assignments"]["details"] = ["project", "assignee", "reference"]
+        catalogue.publish()
+        shown_project_fallback = [
+            ev
+            for ev in catalogue.shown("assignments")
+            if ev["start"] in ({"date": "2026-04-06"}, {"date": "2026-04-10"})
+        ]
+        assert shown_project_fallback == snapshot(name="project fallback without title")
+
         # Further restricted grant (assignee only): same-day collisions get deterministic ordinals, no raw ToDo IDs.
         catalogue.grants["assignments"]["details"] = ["assignee"]
         catalogue.publish()

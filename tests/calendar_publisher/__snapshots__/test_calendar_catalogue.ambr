@@ -309,6 +309,36 @@
   
   '''
 # ---
+# name: test_assignment_calendar_never_shows_todo_text_or_personnel_records[project fallback without title]
+  list([
+    dict({
+      'description': '''
+        Reference: Task TASK-1
+        Open in ERPNext: https://erp.harbour.invalid/desk/task/TASK-1
+      ''',
+      'end': dict({
+        'date': '2026-04-07',
+      }),
+      'start': dict({
+        'date': '2026-04-06',
+      }),
+      'summary': 'Project assignment: Harbour Roof (TASK-1) — Noor',
+    }),
+    dict({
+      'description': '''
+        Reference: Project PROJ-1
+        Open in ERPNext: https://erp.harbour.invalid/desk/project/PROJ-1
+      ''',
+      'end': dict({
+        'date': '2026-04-11',
+      }),
+      'start': dict({
+        'date': '2026-04-10',
+      }),
+      'summary': 'Project assignment: Harbour Roof (PROJ-1) — Noor',
+    }),
+  ])
+# ---
 # name: test_closure_calendar_shows_only_the_dates_the_company_chose
   list([
     dict({
