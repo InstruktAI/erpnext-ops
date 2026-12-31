@@ -1,12 +1,11 @@
 """GET-only calendar entries from the business records a company granted to its calendar publisher."""
 
-import html
-import re
 from calendar import monthrange
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from enum import StrEnum
+from html.parser import HTMLParser
 from urllib.parse import urlsplit
 
 import frappe
@@ -181,7 +180,6 @@ _OPEN_TASK_STATUSES = ("Open", "Working", "Pending Review", "Overdue")
 _ENDED_ORDER_STATUSES = frozenset({"Closed", "On Hold", "Completed", "Cancelled", "Delivered"})
 _SMALLEST_AMOUNT = 0.005
 _MAX_TEXT = 140
-_TAG = re.compile(r"</?[A-Za-z][^>]*>|<!--.*?-->|<![A-Za-z][^>]*>|<\?[^>]*>")
 
 
 @dataclass(frozen=True)
@@ -292,10 +290,50 @@ def _moment(row: Row, field: str) -> datetime | None:
     return datetime.fromisoformat(str(value)) if value else None
 
 
+class _PlainTextParser(HTMLParser):
+    """Extract visible text from stored HTML while dropping markup, comments, and script/style bodies."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self._parts: list[str] = []
+        self._ignored_depth = 0
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag.lower() in {"script", "style"}:
+            self._ignored_depth += 1
+        self._parts.append(" ")
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag.lower() in {"script", "style"} and self._ignored_depth:
+            self._ignored_depth -= 1
+        self._parts.append(" ")
+
+    def handle_data(self, data: str) -> None:
+        if not self._ignored_depth:
+            self._parts.append(data)
+
+    def handle_comment(self, data: str) -> None:
+        self._parts.append(" ")
+
+    def handle_decl(self, decl: str) -> None:
+        self._parts.append(" ")
+
+    def handle_pi(self, data: str) -> None:
+        self._parts.append(" ")
+
+    def unknown_decl(self, data: str) -> None:
+        self._parts.append(" ")
+
+    def text(self) -> str:
+        return "".join(self._parts)
+
+
 def _clean(value: str) -> str:
     """Reduce stored text to one short plain line."""
-    plain = _TAG.sub(" ", html.unescape(_TAG.sub(" ", value)))
-    return " ".join(plain.split())[:_MAX_TEXT].strip()
+    parser = _PlainTextParser()
+    parser.feed(value)
+    parser.close()
+    return " ".join(parser.text().split())[:_MAX_TEXT].strip()
 
 
 def _entry(

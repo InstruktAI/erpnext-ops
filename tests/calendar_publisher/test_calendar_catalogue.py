@@ -323,7 +323,9 @@ def test_closure_calendar_shows_only_the_dates_the_company_chose(tmp_path: Path,
         "Holiday List": [{"name": "Netherlands 2026"}],
         "Holiday": [
             _holiday("h-sunday", "2026-04-05", "Sunday", weekly_off=1),
-            _holiday("h-easter", "2026-04-06", "<div>Easter Monday</div>"),
+            _holiday(
+                "h-easter", "2026-04-06", "<div><!-- internal:\n call office first --></div><div>Easter Monday</div>"
+            ),
             _holiday("h-worked", "2026-05-05", "Liberation Day"),
             _holiday("h-eve", "2026-12-24", "Christmas Eve", half=1),
             _holiday("h-christmas", "2026-12-25", "Christmas Day"),
