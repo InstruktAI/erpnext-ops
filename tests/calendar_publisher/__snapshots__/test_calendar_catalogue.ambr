@@ -63,13 +63,39 @@
     }),
   ])
 # ---
-# name: test_assignment_calendar_never_shows_todo_text_or_personnel_records
+# name: test_assignment_calendar_never_shows_todo_text_or_personnel_records[full details]
   list([
     dict({
       'description': '''
-        Assigned to: Noor
-        Reference: Sales Order SO-1
-        Open in ERPNext: https://erp.harbour.invalid/desk/sales-order/SO-1
+        Project: Harbour Roof
+        Reference: Task TASK-1
+        Open in ERPNext: https://erp.harbour.invalid/desk/task/TASK-1
+      ''',
+      'end': dict({
+        'date': '2026-04-07',
+      }),
+      'start': dict({
+        'date': '2026-04-06',
+      }),
+      'summary': 'Mount remaining 8 panels — Noor',
+    }),
+    dict({
+      'description': '''
+        Reference: Task TASK-2
+        Open in ERPNext: https://erp.harbour.invalid/desk/task/TASK-2
+      ''',
+      'end': dict({
+        'date': '2026-04-08',
+      }),
+      'start': dict({
+        'date': '2026-04-07',
+      }),
+      'summary': 'Inspect inverter wiring',
+    }),
+    dict({
+      'description': '''
+        Reference: Lead LEAD-1
+        Open in ERPNext: https://erp.harbour.invalid/desk/lead/LEAD-1
       ''',
       'end': dict({
         'date': '2026-04-09',
@@ -77,23 +103,211 @@
       'start': dict({
         'date': '2026-04-08',
       }),
-      'summary': 'Assignment',
+      'summary': 'Lead follow-up: Quay Solar — Noor',
     }),
     dict({
       'description': '''
-        Assigned to: Noor
-        Reference: Sales Order SO-2
-        Open in ERPNext: https://erp.harbour.invalid/desk/sales-order/SO-2
+        Reference: Lead LEAD-2
+        Open in ERPNext: https://erp.harbour.invalid/desk/lead/LEAD-2
       ''',
+      'end': dict({
+        'date': '2026-04-09',
+      }),
+      'start': dict({
+        'date': '2026-04-08',
+      }),
+      'summary': 'Lead follow-up: Samira Costa',
+    }),
+    dict({
+      'description': 'Open in ERPNext: https://erp.harbour.invalid/desk/lead/LEAD-EMAIL',
       'end': dict({
         'date': '2026-04-10',
       }),
       'start': dict({
         'date': '2026-04-09',
       }),
-      'summary': 'Assignment',
+      'summary': 'Lead follow-up: LEAD-EMAIL — Noor',
+    }),
+    dict({
+      'description': '''
+        Reference: Project PROJ-1
+        Open in ERPNext: https://erp.harbour.invalid/desk/project/PROJ-1
+      ''',
+      'end': dict({
+        'date': '2026-04-11',
+      }),
+      'start': dict({
+        'date': '2026-04-10',
+      }),
+      'summary': 'Project assignment: Harbour Roof — Noor',
+    }),
+    dict({
+      'description': '''
+        Reference: Sales Order SO-1
+        Open in ERPNext: https://erp.harbour.invalid/desk/sales-order/SO-1
+      ''',
+      'end': dict({
+        'date': '2026-04-12',
+      }),
+      'start': dict({
+        'date': '2026-04-11',
+      }),
+      'summary': 'Sales Order: Quay Works (SO-1) — Noor',
+    }),
+    dict({
+      'description': '''
+        Reference: Sales Order SO-2
+        Open in ERPNext: https://erp.harbour.invalid/desk/sales-order/SO-2
+      ''',
+      'end': dict({
+        'date': '2026-04-12',
+      }),
+      'start': dict({
+        'date': '2026-04-11',
+      }),
+      'summary': 'Sales Order: Quay Works (SO-2) — Noor',
+    }),
+    dict({
+      'description': 'Open in ERPNext: https://erp.harbour.invalid/desk/quotation/QTN-1',
+      'end': dict({
+        'date': '2026-04-13',
+      }),
+      'start': dict({
+        'date': '2026-04-12',
+      }),
+      'summary': 'Assignment: Quotation QTN-1 — Noor',
     }),
   ])
+# ---
+# name: test_assignment_calendar_never_shows_todo_text_or_personnel_records[legacy details]
+  list([
+    dict({
+      'description': 'Open in ERPNext: https://erp.harbour.invalid/desk/task/TASK-1',
+      'end': dict({
+        'date': '2026-04-07',
+      }),
+      'start': dict({
+        'date': '2026-04-06',
+      }),
+      'summary': 'Assignment: Task TASK-1 — Noor',
+    }),
+    dict({
+      'description': 'Open in ERPNext: https://erp.harbour.invalid/desk/task/TASK-2',
+      'end': dict({
+        'date': '2026-04-08',
+      }),
+      'start': dict({
+        'date': '2026-04-07',
+      }),
+      'summary': 'Assignment: Task TASK-2',
+    }),
+    dict({
+      'description': 'Open in ERPNext: https://erp.harbour.invalid/desk/lead/LEAD-1',
+      'end': dict({
+        'date': '2026-04-09',
+      }),
+      'start': dict({
+        'date': '2026-04-08',
+      }),
+      'summary': 'Lead follow-up: LEAD-1 — Noor',
+    }),
+    dict({
+      'description': 'Open in ERPNext: https://erp.harbour.invalid/desk/lead/LEAD-2',
+      'end': dict({
+        'date': '2026-04-09',
+      }),
+      'start': dict({
+        'date': '2026-04-08',
+      }),
+      'summary': 'Lead follow-up: LEAD-2',
+    }),
+    dict({
+      'description': 'Open in ERPNext: https://erp.harbour.invalid/desk/lead/LEAD-EMAIL',
+      'end': dict({
+        'date': '2026-04-10',
+      }),
+      'start': dict({
+        'date': '2026-04-09',
+      }),
+      'summary': 'Lead follow-up: LEAD-EMAIL — Noor',
+    }),
+    dict({
+      'description': 'Open in ERPNext: https://erp.harbour.invalid/desk/project/PROJ-1',
+      'end': dict({
+        'date': '2026-04-11',
+      }),
+      'start': dict({
+        'date': '2026-04-10',
+      }),
+      'summary': 'Project assignment: PROJ-1 — Noor',
+    }),
+    dict({
+      'description': 'Open in ERPNext: https://erp.harbour.invalid/desk/sales-order/SO-1',
+      'end': dict({
+        'date': '2026-04-12',
+      }),
+      'start': dict({
+        'date': '2026-04-11',
+      }),
+      'summary': 'Assignment: Sales Order SO-1 — Noor',
+    }),
+    dict({
+      'description': 'Open in ERPNext: https://erp.harbour.invalid/desk/sales-order/SO-2',
+      'end': dict({
+        'date': '2026-04-12',
+      }),
+      'start': dict({
+        'date': '2026-04-11',
+      }),
+      'summary': 'Assignment: Sales Order SO-2 — Noor',
+    }),
+    dict({
+      'description': 'Open in ERPNext: https://erp.harbour.invalid/desk/quotation/QTN-1',
+      'end': dict({
+        'date': '2026-04-13',
+      }),
+      'start': dict({
+        'date': '2026-04-12',
+      }),
+      'summary': 'Assignment: Quotation QTN-1 — Noor',
+    }),
+  ])
+# ---
+# name: test_assignment_calendar_never_shows_todo_text_or_personnel_records[preview]
+  '''
+  Company: harbour
+  Mapping: assignments (enabled=true)
+  Destination: assignments@harbour.invalid (ownership=owned)
+  Audience: assignments (groups=assignments-readers@harbour.invalid)
+  Planned: create=9 update=0 delete=0 unchanged=0 unrelated_preserved=1
+    + [2026-04-06..2026-04-07) Mount remaining 8 panels — Noor
+        Project: Harbour Roof
+        Reference: Task TASK-1
+        Open in ERPNext: https://erp.harbour.invalid/desk/task/TASK-1
+    + [2026-04-07..2026-04-08) Inspect inverter wiring
+        Reference: Task TASK-2
+        Open in ERPNext: https://erp.harbour.invalid/desk/task/TASK-2
+    + [2026-04-08..2026-04-09) Lead follow-up: Quay Solar — Noor
+        Reference: Lead LEAD-1
+        Open in ERPNext: https://erp.harbour.invalid/desk/lead/LEAD-1
+    + [2026-04-08..2026-04-09) Lead follow-up: Samira Costa
+        Reference: Lead LEAD-2
+        Open in ERPNext: https://erp.harbour.invalid/desk/lead/LEAD-2
+    + [2026-04-09..2026-04-10) Lead follow-up: LEAD-EMAIL — Noor
+        Open in ERPNext: https://erp.harbour.invalid/desk/lead/LEAD-EMAIL
+    + [2026-04-10..2026-04-11) Project assignment: Harbour Roof — Noor
+        Reference: Project PROJ-1
+        Open in ERPNext: https://erp.harbour.invalid/desk/project/PROJ-1
+    + [2026-04-11..2026-04-12) Sales Order: Quay Works (SO-1) — Noor
+        Reference: Sales Order SO-1
+        Open in ERPNext: https://erp.harbour.invalid/desk/sales-order/SO-1
+    + [2026-04-11..2026-04-12) Sales Order: Quay Works (SO-2) — Noor
+        Reference: Sales Order SO-2
+        Open in ERPNext: https://erp.harbour.invalid/desk/sales-order/SO-2
+    + [2026-04-12..2026-04-13) Assignment: Quotation QTN-1 — Noor
+        Open in ERPNext: https://erp.harbour.invalid/desk/quotation/QTN-1
+  
+  '''
 # ---
 # name: test_closure_calendar_shows_only_the_dates_the_company_chose
   list([
@@ -287,6 +501,20 @@
     }),
   ])
 # ---
+# name: test_restricted_entries_reach_only_authorised_readers[amount fallback]
+  list([
+    dict({
+      'description': '',
+      'end': dict({
+        'date': '2026-05-01',
+      }),
+      'start': dict({
+        'date': '2026-04-30',
+      }),
+      'summary': 'Receivable due: 125.00 EUR',
+    }),
+  ])
+# ---
 # name: test_restricted_entries_reach_only_authorised_readers[details permitted]
   list([
     dict({
@@ -315,20 +543,20 @@
     }),
   ])
 # ---
-# name: test_task_calendar_separates_planned_work_from_deadlines
+# name: test_task_calendar_separates_planned_work_from_deadlines[initial]
   list([
     dict({
-      'description': 'Project: PROJ-1 title',
+      'description': 'Project: Harbour Roof',
       'end': dict({
         'date': '2026-04-07',
       }),
       'start': dict({
         'date': '2026-04-06',
       }),
-      'summary': 'Task deadline: TASK-CLOCK subject',
+      'summary': 'Task deadline: Mount roof rails — Noor, Sam',
     }),
     dict({
-      'description': 'Project: PROJ-1 title',
+      'description': 'Project: Harbour Roof',
       'end': dict({
         'dateTime': '2026-04-06T12:30:00+02:00',
         'timeZone': 'Europe/Amsterdam',
@@ -337,7 +565,7 @@
         'dateTime': '2026-04-06T08:00:00+02:00',
         'timeZone': 'Europe/Amsterdam',
       }),
-      'summary': 'Task: TASK-CLOCK subject',
+      'summary': 'Task: Mount roof rails — Noor, Sam',
     }),
     dict({
       'description': '',
@@ -347,7 +575,7 @@
       'start': dict({
         'date': '2026-04-07',
       }),
-      'summary': 'Task: TASK-DAYS subject',
+      'summary': 'Task: Inspect inverter wiring',
     }),
     dict({
       'description': '',
@@ -357,7 +585,7 @@
       'start': dict({
         'date': '2026-04-09',
       }),
-      'summary': 'Task deadline: TASK-DAYS subject',
+      'summary': 'Task deadline: Inspect inverter wiring',
     }),
     dict({
       'description': '',
@@ -367,7 +595,63 @@
       'start': dict({
         'date': '2026-04-15',
       }),
-      'summary': 'Task deadline: TASK-DUE subject',
+      'summary': 'Task deadline: Submit grid handover',
+    }),
+  ])
+# ---
+# name: test_task_calendar_separates_planned_work_from_deadlines[updated]
+  list([
+    dict({
+      'description': 'Project: Harbour Roof',
+      'end': dict({
+        'date': '2026-04-07',
+      }),
+      'start': dict({
+        'date': '2026-04-06',
+      }),
+      'summary': 'Task deadline: Mount remaining 8 panels — Sam',
+    }),
+    dict({
+      'description': 'Project: Harbour Roof',
+      'end': dict({
+        'dateTime': '2026-04-06T12:30:00+02:00',
+        'timeZone': 'Europe/Amsterdam',
+      }),
+      'start': dict({
+        'dateTime': '2026-04-06T08:00:00+02:00',
+        'timeZone': 'Europe/Amsterdam',
+      }),
+      'summary': 'Task: Mount remaining 8 panels — Sam',
+    }),
+    dict({
+      'description': '',
+      'end': dict({
+        'date': '2026-04-10',
+      }),
+      'start': dict({
+        'date': '2026-04-07',
+      }),
+      'summary': 'Task: Inspect inverter wiring',
+    }),
+    dict({
+      'description': '',
+      'end': dict({
+        'date': '2026-04-10',
+      }),
+      'start': dict({
+        'date': '2026-04-09',
+      }),
+      'summary': 'Task deadline: Inspect inverter wiring',
+    }),
+    dict({
+      'description': '',
+      'end': dict({
+        'date': '2026-04-16',
+      }),
+      'start': dict({
+        'date': '2026-04-15',
+      }),
+      'summary': 'Task deadline: Submit grid handover',
     }),
   ])
 # ---
@@ -393,6 +677,26 @@
       }),
       'summary': 'Project: PROJ-1 title',
     }),
+    dict({
+      'description': 'Reference: Task TASK-H1',
+      'end': dict({
+        'date': '2026-04-09',
+      }),
+      'start': dict({
+        'date': '2026-04-08',
+      }),
+      'summary': 'Mount remaining 8 panels — Noor',
+    }),
+    dict({
+      'description': 'Reference: Lead LEAD-H1',
+      'end': dict({
+        'date': '2026-04-10',
+      }),
+      'start': dict({
+        'date': '2026-04-09',
+      }),
+      'summary': 'Lead follow-up: Quay Solar — Noor',
+    }),
   ])
 # ---
 # name: test_two_companies_run_the_same_release_with_different_catalogues[harbour.invalid preview]
@@ -410,6 +714,15 @@
   Audience: projects (groups=projects-readers@harbour.invalid)
   Planned: create=1 update=0 delete=0 unchanged=0 unrelated_preserved=0
     + [2026-04-06..2026-04-11) Project: PROJ-1 title
+  Company: harbour
+  Mapping: assignments (enabled=true)
+  Destination: assignments@harbour.invalid (ownership=owned)
+  Audience: assignments (groups=assignments-readers@harbour.invalid)
+  Planned: create=2 update=0 delete=0 unchanged=0 unrelated_preserved=0
+    + [2026-04-08..2026-04-09) Mount remaining 8 panels — Noor
+        Reference: Task TASK-H1
+    + [2026-04-09..2026-04-10) Lead follow-up: Quay Solar — Noor
+        Reference: Lead LEAD-H1
   
   '''
 # ---
@@ -427,6 +740,16 @@
       }),
       'summary': 'Appointment: EV-ORCHARD subject',
     }),
+    dict({
+      'description': '',
+      'end': dict({
+        'date': '2026-04-09',
+      }),
+      'start': dict({
+        'date': '2026-04-08',
+      }),
+      'summary': 'Assignment: Task TASK-O1 — Alex',
+    }),
   ])
 # ---
 # name: test_two_companies_run_the_same_release_with_different_catalogues[orchard.invalid preview]
@@ -437,6 +760,12 @@
   Audience: appointments (groups=appointments-readers@orchard.invalid)
   Planned: create=1 update=0 delete=0 unchanged=0 unrelated_preserved=0
     + [2026-03-10T09:30:00-04:00..2026-03-10T10:30:00-04:00) Appointment: EV-ORCHARD subject
+  Company: orchard
+  Mapping: assignments (enabled=true)
+  Destination: assignments@orchard.invalid (ownership=owned)
+  Audience: assignments (groups=assignments-readers@orchard.invalid)
+  Planned: create=1 update=0 delete=0 unchanged=0 unrelated_preserved=0
+    + [2026-04-08..2026-04-09) Assignment: Task TASK-O1 — Alex
   
   '''
 # ---

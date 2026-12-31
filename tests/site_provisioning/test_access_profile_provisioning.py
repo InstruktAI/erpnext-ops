@@ -4548,19 +4548,48 @@ def test_calendar_publisher_identity_reads_only_the_business_records_its_company
     )
     admin_client.update_doc("Task", personnel_task, {"type": field_task})
 
-    def _todo(reference_type: str, reference_name: str) -> str:
+    def _todo(reference_type: str, reference_name: str, *, owner_user: str = assignee) -> str:
         return _make(
             "ToDo",
             {
                 "description": f"Private instruction {token}",
-                "allocated_to": assignee,
+                "allocated_to": owner_user,
                 "date": _in(8),
                 "reference_type": reference_type,
                 "reference_name": reference_name,
             },
         )
 
+    unlisted_assignee = f"cal-unlisted-{token}@sandbox.test"
+    _create_token_user(
+        admin_client,
+        cleanup,
+        email=unlisted_assignee,
+        first_name=f"Unlisted{token}",
+        user_type="System User",
+        roles=("Employee",),
+    )
+    named_lead = _make(
+        "Lead",
+        {
+            "company": company,
+            "company_name": f"Quay Solar {token}",
+            "first_name": "Iris",
+            "email_id": f"iris-{token}@lead.invalid",
+        },
+    )
+    email_only_lead = _make(
+        "Lead",
+        {
+            "company": company,
+            "email_id": f"private-lead-{token}@lead.invalid",
+        },
+    )
+
     todo = _todo("Task", task)
+    project_todo = _todo("Project", project, owner_user=unlisted_assignee)
+    lead_todo = _todo("Lead", named_lead)
+    email_lead_todo = _todo("Lead", email_only_lead)
     _todo("Task", personnel_task)
     _todo("Project", foreign_project)
     _todo("Customer", customer)
@@ -4707,9 +4736,18 @@ def test_calendar_publisher_identity_reads_only_the_business_records_its_company
         ),
         "projects": _grant("project_timeline", ["title", "party"], {"project_types": [shared_type]}, links=True),
         "tasks": _grant(
-            "task", ["title", "project"], {"task_types": [field_task], "parts": ["work", "deadline"]}, links=True
+            "task",
+            ["title", "project", "assignee"],
+            {"task_types": [field_task], "parts": ["work", "deadline"]},
+            links=True,
         ),
-        "todos": _grant("todo_assignment", ["assignee"], {"reference_doctypes": ["Task", "Project"]}),
+        "todos": _grant(
+            "todo_assignment",
+            ["title", "party", "project", "assignee", "reference"],
+            {"reference_doctypes": ["Task", "Project", "Lead"]},
+            links=True,
+        ),
+        "todos_legacy": _grant("todo_assignment", ["assignee"], {"reference_doctypes": ["Task", "Project"]}),
         "events": _grant("event_appointment", ["title"], {"event_categories": ["Meeting"], "unlinked": "exclude"}),
         "visits": _grant("maintenance_visit", ["party", "item"], {}),
         "deliveries": _grant("expected_delivery", ["party", "reference"], {"unconfirmed": "required_by"}),
@@ -4759,7 +4797,11 @@ def test_calendar_publisher_identity_reads_only_the_business_records_its_company
             "link_path": link_path,
         }
 
-    task_details: JsonObject = {"title": f"Survey {token}", "project": f"Shared project {token}"}
+    task_details: JsonObject = {
+        "title": f"Survey {token}",
+        "project": f"Shared project {token}",
+        "assignee": f"Robin{token}",
+    }
     task_link = f"/desk/task/{task}"
     first_visit, second_visit = _child_names("Maintenance Schedule", maintenance, "schedules")
     confirmed_row, unconfirmed_row = _child_names("Purchase Order", order, "items")
@@ -4795,7 +4837,51 @@ def test_calendar_publisher_identity_reads_only_the_business_records_its_company
                 link_path=task_link,
             ),
         ],
-        "todos": [_entry(todo, _in(8), details={"assignee": f"Robin{token}"})],
+        "todos": [
+            _entry(
+                todo,
+                _in(8),
+                details={
+                    "title": f"Survey {token}",
+                    "project": f"Shared project {token}",
+                    "assignee": f"Robin{token}",
+                    "reference": f"Task {task}",
+                },
+                link_path=task_link,
+            ),
+            _entry(
+                project_todo,
+                _in(8),
+                details={
+                    "project": f"Shared project {token}",
+                    "reference": f"Project {project}",
+                },
+                link_path=f"/desk/project/{project}",
+            ),
+            _entry(
+                lead_todo,
+                _in(8),
+                details={
+                    "party": f"Quay Solar {token}",
+                    "assignee": f"Robin{token}",
+                    "reference": f"Lead {named_lead}",
+                },
+                link_path=f"/desk/lead/{named_lead}",
+            ),
+            _entry(
+                email_lead_todo,
+                _in(8),
+                details={
+                    "assignee": f"Robin{token}",
+                    "reference": f"Lead {email_only_lead}",
+                },
+                link_path=f"/desk/lead/{email_only_lead}",
+            ),
+        ],
+        "todos_legacy": [
+            _entry(todo, _in(8), details={"assignee": f"Robin{token}"}),
+            _entry(project_todo, _in(8), details={}),
+        ],
         "events": [
             _entry(
                 appointment,

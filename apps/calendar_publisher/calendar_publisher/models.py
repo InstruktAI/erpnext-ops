@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 PACKAGE_NAME = "erpnext-calendar-publisher"
-PACKAGE_VERSION = "0.2.0"
+PACKAGE_VERSION = "0.3.0"
 APP_PACKAGE_SCHEMA_VERSION = 1
 CONFIG_SCHEMA_VERSION = 1
 STATE_SCHEMA_VERSION = 1
