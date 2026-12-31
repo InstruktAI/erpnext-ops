@@ -3,6 +3,34 @@
 Steps required when upgrading running ERPNext installations to a new image release where
 `bench --site all migrate` alone cannot prepare or repair the site.
 
+## Image `1.1.0`
+
+`site_blueprint` `0.4.0` (paired with `erpnext-calendar-publisher` `0.3.0`). No container settings
+or database migrations change, and existing calendar grants disclose no additional fields on
+upgrade.
+
+### Opt-in actionable calendar titles
+
+1. **Upgrade binaries first (either order).** Roll out bench image `1.1.0` (`site_blueprint`
+   `0.4.0`) and `erpnext-calendar-publisher` `0.3.0` before expanding any company's
+   `calendar_publisher_bindings` grants. Existing `site_config.json` grants remain valid under
+   both old and new binaries.
+2. **Opt in per company in `site_config.json`.** On a site whose company authorizes actionable
+   calendar titles, add only the approved details to its source grants:
+   - `todo_assignment`: any subset of `["title", "party", "project", "assignee", "reference"]`
+     (keep `"reference"` when record-type context such as `Lead follow-up` is wanted).
+   - `task`: add `"assignee"` beside `["title", "project"]` when open task assignees should appear.
+   Wait up to one minute for Frappe's site-config cache to reload.
+3. **Preview and reconcile in place.** Quiesce the publisher timer, keep `mapping_id`,
+   `calendar_id`, and `ownership_key` unchanged, run `erpnext-calendar-publisher check` and
+   `erpnext-calendar-publisher preview` for organizer review of rendered titles and privacy, then
+   run `erpnext-calendar-publisher run` twice (first run updates existing managed entries in place
+   with zero duplicates; second run reports zero changes).
+4. **Rollback.** Before downgrading the bench image below `1.1.0`, remove `title`, `party`, and
+   `project` from `todo_assignment` grants and `assignee` from `task` grants in
+   `site_config.json`, wait up to one minute, and reconcile once so the older site accepts the
+   grant and narrows existing entries cleanly.
+
 ## Image `1.0.0`
 
 Frappe 16.68.0, ERPNext 16.64.1, Frappe HR 16.62.0 and `site_blueprint` 0.3.0. From this release

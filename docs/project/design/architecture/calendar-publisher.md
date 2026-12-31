@@ -141,6 +141,7 @@ enforcing provable server-side denial of excluded ERPNext records and fields.
      mappings share one absence read.
    - Change run: idle cost + `1` Google write per created/updated/deleted occurrence (+`1`
      GET on `412` conflict re-read or ambiguous timeout/404 confirmation).
+<!-- planned-change:actionable-calendar-titles -->
 8. **Selection on the site, presentation in the publisher:** The rules that decide which record
    becomes an entry (`erpnext/spec/calendar-projection`) run beside the records, because
    filtering outside the site would first have to export what must stay in. Labels, wording,
@@ -148,6 +149,22 @@ enforcing provable server-side denial of excluded ERPNext records and fields.
    provider reuses the same source unchanged. The generation digest of a granted source also
    covers its kind, reader groups and timezone, so a grant changed during a scan invalidates
    that scan.
+<!-- change:actionable-calendar-titles -->
+8. **Selection on the site, presentation in the publisher:** The rules that decide which record
+   becomes an entry and which permitted fields leave the site (`erpnext/spec/calendar-projection`)
+   run beside the records — including linked-record title/party/project resolution for
+   `todo_assignment`, opt-in open-assignment display-name lookup for `task`, exclusion of
+   personnel-project records across all project-linked business DocTypes, and omission of
+   email-derived lead placeholders — because filtering outside the site would first have to
+   export what must stay in. Every additional detail stays opt-in under the existing v1 wire
+   contract (`_ENTRY_KEYS`, `EntrySegment`, `EntryDetail`) so existing companies experience no
+   implicit disclosure expansion and site and publisher releases upgrade safely in either order.
+   Labels, actionable headline composition, truthful fallback ordering, collision
+   disambiguation, identity, timezone conversion, and destinations stay in the publisher, so a
+   second calendar provider reuses the same source unchanged. The generation digest of a granted
+   source also covers its kind, reader groups, and timezone, so a grant changed during a scan
+   invalidates that scan.
+<!-- /planned-change:actionable-calendar-titles -->
 
 ## Primary flows
 

@@ -67,8 +67,8 @@ source.
 |---|---|---|
 | `company_closure` | `holiday_lists`: names; `closed_on`: dates, or `"every_listed_date"` | `title` |
 | `project_timeline` | `project_types`: names | `title`, `party` |
-| `task` | `task_types`: names; `parts`: `work`, `deadline` or both | `title`, `project` |
-| `todo_assignment` | `reference_doctypes`: record types with a company of their own | `assignee`, `reference` |
+| `task` | `task_types`: names; `parts`: `work`, `deadline` or both | `title`, `project`, `assignee` |
+| `todo_assignment` | `reference_doctypes`: record types with a company of their own | `title`, `party`, `project`, `assignee`, `reference` |
 | `event_appointment` | `event_categories`: names, except `Other`; `unlinked`: `"exclude"`, or `"sole_company"` for events without a company record | `title` |
 | `maintenance_visit` | none | `party`, `item`, `assignee` |
 | `expected_delivery` | `unconfirmed`: `"skip"`, or `"required_by"` to use the order's own date | `party`, `reference` |
