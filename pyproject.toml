@@ -19,7 +19,7 @@ dev = [
   "google-auth-oauthlib==1.6.0",
   "google-api-python-client==2.204.1",
   "types-requests==2.33.0.20261030",
-  "syrupy==7.0.4",
+  "syrupy==8.0.1",
 ]
 
 [tool.uv]
