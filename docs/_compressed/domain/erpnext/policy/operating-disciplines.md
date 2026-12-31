@@ -1,6 +1,6 @@
 ---
-source_sha256: b838a227f6d7ea2aaf8984431632742fbd3f59541eafa92e68f2c5a5b7d810fe
-model: claude-opus-5-6
+source_sha256: a1e661a90f6e1ebe069f944195404bb4145a7943a6556fe6741444528f08c6e8
+model: gemini-4-neon
 ---
 - scope = all agent operations against ERPNext sites.
 - MUST recover scoped work and relevant changes on activation/resumption before selecting action -- standing mandate needs no fresh request.
@@ -43,7 +43,7 @@ model: claude-opus-5-6
 - MUST proceed with submission when determined event calls for it.
 - MUST state intended master change -> write -> read back -- masters have no draft.
 - MUST compose writes from live document type and compare stored record to intent -- server silently drops unknown fields; ERPNext owns validation, permissions and transactions.
-- MUST give every project and task its type and dates -- ERPNext saves them without and reports nothing, and the calendar then leaves them out.
+- MUST give every project and task its type and dates, and every task at creation a concise, action-oriented, calendar-safe `subject` stating what needs attention without private notes, contact details, or HR remarks -- ERPNext saves projects and tasks without type or dates and reports nothing, leaving them off the calendar, and external calendars display task subjects directly to their audience.
 - MUST have reviewers inspect read-back for each write and preview for submission.
 - MUST carry reviewed version on change or submission so ERPNext refuses concurrent changes.
 - MUST read immediately before cancellation and cancel only reviewed state -- cancellation cannot carry version.

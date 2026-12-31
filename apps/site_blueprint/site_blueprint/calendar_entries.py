@@ -1,12 +1,12 @@
 """GET-only calendar entries from the business records a company granted to its calendar publisher."""
 
-import html
 import re
 from calendar import monthrange
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from enum import StrEnum
+from html.parser import HTMLParser
 from urllib.parse import urlsplit
 
 import frappe
@@ -99,8 +99,10 @@ _SELECT_KEYS: Mapping[EntryKind, frozenset[str]] = {
 _PERMITTED_DETAILS: Mapping[EntryKind, frozenset[Detail]] = {
     EntryKind.COMPANY_CLOSURE: frozenset({Detail.TITLE}),
     EntryKind.PROJECT_TIMELINE: frozenset({Detail.TITLE, Detail.PARTY}),
-    EntryKind.TASK: frozenset({Detail.TITLE, Detail.PROJECT}),
-    EntryKind.TODO_ASSIGNMENT: frozenset({Detail.ASSIGNEE, Detail.REFERENCE}),
+    EntryKind.TASK: frozenset({Detail.TITLE, Detail.PROJECT, Detail.ASSIGNEE}),
+    EntryKind.TODO_ASSIGNMENT: frozenset(
+        {Detail.TITLE, Detail.PARTY, Detail.PROJECT, Detail.ASSIGNEE, Detail.REFERENCE}
+    ),
     EntryKind.EVENT_APPOINTMENT: frozenset({Detail.TITLE}),
     EntryKind.MAINTENANCE_VISIT: frozenset({Detail.PARTY, Detail.ITEM, Detail.ASSIGNEE}),
     EntryKind.EXPECTED_DELIVERY: frozenset({Detail.PARTY, Detail.REFERENCE}),
@@ -129,7 +131,41 @@ _COMPANY_RECORDS = frozenset(
         "Warranty Claim",
     }
 )
-_RECORDS_WITH_PROJECT = frozenset({"Issue", "Task"})
+_RECORDS_WITH_PROJECT = frozenset(
+    {
+        "Delivery Note",
+        "Issue",
+        "Purchase Invoice",
+        "Purchase Order",
+        "Purchase Receipt",
+        "Sales Invoice",
+        "Sales Order",
+        "Task",
+    }
+)
+# Explicit human-readable fields on linked company records for todo_assignment grants.
+# Leads use company_name or genuine personal name parts (never email-derived lead_name/title).
+_RECORD_TITLE_FIELD: Mapping[str, str] = {
+    "Issue": "subject",
+    "Material Request": "title",
+    "Task": "subject",
+}
+_RECORD_PARTY_FIELD: Mapping[str, str] = {
+    "Delivery Note": "customer_name",
+    "Maintenance Schedule": "customer_name",
+    "Maintenance Visit": "customer_name",
+    "Purchase Invoice": "supplier_name",
+    "Purchase Order": "supplier_name",
+    "Purchase Receipt": "supplier_name",
+    "Sales Invoice": "customer_name",
+    "Sales Order": "customer_name",
+    "Warranty Claim": "customer_name",
+}
+_LEAD_LINK_PARTY_SOURCE: Mapping[str, str] = {
+    "Opportunity": "opportunity_from",
+    "Quotation": "quotation_to",
+}
+_LEAD_NAME_FIELDS = ("company_name", "first_name", "middle_name", "last_name", "email_id")
 # Every other linked record, an Employee above all, keeps an event off the calendar.
 _EVENT_PARTY_RECORDS = frozenset({"Contact", "Customer", "Prospect", "Supplier"})
 # Absences recorded without leave tracking use "Other", so it cannot be selected.
@@ -145,7 +181,7 @@ _OPEN_TASK_STATUSES = ("Open", "Working", "Pending Review", "Overdue")
 _ENDED_ORDER_STATUSES = frozenset({"Closed", "On Hold", "Completed", "Cancelled", "Delivered"})
 _SMALLEST_AMOUNT = 0.005
 _MAX_TEXT = 140
-_TAG = re.compile(r"<[^>]*>")
+_BRACKETED_ADDRESS = re.compile(r"<[^<>]*[^\s<>@]@[^\s<>@][^<>]*>")
 
 
 @dataclass(frozen=True)
@@ -256,9 +292,74 @@ def _moment(row: Row, field: str) -> datetime | None:
     return datetime.fromisoformat(str(value)) if value else None
 
 
+class _PlainTextParser(HTMLParser):
+    """Extract visible text from stored HTML while dropping markup, comments, and script/style bodies."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self._parts: list[str] = []
+        self._ignored_depth = 0
+
+    @property
+    def ignoring(self) -> bool:
+        return self._ignored_depth > 0
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag.lower() in {"script", "style"}:
+            self._ignored_depth += 1
+        self._parts.append(" ")
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag.lower() in {"script", "style"} and self._ignored_depth:
+            self._ignored_depth -= 1
+        self._parts.append(" ")
+
+    def handle_data(self, data: str) -> None:
+        if not self._ignored_depth:
+            self._parts.append(data)
+
+    def handle_comment(self, data: str) -> None:
+        self._parts.append(" ")
+
+    def handle_decl(self, decl: str) -> None:
+        self._parts.append(" ")
+
+    def handle_pi(self, data: str) -> None:
+        self._parts.append(" ")
+
+    def unknown_decl(self, data: str) -> None:
+        self._parts.append(" ")
+
+    def take_text(self) -> str:
+        text = "".join(self._parts)
+        self._parts.clear()
+        return text
+
+
+def _strip_html(value: str) -> str:
+    """Strip HTML markup with stdlib HTMLParser without truncating unclosed literal '<' text on Python 3.14+."""
+    parts: list[str] = []
+    rest = value
+    while rest:
+        parser = _PlainTextParser()
+        parser.feed(rest)
+        parts.append(parser.take_text())
+        tail = parser.rawdata
+        if not parser.ignoring and tail.startswith("<") and not tail.startswith("<!--"):
+            parts.append("<")
+            rest = tail[1:]
+        else:
+            parser.close()
+            parts.append(parser.take_text())
+            break
+    return "".join(parts)
+
+
 def _clean(value: str) -> str:
     """Reduce stored text to one short plain line."""
-    plain = _TAG.sub(" ", html.unescape(_TAG.sub(" ", value)))
+    # Second pass strips markup or angle-bracketed addresses revealed by entity decoding without decoding twice.
+    plain = _strip_html(_strip_html(value).replace("&", "&amp;"))
+    plain = _BRACKETED_ADDRESS.sub(" ", plain)
     return " ".join(plain.split())[:_MAX_TEXT].strip()
 
 
@@ -351,6 +452,54 @@ def _project_timelines(grant: SourceGrant, binding: PublisherBinding) -> list[En
     return entries
 
 
+def _assignee_names(users: Iterable[str], binding: PublisherBinding) -> dict[str, str]:
+    """Resolve user logins to approved display names via same-company Employee records only."""
+    wanted = sorted({user for user in users if user})
+    if not wanted:
+        return {}
+    names_by_user: dict[str, set[str]] = {}
+    staff_filters = {"user_id": ["in", wanted], "company": binding.company}
+    for staff in _rows("Employee", ["name", "user_id", binding.display_name_field], staff_filters):
+        display = _text(staff, binding.display_name_field)
+        if display:
+            names_by_user.setdefault(_text(staff, "user_id"), set()).add(display)
+    return {user: next(iter(names)) for user, names in names_by_user.items() if len(names) == 1}
+
+
+def _task_assignees(task_names: Iterable[str], binding: PublisherBinding) -> dict[str, str]:
+    """Return sorted distinct approved display names of open ToDo assignees for each task."""
+    wanted = sorted({name for name in task_names if name})
+    if not wanted:
+        return {}
+    filters = {"status": "Open", "reference_type": "Task", "reference_name": ["in", wanted]}
+    todos = [
+        row for row in _rows("ToDo", ["name", "reference_name", "allocated_to"], filters) if _text(row, "allocated_to")
+    ]
+    names = _assignee_names((_text(row, "allocated_to") for row in todos), binding)
+    grouped: dict[str, set[str]] = {}
+    for row in todos:
+        display = names.get(_text(row, "allocated_to"), "")
+        if display:
+            grouped.setdefault(_text(row, "reference_name"), set()).add(display)
+    return {task: ", ".join(sorted(displays)) for task, displays in grouped.items()}
+
+
+def _lead_display_name(row: Row) -> str:
+    """Return a Lead's recorded company or personal name, never an email address or email-derived placeholder."""
+    company = _text(row, "company_name")
+    if company:
+        return "" if "@" in company else company
+    personal = " ".join(
+        part for part in (_text(row, "first_name"), _text(row, "middle_name"), _text(row, "last_name")) if part
+    )
+    if not personal or "@" in personal:
+        return ""
+    email = _text(row, "email_id")
+    if "@" in email and personal.casefold() == email.split("@", 1)[0].strip().casefold():
+        return ""
+    return personal
+
+
 def _tasks(grant: SourceGrant, binding: PublisherBinding) -> list[Entry]:
     parts = grant.names("parts")
     if not set(parts) <= {part.value for part in TaskPart}:
@@ -375,13 +524,21 @@ def _tasks(grant: SourceGrant, binding: PublisherBinding) -> list[Entry]:
     )
     for name in _personnel_projects():
         projects.pop(name, None)
+    eligible_tasks = [row for row in tasks if not _text(row, "project") or _text(row, "project") in projects]
+    assignees = (
+        _task_assignees((_text(row, "name") for row in eligible_tasks), binding)
+        if Detail.ASSIGNEE in grant.details
+        else {}
+    )
     entries: list[Entry] = []
-    for row in tasks:
+    for row in eligible_tasks:
         name, project = _text(row, "name"), _text(row, "project")
-        if project and project not in projects:
-            continue
         start, end = _moment(row, "exp_start_date"), _moment(row, "exp_end_date")
-        details = {Detail.TITLE: _text(row, "subject"), Detail.PROJECT: projects.get(project, "")}
+        details = {
+            Detail.TITLE: _text(row, "subject"),
+            Detail.PROJECT: projects.get(project, ""),
+            Detail.ASSIGNEE: assignees.get(name, ""),
+        }
         record = ("Task", name)
         if TaskPart.WORK in parts and start and end:
             work_start, work_end = _work_span(start, end)
@@ -409,12 +566,38 @@ def _work_span(start: datetime, end: datetime) -> tuple[date, date]:
     return start.date(), max(start.date(), end.date())
 
 
-def _own_records(doctype: str, names: set[str], company: str, personnel: set[str]) -> set[str]:
-    """Return which of `names` belong to `company` and to no personnel project."""
+def _own_records(
+    doctype: str,
+    names: set[str],
+    company: str,
+    personnel: set[str],
+    *,
+    extra_fields: Iterable[str] = (),
+) -> dict[str, Row]:
+    """Return approved rows of `names` belonging to `company` and to no personnel project."""
     with_project = doctype in _RECORDS_WITH_PROJECT
-    fields = ["name", "project"] if with_project else ["name"]
+    fields = list(dict.fromkeys(["name", *(["project"] if with_project else []), *extra_fields]))
     rows = _rows(doctype, fields, {"name": ["in", sorted(names)], "company": company})
-    return {_text(row, "name") for row in rows if _text(row, "project" if with_project else "name") not in personnel}
+    return {
+        _text(row, "name"): row for row in rows if _text(row, "project" if with_project else "name") not in personnel
+    }
+
+
+def _todo_record_fields(doctype: str, details: frozenset[Detail]) -> tuple[str, ...]:
+    """Return the minimal display fields needed on a linked company record for `details`."""
+    fields: list[str] = []
+    if Detail.TITLE in details and doctype in _RECORD_TITLE_FIELD:
+        fields.append(_RECORD_TITLE_FIELD[doctype])
+    if Detail.PROJECT in details and doctype == "Project":
+        fields.append("project_name")
+    if Detail.PARTY in details:
+        if doctype == "Lead":
+            fields.extend(_LEAD_NAME_FIELDS)
+        elif doctype in _LEAD_LINK_PARTY_SOURCE:
+            fields.extend((_LEAD_LINK_PARTY_SOURCE[doctype], "party_name", "customer_name"))
+        elif doctype in _RECORD_PARTY_FIELD:
+            fields.append(_RECORD_PARTY_FIELD[doctype])
+    return tuple(fields)
 
 
 def _todo_assignments(grant: SourceGrant, binding: PublisherBinding) -> list[Entry]:
@@ -425,24 +608,78 @@ def _todo_assignments(grant: SourceGrant, binding: PublisherBinding) -> list[Ent
     fields = ["name", "date", "allocated_to", "reference_type", "reference_name"]
     todos = [row for row in _rows("ToDo", fields, filters) if row.get("date") and _text(row, "allocated_to")]
     personnel = _personnel_projects()
-    own: dict[str, set[str]] = {}
+    own: dict[str, dict[str, Row]] = {}
     for doctype in {_text(row, "reference_type") for row in todos}:
         names = {_text(row, "reference_name") for row in todos if row.get("reference_type") == doctype}
-        own[doctype] = _own_records(doctype, names, binding.company, personnel)
+        own[doctype] = _own_records(
+            doctype,
+            names,
+            binding.company,
+            personnel,
+            extra_fields=_todo_record_fields(doctype, grant.details),
+        )
     todos = [row for row in todos if _text(row, "reference_name") in own[_text(row, "reference_type")]]
-    assignees: dict[str, str] = {}
-    if Detail.ASSIGNEE in grant.details and todos:
-        users = sorted({_text(row, "allocated_to") for row in todos})
-        staff_filters = {"user_id": ["in", users], "company": binding.company}
-        for staff in _rows("Employee", ["name", "user_id", binding.display_name_field], staff_filters):
-            assignees[_text(staff, "user_id")] = _text(staff, binding.display_name_field)
+    assignees = (
+        _assignee_names((_text(row, "allocated_to") for row in todos), binding)
+        if Detail.ASSIGNEE in grant.details
+        else {}
+    )
+    linked_projects: dict[str, str] = {}
+    if Detail.PROJECT in grant.details:
+        project_ids = {
+            _text(own[dt][name], "project")
+            for dt in ("Task", "Issue")
+            for name in own.get(dt, {})
+            if _text(own[dt][name], "project")
+        }
+        if project_ids:
+            project_rows = _own_records(
+                "Project", project_ids, binding.company, personnel, extra_fields=("project_name",)
+            )
+            linked_projects = {name: _text(row, "project_name") for name, row in project_rows.items()}
+    linked_leads: dict[str, str] = {}
+    if Detail.PARTY in grant.details:
+        lead_ids = {
+            _text(row, "party_name")
+            for dt, source_field in _LEAD_LINK_PARTY_SOURCE.items()
+            for row in own.get(dt, {}).values()
+            if _text(row, source_field) == "Lead" and _text(row, "party_name")
+        }
+        if lead_ids:
+            lead_rows = _own_records("Lead", lead_ids, binding.company, personnel, extra_fields=_LEAD_NAME_FIELDS)
+            linked_leads = {name: _lead_display_name(row) for name, row in lead_rows.items()}
     entries: list[Entry] = []
     for row in todos:
         due = _day(row, "date")
         if due is None:
             continue
-        reference = (_text(row, "reference_type"), _text(row, "reference_name"))
+        ref_type, ref_name = _text(row, "reference_type"), _text(row, "reference_name")
+        reference = (ref_type, ref_name)
+        target = own[ref_type][ref_name]
+        title = _text(target, _RECORD_TITLE_FIELD[ref_type]) if ref_type in _RECORD_TITLE_FIELD else ""
+        if ref_type == "Project":
+            project = _text(target, "project_name")
+        elif ref_type in ("Task", "Issue"):
+            project = linked_projects.get(_text(target, "project"), "")
+        else:
+            project = ""
+        if ref_type == "Lead":
+            party = _lead_display_name(target)
+        elif ref_type in _LEAD_LINK_PARTY_SOURCE:
+            source_field = _LEAD_LINK_PARTY_SOURCE[ref_type]
+            party = (
+                linked_leads.get(_text(target, "party_name"), "")
+                if _text(target, source_field) == "Lead"
+                else _text(target, "customer_name")
+            )
+        elif ref_type in _RECORD_PARTY_FIELD:
+            party = _text(target, _RECORD_PARTY_FIELD[ref_type])
+        else:
+            party = ""
         details = {
+            Detail.TITLE: title,
+            Detail.PROJECT: project,
+            Detail.PARTY: party,
             Detail.ASSIGNEE: assignees.get(_text(row, "allocated_to"), ""),
             Detail.REFERENCE: " ".join(reference),
         }
@@ -482,7 +719,7 @@ def _event_appointments(grant: SourceGrant, binding: PublisherBinding) -> list[E
         for name in [_text(event, "name")]
     }
     personnel = _personnel_projects()
-    own: dict[str, set[str]] = {}
+    own: dict[str, dict[str, Row]] = {}
     for doctype in _COMPANY_RECORDS & {kind for refs in linked.values() for kind, _ in refs}:
         names = {name for refs in linked.values() for kind, name in refs if kind == doctype}
         own[doctype] = _own_records(doctype, names, binding.company, personnel)

@@ -113,13 +113,17 @@ leaking private HR data, or disturbing unrelated calendars, events, or MCP conne
    - Google calendar ownership, expected audience ACLs, authenticated runtime principal
      writer access and required scope match, and healthy runtime credentials;
    - Valid sanitized summary policy and clean state directory.
-4. Run `erpnext-calendar-publisher preview` and confirm destination, audience, sanitized
-   titles/dates, and planned changes with the company organizer.
+4. Run `erpnext-calendar-publisher preview` and confirm with the company organizer that
+   destination, audience, dates, links, and planned changes are correct, that privacy
+   boundaries hold, and that every actual rendered title is immediately useful — telling a
+   reader at a glance what needs attention and whom or what it concerns without opening the
+   event to decode a record type or ID (`erpnext/spec/calendar-projection`).
 5. Enable the approved mapping in company configuration, run initial backfill via
    `erpnext-calendar-publisher run`, and verify effective member subscription, reader-only
    visibility on real desktop/mobile clients, and absence of private fields.
 6. Add one kind at a time: grant it, add its mapping disabled, run `check` and `preview`, let the
-   company confirm the entries, then enable it.
+   company confirm the rendered entries for title usefulness, correctness, and privacy, then
+   enable it.
 7. Before changing the calendar, kind or `mapping_id` of a published mapping, and after
    withdrawing its grant, remove its entries with
    `erpnext-calendar-publisher cleanup --mapping <mapping_id>`, first with `--dry-run`. The
@@ -153,13 +157,28 @@ leaking private HR data, or disturbing unrelated calendars, events, or MCP conne
 ### 6. Upgrade, rollback, and cold recovery
 
 1. **Upgrade:** Verify the new release SHA-256 and `min_rollback_state_version`; stage
-   without activating; quiesce the running timer and acquire the exclusive lock; run `migrate`
-   and `check`; switch active release and confirm one clean `run`.
+   without activating; quiesce the running timer and acquire the exclusive lock; run `migrate`,
+   `check`, and an organizer-reviewed `preview` (confirming that every actual rendered title is
+   immediately useful — showing what needs attention and whom or what it concerns per
+   `erpnext/spec/calendar-projection` — alongside correctness of dates, descriptions, links,
+   audiences, and privacy); switch active release and confirm one clean `run` followed by a
+   repeat `run` showing zero changes. When enabling newly permitted
+   site-side grant details (`title`, `party`, `project` on `todo_assignment`; `assignee` on
+   `task`), deploy the bench image (`site_blueprint >= 0.4.0`) and publisher (`>= 0.3.0`)
+   before expanding `site_config.json` grants — the two binaries may upgrade in either order
+   while existing grants stay unchanged — wait up to one minute for Frappe's site-config cache
+   to refresh, preserve existing `mapping_id`, `calendar_id`, and `ownership_key` values so
+   managed entries update in place without duplicates, and run `check` and `preview` (reviewing
+   rendered title usefulness, correctness, and privacy) before reconciling.
 2. **Rollback:** If validation or post-switch reconciliation fails and state schema version
    remains compatible (`>= min_rollback_state_version`), quiesce under exclusive lock, switch
-   back to the prior verified release, and confirm `check` + `run`. A release refuses mapping
-   kinds it does not know: before switching back to one, clean up those mappings (Step 4.7) and
-   take them out of the configuration.
+   back to the prior verified release, and confirm `check` + `run`. Before downgrading a site
+   below `site_blueprint 0.4.0`, remove any newly added grant details (`title`, `party`,
+   `project` on `todo_assignment`; `assignee` on `task`) from `site_config.json`, wait up to
+   one minute, and reconcile once so the prior site release accepts the grant and previously
+   disclosed details are narrowed cleanly. A release refuses mapping kinds it does not know:
+   before switching back to one, clean up those mappings (Step 4.7) and take them out of the
+   configuration.
 3. **Cold recovery:** Restore config, credentials, and `ownership_key` from encrypted backup
    into a clean state directory; run `check` then `run`. Normal reconciliation does not
    depend on local `state.json`; the publisher reconstructs ownership from authenticated

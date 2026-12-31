@@ -86,9 +86,19 @@ company's choice; there is no silent default.
   out, so a calendar never receives its own entries back.
 - **Unpaid is what ERPNext still shows open:** A payment that names an instalment settles that
   one. Any other settlement counts towards the oldest instalments first.
-- **Permitted content:** A generic label for the kind, plus only the details and link the grant
-  permits. To-do text, event descriptions, notes, contact details and hold reasons never leave
-  ERPNext.
+- **Actionable titles:** Every calendar entry communicates at a glance what needs attention and
+  whom or what it concerns — the calendar already shows when — while execution details stay in
+  ERPNext behind the permitted record link. Tasks and task-linked assignments use the existing
+  meaningful ERPNext task subject and show the assignee when granted and available; assignments
+  on leads, projects, and other linked records state the purpose and the linked record's
+  permitted human-readable name where available, identifying the lead and responsible person for
+  a lead follow-up when known. Missing names or restricted fields fall back truthfully to
+  permitted context without inventing actions, names, or instructions, and separate assignments
+  remain distinct rather than collapsing into indistinguishable entries.
+- **Permitted content:** Only the details and link the grant permits leave ERPNext; linked-record
+  names and task assignees are opt-in per company grant, never disclosed implicitly. To-do
+  free-form text, event descriptions, private notes, contact details (including email addresses
+  and email-derived lead placeholders), hold reasons, and HR content never leave ERPNext.
 - **Restricted readers:** Financial entries and assignments reach only a calendar whose readers
   are all authorised by the grant.
 - **Identity follows the record:** Moving a record moves its entry. An amended document is a new

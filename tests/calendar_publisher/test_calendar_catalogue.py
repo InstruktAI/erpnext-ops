@@ -81,6 +81,16 @@ class Catalogue:
             {key: event[key] for key in ("summary", "description", "start", "end")} for event in self.events(calendar)
         ]
 
+    def events_by_key(self, calendar: str) -> dict[str, dict[str, Any]]:
+        """Return active managed events keyed by their opaque logical_key (preserving same-day entries)."""
+        return {
+            str(event["extendedProperties"]["private"]["logical_key"]): event
+            for event in self.events(calendar)
+            if isinstance(event.get("extendedProperties"), Mapping)
+            and isinstance(event["extendedProperties"].get("private"), Mapping)
+            and event["extendedProperties"]["private"].get("logical_key")
+        }
+
     def ids(self, calendar: str) -> dict[str, str]:
         """Return the provider event ID by start."""
         return {
@@ -313,7 +323,9 @@ def test_closure_calendar_shows_only_the_dates_the_company_chose(tmp_path: Path,
         "Holiday List": [{"name": "Netherlands 2026"}],
         "Holiday": [
             _holiday("h-sunday", "2026-04-05", "Sunday", weekly_off=1),
-            _holiday("h-easter", "2026-04-06", "<div>Easter Monday</div>"),
+            _holiday(
+                "h-easter", "2026-04-06", "<div><!-- internal:\n call office first --></div><div>Easter Monday</div>"
+            ),
             _holiday("h-worked", "2026-05-05", "Liberation Day"),
             _holiday("h-eve", "2026-12-24", "Christmas Eve", half=1),
             _holiday("h-christmas", "2026-12-25", "Christmas Day"),
@@ -368,27 +380,90 @@ def test_task_calendar_separates_planned_work_from_deadlines(tmp_path: Path, sna
         "tasks": {
             "kind": MappingKind.TASK,
             "select": {"task_types": ["Site work"], "parts": ["work", "deadline"]},
-            "details": ["title", "project"],
+            "details": ["title", "project", "assignee"],
         }
     }
     records: dict[str, list[Row]] = {
-        "Project": [_project("PROJ-1")],
+        "Employee": [
+            {"name": "EMP-1", "user_id": "noor@harbour.invalid", "company": "Harbour BV", "first_name": "Noor"},
+            {"name": "EMP-2", "user_id": "sam@harbour.invalid", "company": "Harbour BV", "first_name": "Sam"},
+        ],
+        "Project": [_project("PROJ-1", project_name="Harbour Roof")],
         "Task": [
             _task(
                 "TASK-CLOCK",
+                subject="Mount roof rails",
                 project="PROJ-1",
                 exp_start_date="2026-04-06 08:00:00",
                 exp_end_date="2026-04-06 12:30:00",
             ),
-            _task("TASK-DAYS", exp_start_date="2026-04-07 00:00:00", exp_end_date="2026-04-09 00:00:00"),
-            _task("TASK-DUE", exp_end_date="2026-04-15 00:00:00"),
+            _task(
+                "TASK-DAYS",
+                subject="Inspect valve <DN50 wiring",
+                exp_start_date="2026-04-07 00:00:00",
+                exp_end_date="2026-04-09 00:00:00",
+            ),
+            _task(
+                "TASK-DUE",
+                subject="Submit handover < 3dprint@studio.invalid > &lt; 4sales@studio.invalid, 5ops@studio.invalid &gt;",
+                exp_end_date="2026-04-15 00:00:00",
+            ),
             _task("TASK-OFFICE", type="Office", exp_end_date="2026-04-16 00:00:00"),
+        ],
+        "ToDo": [
+            # Undated open assignments on a task still resolve its assignees.
+            _todo(
+                "todo-task-1",
+                date=None,
+                allocated_to="sam@harbour.invalid",
+                reference_type="Task",
+                reference_name="TASK-CLOCK",
+            ),
+            _todo(
+                "todo-task-2",
+                date=None,
+                allocated_to="noor@harbour.invalid",
+                reference_type="Task",
+                reference_name="TASK-CLOCK",
+            ),
+            # Assignee without an Employee record never leaks an email or login into the title.
+            _todo(
+                "todo-task-unlisted",
+                date=None,
+                allocated_to="unlisted@harbour.invalid",
+                reference_type="Task",
+                reference_name="TASK-DAYS",
+            ),
         ],
     }
     with _catalogue(tmp_path, sources=sources, records=records) as catalogue:
         catalogue.publish()
-        assert catalogue.shown("tasks") == snapshot
+        assert catalogue.shown("tasks") == snapshot(name="initial")
+        before_ids = {lkey: str(ev["id"]) for lkey, ev in catalogue.events_by_key("tasks").items()}
+        tasks_dump = json.dumps(catalogue.events("tasks"))
+        assert "unlisted@harbour.invalid" not in tasks_dump
+        assert "3dprint@studio.invalid" not in tasks_dump
+        assert "4sales@studio.invalid" not in tasks_dump
+        assert "5ops@studio.invalid" not in tasks_dump
 
+        # Updating subject and assignee updates both managed entries in place without duplicates.
+        catalogue.record("Task", "TASK-CLOCK").update(subject="Mount remaining 8 panels")
+        catalogue.record("ToDo", "todo-task-2").update(status="Closed")
+        metrics = catalogue.publish()
+        assert (metrics["created"], metrics["updated"], metrics["deleted"], metrics["unchanged"]) == (0, 2, 0, 3)
+        after_ids = {lkey: str(ev["id"]) for lkey, ev in catalogue.events_by_key("tasks").items()}
+        assert after_ids == before_ids
+        assert catalogue.shown("tasks") == snapshot(name="updated")
+        assert catalogue.publish() == {"created": 0, "updated": 0, "deleted": 0, "unchanged": 5, "errors": 0}
+
+        # Withholding title while permitting project keeps the project recognisable as a project on both work and deadline.
+        catalogue.grants["tasks"]["details"] = ["project", "assignee"]
+        catalogue.publish()
+        assert catalogue.shown("tasks") == snapshot(name="title withheld with project")
+        assert {lkey: str(ev["id"]) for lkey, ev in catalogue.events_by_key("tasks").items()} == before_ids
+
+        catalogue.grants["tasks"]["details"] = ["title", "project", "assignee"]
+        catalogue.publish()
         catalogue.record("Task", "TASK-CLOCK").update(status="Completed")
         assert catalogue.publish()["deleted"] == 2
         assert sorted(catalogue.ids("tasks")) == ["2026-04-07", "2026-04-09", "2026-04-15"]
@@ -397,44 +472,229 @@ def test_task_calendar_separates_planned_work_from_deadlines(tmp_path: Path, sna
 @pytest.mark.functional
 @pytest.mark.spec(SPEC_ID, "UC-CC4")
 def test_assignment_calendar_never_shows_todo_text_or_personnel_records(
-    tmp_path: Path, snapshot: SnapshotAssertion
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], snapshot: SnapshotAssertion
 ) -> None:
     sources = {
         "assignments": {
             "kind": MappingKind.TODO_ASSIGNMENT,
-            "select": {"reference_doctypes": ["Sales Order", "Task"]},
-            "details": ["assignee", "reference"],
+            "select": {"reference_doctypes": ["Task", "Lead", "Project", "Sales Order", "Quotation"]},
+            "details": ["title", "party", "project", "assignee", "reference"],
             "links": True,
         }
     }
     records: dict[str, list[Row]] = {
         "Employee": [
-            {"name": "EMP-1", "user_id": "noor@harbour.invalid", "company": "Harbour BV", "first_name": "Noor"}
+            {"name": "EMP-1", "user_id": "noor@harbour.invalid", "company": "Harbour BV", "first_name": "Noor"},
+            {"name": "EMP-2", "user_id": "sam@harbour.invalid", "company": "Harbour BV", "first_name": "Sam"},
         ],
         "Employee Onboarding": [{"name": "ONB-1", "project": "PROJ-JOINER"}],
-        "Sales Order": [
-            {"name": "SO-1", "company": "Harbour BV"},
-            {"name": "SO-2", "company": "Harbour BV"},
-            {"name": "SO-FOREIGN", "company": "Another BV"},
+        "Project": [
+            _project("PROJ-1", project_name="Harbour Roof"),
+            _project("PROJ-JOINER", project_name="Joiner Onboarding"),
         ],
-        "Task": [_task("TASK-JOINER", project="PROJ-JOINER")],
+        "Task": [
+            _task("TASK-1", subject="Mount remaining 8 panels", project="PROJ-1"),
+            _task("TASK-2", subject="Keep pressure < 5 bar and > 2 bar"),
+            _task("TASK-3", subject="Check valve <DN50 <!urgent before Friday"),
+            _task(
+                "TASK-4",
+                subject=(
+                    "Follow up < joost@studio.invalid> <3dprint@studio.invalid > "
+                    "<2hal@studio.invalid, 4hal@studio.invalid> &lt; nel@studio.invalid &gt; on permit"
+                ),
+            ),
+            _task("TASK-JOINER", subject="Prepare badge", project="PROJ-JOINER"),
+        ],
+        "Lead": [
+            {
+                "name": "LEAD-1",
+                "company": "Harbour BV",
+                "company_name": "Quay Solar",
+                "first_name": "Iris",
+                "last_name": "Voss",
+            },
+            {
+                "name": "LEAD-2",
+                "company": "Harbour BV",
+                "company_name": "",
+                "first_name": "Samira",
+                "middle_name": "",
+                "last_name": "Costa",
+            },
+            # Email-only lead: ERPNext v16.64.1 before_insert copies the email local part into first_name too.
+            {
+                "name": "LEAD-EMAIL",
+                "company": "Harbour BV",
+                "company_name": "",
+                "first_name": "private.lead",
+                "middle_name": "",
+                "last_name": "",
+                "email_id": "private.lead@customer.invalid",
+                "lead_name": "private.lead",
+                "title": "private.lead",
+            },
+            # Inbox-created lead without sender display name: ERPNext stores the full email address in first_name.
+            {
+                "name": "LEAD-INBOX",
+                "company": "Harbour BV",
+                "company_name": "",
+                "first_name": "inbox.sender@customer.invalid",
+                "middle_name": "",
+                "last_name": "",
+                "email_id": "inbox.sender@customer.invalid",
+                "lead_name": "inbox.sender@customer.invalid",
+                "title": "inbox.sender@customer.invalid",
+            },
+        ],
+        "Sales Order": [
+            {"name": "SO-1", "company": "Harbour BV", "customer_name": "Quay Works", "project": "PROJ-1"},
+            {"name": "SO-2", "company": "Harbour BV", "customer_name": "Quay Works", "project": None},
+            {"name": "SO-JOINER", "company": "Harbour BV", "customer_name": "Internal HR", "project": "PROJ-JOINER"},
+            {"name": "SO-FOREIGN", "company": "Another BV", "customer_name": "Foreign Co", "project": None},
+        ],
+        "Quotation": [
+            {
+                "name": "QTN-1",
+                "company": "Harbour BV",
+                "quotation_to": "Lead",
+                "party_name": "LEAD-EMAIL",
+                "customer_name": "private.lead",
+            }
+        ],
         "ToDo": [
-            _todo("todo-1"),
-            _todo("todo-2", reference_name="SO-2", date="2026-04-09"),
-            _todo("todo-foreign", reference_name="SO-FOREIGN"),
-            _todo("todo-joiner", reference_type="Task", reference_name="TASK-JOINER"),
+            _todo("todo-task-1", reference_type="Task", reference_name="TASK-1", date="2026-04-06"),
+            _todo(
+                "todo-task-2",
+                reference_type="Task",
+                reference_name="TASK-2",
+                date="2026-04-07",
+                allocated_to="unlisted@harbour.invalid",
+            ),
+            _todo("todo-task-3", reference_type="Task", reference_name="TASK-3", date="2026-04-07"),
+            _todo("todo-task-4", reference_type="Task", reference_name="TASK-4", date="2026-04-07"),
+            _todo("todo-lead-1", reference_type="Lead", reference_name="LEAD-1", date="2026-04-08"),
+            _todo(
+                "todo-lead-2",
+                reference_type="Lead",
+                reference_name="LEAD-2",
+                date="2026-04-08",
+                allocated_to="unlisted@harbour.invalid",
+            ),
+            _todo("todo-lead-email", reference_type="Lead", reference_name="LEAD-EMAIL", date="2026-04-09"),
+            _todo("todo-lead-inbox", reference_type="Lead", reference_name="LEAD-INBOX", date="2026-04-09"),
+            _todo("todo-proj-1", reference_type="Project", reference_name="PROJ-1", date="2026-04-10"),
+            # Two same-day Sales Orders for the same customer must remain distinguishable without collapsing.
+            _todo("todo-so-1", reference_type="Sales Order", reference_name="SO-1", date="2026-04-11"),
+            _todo("todo-so-2", reference_type="Sales Order", reference_name="SO-2", date="2026-04-11"),
+            _todo("todo-qtn-email", reference_type="Quotation", reference_name="QTN-1", date="2026-04-12"),
+            # Excluded records: foreign company, personnel-project task/order, Employee, unlinked.
+            _todo("todo-foreign", reference_type="Sales Order", reference_name="SO-FOREIGN"),
+            _todo("todo-joiner-task", reference_type="Task", reference_name="TASK-JOINER"),
+            _todo("todo-joiner-so", reference_type="Sales Order", reference_name="SO-JOINER"),
             _todo("todo-staff", reference_type="Employee", reference_name="EMP-1"),
             _todo("todo-loose", reference_type=None, reference_name=None),
         ],
     }
     with _catalogue(tmp_path, sources=sources, records=records) as catalogue:
-        catalogue.publish()
-        assert catalogue.shown("assignments") == snapshot
+        catalogue.google.calendars[f"assignments@{catalogue.domain}"].events["by-hand"] = {
+            "id": "by-hand",
+            "etag": '"by-hand"',
+            "status": "confirmed",
+            "summary": "Team standup",
+            "description": "",
+            "start": {"date": "2026-04-08"},
+            "end": {"date": "2026-04-09"},
+        }
+        capsys.readouterr()
+        assert catalogue.execute(CommandName.PREVIEW) is ExitCode.OK
+        preview_out = capsys.readouterr().out
+        assert preview_out == snapshot(name="preview")
 
-        catalogue.record("ToDo", "todo-1").update(status="Closed")
-        catalogue.record("ToDo", "todo-2").update(allocated_to=None)
-        assert catalogue.publish()["deleted"] == 2
-        assert catalogue.events("assignments") == []
+        assert catalogue.publish()["created"] == 12
+        shown_full = [ev for ev in catalogue.shown("assignments") if ev["summary"] != "Team standup"]
+        assert shown_full == snapshot(name="full details")
+        raw_dump = json.dumps(catalogue.events("assignments")) + preview_out
+        for forbidden in (
+            "Private remark",
+            "private.lead",
+            "inbox.sender",
+            "joost@studio.invalid",
+            "3dprint@studio.invalid",
+            "2hal@studio.invalid",
+            "4hal@studio.invalid",
+            "nel@studio.invalid",
+            "unlisted@harbour.invalid",
+            "Joiner Onboarding",
+            "Prepare badge",
+            "Internal HR",
+            "Foreign Co",
+        ):
+            assert forbidden not in raw_dump
+
+        before_ids = {lkey: str(ev["id"]) for lkey, ev in catalogue.events_by_key("assignments").items()}
+        assert len(before_ids) == 12
+        assert len(set(before_ids.values())) == 12
+
+        # Legacy deployed grant (assignee + reference only): no implicit linked-record disclosure, still distinguishable.
+        catalogue.grants["assignments"]["details"] = ["assignee", "reference"]
+        legacy_metrics = catalogue.publish()
+        assert (legacy_metrics["updated"], legacy_metrics["unchanged"]) == (9, 3)
+        shown_legacy = [ev for ev in catalogue.shown("assignments") if ev["summary"] != "Team standup"]
+        assert shown_legacy == snapshot(name="legacy details")
+        assert {lkey: str(ev["id"]) for lkey, ev in catalogue.events_by_key("assignments").items()} == before_ids
+        assert "Mount remaining 8 panels" not in json.dumps(shown_legacy)
+        assert "Quay Solar" not in json.dumps(shown_legacy)
+
+        # Grant permitting project + assignee + reference without title: a project-linked task never presents the
+        # project name as if it were the task's own subject.
+        catalogue.grants["assignments"]["details"] = ["project", "assignee", "reference"]
+        catalogue.publish()
+        shown_project_fallback = [
+            ev
+            for ev in catalogue.shown("assignments")
+            if ev["start"] in ({"date": "2026-04-06"}, {"date": "2026-04-10"})
+        ]
+        assert shown_project_fallback == snapshot(name="project fallback without title")
+
+        # Further restricted grant (assignee only): same-day collisions get deterministic ordinals, no raw ToDo IDs.
+        catalogue.grants["assignments"]["details"] = ["assignee"]
+        catalogue.publish()
+        same_day = [ev["summary"] for ev in catalogue.shown("assignments") if ev["start"] == {"date": "2026-04-11"}]
+        assert same_day == ["Assignment (#1) — Noor", "Assignment (#2) — Noor"]
+        assert "todo-so-1" not in json.dumps(catalogue.events("assignments"))
+
+        # Restore full grant, then verify subject rename, reassignment, rescheduling, repeat idempotency, and preservation.
+        catalogue.grants["assignments"]["details"] = ["title", "party", "project", "assignee", "reference"]
+        catalogue.publish()
+        catalogue.record("Task", "TASK-1").update(subject="Commission solar inverter")
+        catalogue.record("ToDo", "todo-lead-1").update(allocated_to="sam@harbour.invalid", date="2026-04-14")
+        updated_metrics = catalogue.publish()
+        assert (updated_metrics["created"], updated_metrics["updated"], updated_metrics["deleted"]) == (0, 2, 0)
+        assert {lkey: str(ev["id"]) for lkey, ev in catalogue.events_by_key("assignments").items()} == before_ids
+        updated_summaries = {ev["summary"] for ev in catalogue.shown("assignments")}
+        assert "Commission solar inverter — Noor" in updated_summaries
+        assert "Lead follow-up: Quay Solar — Sam" in updated_summaries
+        assert "Team standup" in updated_summaries
+        assert catalogue.publish() == {"created": 0, "updated": 0, "deleted": 0, "unchanged": 12, "errors": 0}
+
+        # Closing and unassigning removes those entries while preserving unrelated calendar entries.
+        for name in (
+            "todo-task-1",
+            "todo-task-2",
+            "todo-task-3",
+            "todo-task-4",
+            "todo-lead-1",
+            "todo-lead-2",
+            "todo-lead-email",
+            "todo-lead-inbox",
+            "todo-proj-1",
+            "todo-so-1",
+            "todo-qtn-email",
+        ):
+            catalogue.record("ToDo", name).update(status="Closed")
+        catalogue.record("ToDo", "todo-so-2").update(allocated_to=None)
+        assert catalogue.publish()["deleted"] == 12
+        assert [ev["summary"] for ev in catalogue.events("assignments")] == ["Team standup"]
 
 
 @pytest.mark.functional
@@ -690,6 +950,10 @@ def test_restricted_entries_reach_only_authorised_readers(tmp_path: Path, snapsh
         published = catalogue.events("receivables")[0]
         assert catalogue.shown("receivables") == snapshot(name="details permitted")
 
+        catalogue.grants["receivables"]["details"] = ["amount"]
+        catalogue.publish()
+        assert catalogue.shown("receivables") == snapshot(name="amount fallback")
+
         catalogue.grants["receivables"]["details"] = []
         catalogue.publish()
         narrowed = catalogue.events("receivables")[0]
@@ -794,19 +1058,30 @@ def test_cleanup_of_one_mapping_leaves_the_rest_of_a_shared_calendar(
 def test_two_companies_run_the_same_release_with_different_catalogues(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], snapshot: SnapshotAssertion
 ) -> None:
-    appointments = {
+    orchard_sources: dict[str, dict[str, Any]] = {
         "appointments": {
             "kind": MappingKind.EVENT_APPOINTMENT,
             "select": {"event_categories": ["Meeting"], "unlinked": "sole_company"},
             "details": ["title"],
-        }
+        },
+        # Legacy grant without title/party: proves zero implicit disclosure expansion for other companies.
+        "assignments": {
+            "kind": MappingKind.TODO_ASSIGNMENT,
+            "select": {"reference_doctypes": ["Task"]},
+            "details": ["assignee", "reference"],
+        },
     }
-    finance_and_projects: dict[str, dict[str, Any]] = {
+    harbour_sources: dict[str, dict[str, Any]] = {
         "receivables": {"kind": MappingKind.RECEIVABLE, "details": ["party", "reference"]},
         "projects": {
             "kind": MappingKind.PROJECT_TIMELINE,
             "select": {"project_types": ["Installation"]},
             "details": ["title"],
+        },
+        "assignments": {
+            "kind": MappingKind.TODO_ASSIGNMENT,
+            "select": {"reference_doctypes": ["Task", "Lead"]},
+            "details": ["title", "party", "assignee", "reference"],
         },
     }
     provider = GoogleEmulatorState()
@@ -814,17 +1089,35 @@ def test_two_companies_run_the_same_release_with_different_catalogues(
         tmp_path / "orchard",
         key="orchard",
         time_zone="America/New_York",
-        sources=appointments,
-        records={"Event": [_event("EV-ORCHARD")]},
+        sources=orchard_sources,
+        records={
+            "Employee": [
+                {"name": "EMP-O1", "user_id": "alex@orchard.invalid", "company": "Orchard BV", "first_name": "Alex"}
+            ],
+            "Event": [_event("EV-ORCHARD")],
+            "Task": [_task("TASK-O1", company="Orchard BV", subject="Check irrigation valves")],
+            "ToDo": [
+                _todo("todo-o1", allocated_to="alex@orchard.invalid", reference_type="Task", reference_name="TASK-O1")
+            ],
+        },
         provider=provider,
     )
     harbour = _catalogue(
         tmp_path / "harbour",
-        sources=finance_and_projects,
+        sources=harbour_sources,
         provider=provider,
         records={
+            "Employee": [
+                {"name": "EMP-1", "user_id": "noor@harbour.invalid", "company": "Harbour BV", "first_name": "Noor"}
+            ],
             "Sales Invoice": [_invoice("SINV-1", party="Quay Works", outstanding=125.0)],
             "Project": [_project("PROJ-1")],
+            "Task": [_task("TASK-H1", subject="Mount remaining 8 panels")],
+            "Lead": [{"name": "LEAD-H1", "company": "Harbour BV", "company_name": "Quay Solar"}],
+            "ToDo": [
+                _todo("todo-h1", reference_type="Task", reference_name="TASK-H1", date="2026-04-08"),
+                _todo("todo-h2", reference_type="Lead", reference_name="LEAD-H1", date="2026-04-09"),
+            ],
         },
     )
     with orchard as first, harbour as second:
@@ -833,5 +1126,8 @@ def test_two_companies_run_the_same_release_with_different_catalogues(
             assert catalogue.execute(CommandName.PREVIEW) is ExitCode.OK
             assert capsys.readouterr().out == snapshot(name=f"{catalogue.domain} preview")
             catalogue.publish()
-        assert first.shown("appointments") == snapshot(name="orchard calendar")
-        assert second.shown("receivables") + second.shown("projects") == snapshot(name="harbour calendars")
+        assert first.shown("appointments") + first.shown("assignments") == snapshot(name="orchard calendar")
+        assert second.shown("receivables") + second.shown("projects") + second.shown("assignments") == snapshot(
+            name="harbour calendars"
+        )
+        assert "Check irrigation valves" not in json.dumps(first.shown("assignments"))

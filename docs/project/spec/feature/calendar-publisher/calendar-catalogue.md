@@ -35,8 +35,8 @@ provisioning are shared with absence publication
 |---|---|---|---|
 | `company_closure` | closed day, or half day | holiday lists, and every listed date or named dates | title |
 | `project_timeline` | expected start to expected end | project types | title, party |
-| `task` | planned work, deadline, or both | task types and which parts | title, project |
-| `todo_assignment` | due date | types of record the to-do belongs to | assignee, reference |
+| `task` | planned work, deadline, or both | task types and which parts | title, project, assignee |
+| `todo_assignment` | due date | types of record the to-do belongs to | title, party, project, assignee, reference |
 | `event_appointment` | appointment, each repetition separately | event categories, and whether appointments without a company record count | title |
 | `maintenance_visit` | scheduled visit | granting the source selects all submitted schedules | party, item, assignee |
 | `expected_delivery` | goods still to arrive, per order and date | what to do without a confirmed date | party, reference |
@@ -45,10 +45,35 @@ provisioning are shared with absence publication
 
 ### Entry content
 
-- **Summary:** The mapping's label, followed by the title when permitted, otherwise the party
-  when permitted.
-- **Description:** The other permitted details, one per line, and the ERPNext link when the
-  grant permits links. It is empty when nothing is permitted.
+- **Summary:** Composed deterministically from the mapping's label, segment wording, and
+  permitted details so each entry communicates what needs attention and whom or what it
+  concerns without inventing actions or names:
+  - **To-do assignments (`todo_assignment`):** Uses the permitted linked task, issue, or
+    material-request title directly when present; otherwise `Project assignment: <project>` for
+    a permitted linked project; otherwise `Lead follow-up: <party>` for a lead or
+    `<record type>: <party>` when the permitted reference identifies the record type (falling
+    back to `<label>: <party>` when reference is withheld); otherwise a truthful fallback using
+    the permitted reference (`Lead follow-up: <id>`, `Project assignment: <id>`, or
+    `<label>: <reference>`). Appends ` — <assignee>` whenever the assignee's approved display
+    name is permitted and available (`<label> — <assignee>` when only the assignee is
+    permitted, or bare `<label>` when no detail is permitted). Colliding assignment summaries
+    within a mapping are distinguished using the permitted reference identifier when it
+    separates them, or a deterministic ordinal ordered by opaque logical identity when no
+    permitted field distinguishes same-date entries — never exposing raw to-do IDs or
+    collapsing separate assignments.
+  - **Tasks (`task`):** `<label>[ deadline]: <title>` (falling back to
+    `<label>[ deadline] (project: <project>)` when title is withheld and project is permitted so
+    the project stays recognisable as a project, or `<label>[ deadline]`), appending
+    ` — <assignee>` when task assignees are permitted and resolved through the company's
+    approved employee display-name policy.
+  - **Other kinds:** Preserve concise `<label>[ <segment>]: <headline>` summaries using the
+    first permitted detail in truthful fallback order (`title` then `party` for closures,
+    projects, and appointments; `party`, `item`, then `assignee` for maintenance visits;
+    `party` then `reference` for expected deliveries; `party`, `reference`, then `amount` for
+    receivables and payables), falling back to `<label>[ <segment>]` when no detail is
+    permitted.
+- **Description:** The remaining permitted details not promoted into the summary, one per line,
+  followed by the ERPNext link when the grant permits links. It is empty when nothing remains.
 - **Dates:** A civil date stays that date in every timezone. A clock time is read in the site's
   timezone and published as that instant.
 
@@ -86,21 +111,22 @@ Scenario: Planners see the timeline of the project types the company selected
 ### UC-CC3:
 
 ```gherkin
-Scenario: Planners see planned work and deadlines of selected tasks as separate entries
-  Given selected tasks planned with clock times, planned with dates only, and carrying only a deadline
+Scenario: Planners see planned work and deadlines of selected tasks with actionable titles and permitted assignees
+  Given selected tasks planned with clock times, planned with dates only, and carrying only a deadline, including tasks with open assignees and one without a resolved display name
   When the publisher reconciles the task calendar
-  Then planned work appears at its clock times or as whole days as it was recorded, and each deadline appears on its own date
-  And completing a task removes both of its entries
+  Then planners see each task's subject and permitted assignee in the rendered title, with planned work at its clock times or as whole days and each deadline on its own date
+  And when task titles are withheld while projects remain permitted, each linked project stays recognisable as a project rather than appearing as a task title
+  And changing a task's subject or assignee updates the existing managed entries in place without duplicates, and completing a task removes both of its entries
 ```
 
 ### UC-CC4:
 
 ```gherkin
-Scenario: The authorised team sees due assignments without their private text
-  Given open to-dos with a due date on selected business records, and to-dos on personnel records or on no record
-  When the publisher reconciles the assignment calendar
-  Then the team sees each selected assignment on its due date with only the permitted details and never the to-do text
-  And a closed or no longer assigned to-do loses its entry
+Scenario: The authorised team sees actionable, distinguishable due assignments without private text or contact details
+  Given open to-dos with a due date on differently named tasks, leads, projects, and sales orders — including an email-only lead, an assignee without an approved display name, restricted fields, same-day assignments, and to-dos on personnel records or no record
+  When the publisher previews and reconciles the assignment calendar
+  Then the preview and calendar show the task subject, lead follow-up name, project name, permitted assignee, or a truthful permitted fallback in each title, distinguishing every separate assignment and never exposing to-do text, private notes, email addresses, or personnel records
+  And changing a linked title, reassigning, or rescheduling updates the existing managed entry in place without duplicates, repeating reconciliation changes nothing, and a closed or no longer assigned to-do loses its entry
 ```
 
 ### UC-CC5:

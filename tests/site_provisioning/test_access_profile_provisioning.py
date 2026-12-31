@@ -4460,7 +4460,10 @@ def test_calendar_publisher_identity_reads_only_the_business_records_its_company
     closures = _holiday_list(
         "Closures",
         [
-            {"holiday_date": _in(20), "description": "Yearly closure"},
+            {
+                "holiday_date": _in(20),
+                "description": "<div><!-- internal:\n call office first --></div><div>Yearly closure</div>",
+            },
             {"holiday_date": _in(21), "description": "Holiday the company works"},
         ],
     )
@@ -4496,7 +4499,10 @@ def test_calendar_publisher_identity_reads_only_the_business_records_its_company
     project = _project("Shared project", shared_type)
     internal_project = _project("Internal project", internal_type)
     foreign_project = _project("Foreign project", shared_type, foreign_company)
-    task = _task("Survey", field_task, project)
+    task = _task("Survey <DN50", field_task, project)
+    digit_addr_task = _task(
+        "Mail <3dprint@lead.invalid > <2hal@lead.invalid, 4hal@lead.invalid> reply", field_task, project
+    )
     _task("Office work", office_task, internal_project)
     _task("Foreign work", field_task, foreign_project, foreign_company)
 
@@ -4548,19 +4554,48 @@ def test_calendar_publisher_identity_reads_only_the_business_records_its_company
     )
     admin_client.update_doc("Task", personnel_task, {"type": field_task})
 
-    def _todo(reference_type: str, reference_name: str) -> str:
+    def _todo(reference_type: str, reference_name: str, *, owner_user: str = assignee) -> str:
         return _make(
             "ToDo",
             {
                 "description": f"Private instruction {token}",
-                "allocated_to": assignee,
+                "allocated_to": owner_user,
                 "date": _in(8),
                 "reference_type": reference_type,
                 "reference_name": reference_name,
             },
         )
 
+    unlisted_assignee = f"cal-unlisted-{token}@sandbox.test"
+    _create_token_user(
+        admin_client,
+        cleanup,
+        email=unlisted_assignee,
+        first_name=f"Unlisted{token}",
+        user_type="System User",
+        roles=("Employee",),
+    )
+    named_lead = _make(
+        "Lead",
+        {
+            "company": company,
+            "company_name": f"Quay Solar {token}",
+            "first_name": "Iris",
+            "email_id": f"iris-{token}@lead.invalid",
+        },
+    )
+    email_only_lead = _make(
+        "Lead",
+        {
+            "company": company,
+            "email_id": f"private-lead-{token}@lead.invalid",
+        },
+    )
+
     todo = _todo("Task", task)
+    project_todo = _todo("Project", project, owner_user=unlisted_assignee)
+    lead_todo = _todo("Lead", named_lead)
+    email_lead_todo = _todo("Lead", email_only_lead)
     _todo("Task", personnel_task)
     _todo("Project", foreign_project)
     _todo("Customer", customer)
@@ -4578,7 +4613,7 @@ def test_calendar_publisher_identity_reads_only_the_business_records_its_company
             payload["event_participants"] = [{"reference_doctype": reference[0], "reference_docname": reference[1]}]
         return _make("Event", payload)
 
-    appointment = _event("Site meeting", "Meeting", ("Project", project))
+    appointment = _event("Site meeting &lt; 4sales@lead.invalid &gt;", "Meeting", ("Project", project))
     _event("Foreign meeting", "Meeting", ("Project", foreign_project))
     _event("Unlinked meeting", "Meeting", None)
     _event("Personnel meeting", "Meeting", ("Project", personnel_project))
@@ -4707,9 +4742,18 @@ def test_calendar_publisher_identity_reads_only_the_business_records_its_company
         ),
         "projects": _grant("project_timeline", ["title", "party"], {"project_types": [shared_type]}, links=True),
         "tasks": _grant(
-            "task", ["title", "project"], {"task_types": [field_task], "parts": ["work", "deadline"]}, links=True
+            "task",
+            ["title", "project", "assignee"],
+            {"task_types": [field_task], "parts": ["work", "deadline"]},
+            links=True,
         ),
-        "todos": _grant("todo_assignment", ["assignee"], {"reference_doctypes": ["Task", "Project"]}),
+        "todos": _grant(
+            "todo_assignment",
+            ["title", "party", "project", "assignee", "reference"],
+            {"reference_doctypes": ["Task", "Project", "Lead"]},
+            links=True,
+        ),
+        "todos_legacy": _grant("todo_assignment", ["assignee"], {"reference_doctypes": ["Task", "Project"]}),
         "events": _grant("event_appointment", ["title"], {"event_categories": ["Meeting"], "unlinked": "exclude"}),
         "visits": _grant("maintenance_visit", ["party", "item"], {}),
         "deliveries": _grant("expected_delivery", ["party", "reference"], {"unconfirmed": "required_by"}),
@@ -4759,8 +4803,17 @@ def test_calendar_publisher_identity_reads_only_the_business_records_its_company
             "link_path": link_path,
         }
 
-    task_details: JsonObject = {"title": f"Survey {token}", "project": f"Shared project {token}"}
+    task_details: JsonObject = {
+        "title": f"Survey <DN50 {token}",
+        "project": f"Shared project {token}",
+        "assignee": f"Robin{token}",
+    }
     task_link = f"/desk/task/{task}"
+    digit_addr_details: JsonObject = {
+        "title": f"Mail reply {token}",
+        "project": f"Shared project {token}",
+    }
+    digit_addr_link = f"/desk/task/{digit_addr_task}"
     first_visit, second_visit = _child_names("Maintenance Schedule", maintenance, "schedules")
     confirmed_row, unconfirmed_row = _child_names("Purchase Order", order, "items")
     _, second_instalment = _child_names("Sales Invoice", receivable, "payment_schedule")
@@ -4794,8 +4847,66 @@ def test_calendar_publisher_identity_reads_only_the_business_records_its_company
                 details=task_details,
                 link_path=task_link,
             ),
+            _entry(
+                f"{digit_addr_task}:deadline",
+                _in(6),
+                details=digit_addr_details,
+                segment="deadline",
+                link_path=digit_addr_link,
+            ),
+            _entry(
+                f"{digit_addr_task}:work",
+                f"{_in(6)}T09:00:00",
+                f"{_in(6)}T16:30:00",
+                details=digit_addr_details,
+                link_path=digit_addr_link,
+            ),
         ],
-        "todos": [_entry(todo, _in(8), details={"assignee": f"Robin{token}"})],
+        "todos": [
+            _entry(
+                todo,
+                _in(8),
+                details={
+                    "title": f"Survey <DN50 {token}",
+                    "project": f"Shared project {token}",
+                    "assignee": f"Robin{token}",
+                    "reference": f"Task {task}",
+                },
+                link_path=task_link,
+            ),
+            _entry(
+                project_todo,
+                _in(8),
+                details={
+                    "project": f"Shared project {token}",
+                    "reference": f"Project {project}",
+                },
+                link_path=f"/desk/project/{project}",
+            ),
+            _entry(
+                lead_todo,
+                _in(8),
+                details={
+                    "party": f"Quay Solar {token}",
+                    "assignee": f"Robin{token}",
+                    "reference": f"Lead {named_lead}",
+                },
+                link_path=f"/desk/lead/{named_lead}",
+            ),
+            _entry(
+                email_lead_todo,
+                _in(8),
+                details={
+                    "assignee": f"Robin{token}",
+                    "reference": f"Lead {email_only_lead}",
+                },
+                link_path=f"/desk/lead/{email_only_lead}",
+            ),
+        ],
+        "todos_legacy": [
+            _entry(todo, _in(8), details={"assignee": f"Robin{token}"}),
+            _entry(project_todo, _in(8), details={}),
+        ],
         "events": [
             _entry(
                 appointment,

@@ -18,6 +18,7 @@ from calendar_publisher.models import (
     EntryMappingConfig,
     EntrySegment,
     MappingConfig,
+    MappingKind,
     ObservedEvent,
     PlannedAction,
     ProviderUncertaintyError,
@@ -46,7 +47,7 @@ _SEGMENT_WORDING: Mapping[EntrySegment, str] = {
     EntrySegment.REQUIRED_BY: "(required date)",
     EntrySegment.ON_HOLD: "(on hold)",
 }
-# Title always leads the summary. A party is described only beside a title, which only projects have.
+# Title always leads when present. Remaining details keep a stable description order.
 _DESCRIBED_DETAILS: Mapping[EntryDetail, str] = {
     EntryDetail.PARTY: "Customer",
     EntryDetail.PROJECT: "Project",
@@ -55,6 +56,24 @@ _DESCRIBED_DETAILS: Mapping[EntryDetail, str] = {
     EntryDetail.REFERENCE: "Reference",
     EntryDetail.AMOUNT: "Amount",
 }
+_REFERENCE_DOCTYPES: tuple[str, ...] = (
+    "Delivery Note",
+    "Issue",
+    "Lead",
+    "Maintenance Schedule",
+    "Maintenance Visit",
+    "Material Request",
+    "Opportunity",
+    "Project",
+    "Purchase Invoice",
+    "Purchase Order",
+    "Purchase Receipt",
+    "Quotation",
+    "Sales Invoice",
+    "Sales Order",
+    "Task",
+    "Warranty Claim",
+)
 
 
 def _hmac_hex(key: bytes, payload: str) -> str:
@@ -349,6 +368,103 @@ def project_absence_occurrences(
     return _in_calendar_order(desired)
 
 
+def _split_reference(reference: str) -> tuple[str | None, str]:
+    """Split a permitted `<DocType> <name>` reference using the closed company-record DocType list."""
+    for doctype in _REFERENCE_DOCTYPES:
+        prefix = f"{doctype} "
+        if reference.startswith(prefix):
+            return doctype, reference[len(prefix) :].strip()
+    return None, reference
+
+
+def _with_assignee(base: str, assignee: str) -> str:
+    return f"{base} — {assignee}" if assignee else base
+
+
+def _compose_entry_text(
+    entry: SourceEntry,
+    mapping: EntryMappingConfig,
+    *,
+    site_fqdn: str,
+) -> tuple[str, str, str, str]:
+    """Return `(base_headline, assignee, disambiguator, description)` for one granted-source entry."""
+    details = dict(entry.details)
+    label = mapping.label.value
+    if entry.segment is not None:
+        label = f"{label} {_SEGMENT_WORDING[entry.segment]}"
+    assignee = ""
+    disambiguator = ""
+
+    if mapping.kind is MappingKind.TODO_ASSIGNMENT:
+        assignee = details.pop(EntryDetail.ASSIGNEE, "")
+        raw_reference = details.get(EntryDetail.REFERENCE, "")
+        ref_doctype, ref_id = _split_reference(raw_reference)
+        disambiguator = ref_id
+        title = details.pop(EntryDetail.TITLE, "")
+        if title:
+            base = title
+        elif project := details.pop(EntryDetail.PROJECT, ""):
+            base = f"Project assignment: {project}"
+        elif party := details.pop(EntryDetail.PARTY, ""):
+            if ref_doctype == "Lead":
+                base = f"Lead follow-up: {party}"
+            elif ref_doctype is not None:
+                base = f"{ref_doctype}: {party}"
+            else:
+                base = f"{label}: {party}"
+        elif reference := details.pop(EntryDetail.REFERENCE, ""):
+            disambiguator = ""
+            if ref_doctype == "Lead" and ref_id:
+                base = f"Lead follow-up: {ref_id}"
+            elif ref_doctype == "Project" and ref_id:
+                base = f"Project assignment: {ref_id}"
+            else:
+                base = f"{label}: {reference}"
+        else:
+            base = label
+    elif mapping.kind is MappingKind.TASK:
+        assignee = details.pop(EntryDetail.ASSIGNEE, "")
+        if title := details.pop(EntryDetail.TITLE, ""):
+            base = f"{label}: {title}"
+        elif project := details.pop(EntryDetail.PROJECT, ""):
+            base = f"{label} (project: {project})"
+        else:
+            base = label
+    elif mapping.kind is MappingKind.MAINTENANCE_VISIT:
+        headline = details.pop(EntryDetail.PARTY, "") or details.pop(EntryDetail.ITEM, "")
+        if headline:
+            base = f"{label}: {headline}"
+        else:
+            assignee = details.pop(EntryDetail.ASSIGNEE, "")
+            base = label
+    elif mapping.kind is MappingKind.EXPECTED_DELIVERY:
+        headline = details.pop(EntryDetail.PARTY, "") or details.pop(EntryDetail.REFERENCE, "")
+        base = f"{label}: {headline}" if headline else label
+    elif mapping.kind in {MappingKind.RECEIVABLE, MappingKind.PAYABLE}:
+        headline = (
+            details.pop(EntryDetail.PARTY, "")
+            or details.pop(EntryDetail.REFERENCE, "")
+            or details.pop(EntryDetail.AMOUNT, "")
+        )
+        base = f"{label}: {headline}" if headline else label
+    else:
+        headline = details.pop(EntryDetail.TITLE, "") or details.pop(EntryDetail.PARTY, "")
+        base = f"{label}: {headline}" if headline else label
+
+    lines: list[str] = []
+    for key, wording in _DESCRIBED_DETAILS.items():
+        value = details.get(key)
+        if not value:
+            continue
+        rendered_wording = (
+            "Party" if key is EntryDetail.PARTY and mapping.kind is MappingKind.TODO_ASSIGNMENT else wording
+        )
+        lines.append(f"{rendered_wording}: {value}")
+    if entry.link_path is not None:
+        lines.append(f"Open in ERPNext: https://{site_fqdn}{entry.link_path}")
+    return base, assignee, disambiguator, "\n".join(lines)
+
+
 def project_source_entries(
     entries: Sequence[SourceEntry],
     *,
@@ -359,40 +475,64 @@ def project_source_entries(
     mapping: EntryMappingConfig,
 ) -> tuple[DesiredOccurrence, ...]:
     """Word the entries of a granted source with the mapping's label and the details the grant permits."""
-    desired: list[DesiredOccurrence] = []
+    staged: list[tuple[SourceEntry, str, str, str, str, str]] = []
     for entry in entries:
-        details = dict(entry.details)
-        headline = details.pop(EntryDetail.TITLE, "") or details.pop(EntryDetail.PARTY, "")
-        label = mapping.label.value
-        if entry.segment is not None:
-            label = f"{label} {_SEGMENT_WORDING[entry.segment]}"
-        summary = f"{label}: {headline}" if headline else label
-        lines = [f"{wording}: {details[key]}" for key, wording in _DESCRIBED_DETAILS.items() if details.get(key)]
-        if entry.link_path is not None:
-            lines.append(f"Open in ERPNext: https://{site_fqdn}{entry.link_path}")
-        description = "\n".join(lines)
-        desired.append(
-            DesiredOccurrence(
-                logical_key=derive_entry_logical_key(
-                    ownership_key,
-                    company_key=company_key,
-                    site_fqdn=site_fqdn,
-                    accounting_company=accounting_company,
-                    mapping=mapping,
-                    entry_key=entry.entry_key,
-                ),
-                mapping_id=mapping.mapping_id,
-                summary=summary,
-                span=entry.span,
-                content_hash=compute_content_hash(summary=summary, span=entry.span, description=description),
-                description=description,
-            )
+        logical_key = derive_entry_logical_key(
+            ownership_key,
+            company_key=company_key,
+            site_fqdn=site_fqdn,
+            accounting_company=accounting_company,
+            mapping=mapping,
+            entry_key=entry.entry_key,
         )
+        base, assignee, disambiguator, description = _compose_entry_text(entry, mapping, site_fqdn=site_fqdn)
+        staged.append((entry, logical_key, base, assignee, disambiguator, description))
+
+    bases = [item[2] for item in staged]
+    summaries = [_with_assignee(item[2], item[3]) for item in staged]
+
+    if mapping.kind is MappingKind.TODO_ASSIGNMENT:
+        by_summary: dict[str, list[int]] = {}
+        for idx, summary in enumerate(summaries):
+            by_summary.setdefault(summary, []).append(idx)
+        for indices in by_summary.values():
+            if len(indices) < 2:
+                continue
+            refs = [staged[i][4] for i in indices]
+            if len({ref for ref in refs if ref}) > 1:
+                for i in indices:
+                    ref_id = staged[i][4]
+                    if ref_id:
+                        bases[i] = f"{bases[i]} ({ref_id})"
+                        summaries[i] = _with_assignee(bases[i], staged[i][3])
+
+        by_span_summary: dict[tuple[CivilSpan | TimedSpan, str], list[int]] = {}
+        for idx, summary in enumerate(summaries):
+            by_span_summary.setdefault((staged[idx][0].span, summary), []).append(idx)
+        for indices in by_span_summary.values():
+            if len(indices) < 2:
+                continue
+            ordered = sorted(indices, key=lambda i: staged[i][1])
+            for ordinal, i in enumerate(ordered, start=1):
+                bases[i] = f"{bases[i]} (#{ordinal})"
+                summaries[i] = _with_assignee(bases[i], staged[i][3])
+
+    desired = [
+        DesiredOccurrence(
+            logical_key=logical_key,
+            mapping_id=mapping.mapping_id,
+            summary=summaries[idx],
+            span=entry.span,
+            content_hash=compute_content_hash(summary=summaries[idx], span=entry.span, description=description),
+            description=description,
+        )
+        for idx, (entry, logical_key, _, _, _, description) in enumerate(staged)
+    ]
     return _in_calendar_order(desired)
 
 
 def _in_calendar_order(desired: list[DesiredOccurrence]) -> tuple[DesiredOccurrence, ...]:
-    return tuple(sorted(desired, key=lambda item: (item.span.start.isoformat(), item.logical_key)))
+    return tuple(sorted(desired, key=lambda item: (item.span.start.isoformat(), item.summary, item.logical_key)))
 
 
 def event_needs_update(desired: DesiredOccurrence, observed: ObservedEvent) -> bool:
