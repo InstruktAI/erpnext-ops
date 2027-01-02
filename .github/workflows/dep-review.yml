@@ -23,6 +23,6 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
-    uses: InstruktAI/workflows/.github/workflows/dep-pr-review.yml@11303ae315b6f8be4397ef9ba9ab69407e2c069a # v1.3.1
+    uses: InstruktAI/workflows/.github/workflows/dep-pr-review.yml@db72e55bc0c66cb95487f257faa0d9a6608632b1 # v1.4.0
     secrets:
       claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
