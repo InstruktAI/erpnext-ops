@@ -391,7 +391,7 @@ def test_worker_reads_site_equipment_and_technical_docs_without_commercial_detai
     receivable_account = _as_str(company_doc.get("default_receivable_account"))
     payable_account = _as_str(company_doc.get("default_payable_account"))
     loyalty_program = _as_str(
-        ca_client.create_doc(
+        admin_client.create_doc(
             "Loyalty Program",
             {
                 "loyalty_program_name": f"FSH1 Loyalty {token}",
@@ -824,14 +824,18 @@ def test_worker_reads_site_equipment_and_technical_docs_without_commercial_detai
     )
     assert _as_str(ca_item_details.get("cost_center")) == cost_center
 
-    # Tax category and loyalty program lookups refuse Worker while returning real values to Company Admin.
-    assert (
-        worker_client.call_method(
-            "erpnext.accounts.party.get_address_tax_category",
-            json_body={"party_type": "Customer", "party": customer, "billing_address": site_address},
-        ).status_code
-        == 403
-    )
+    # Tax category and loyalty program lookups refuse Worker across canonical and alias paths while returning real values to Company Admin.
+    for tax_cat_method in (
+        "erpnext.accounts.party.get_address_tax_category",
+        "erpnext.accounts.test_party.get_address_tax_category",
+    ):
+        assert (
+            worker_client.call_method(
+                tax_cat_method,
+                json_body={"party_type": "Customer", "party": customer, "billing_address": site_address},
+            ).status_code
+            == 403
+        )
     ca_tc_resp = ca_client.call_method(
         "erpnext.accounts.party.get_address_tax_category",
         json_body={"party_type": "Customer", "party": customer, "billing_address": site_address},
@@ -846,13 +850,18 @@ def test_worker_reads_site_equipment_and_technical_docs_without_commercial_detai
         ).status_code
         == 403
     )
-    assert (
-        worker_client.call_method(
-            "erpnext.accounts.doctype.loyalty_program.loyalty_program.get_loyalty_program_details_with_points",
-            json_body={"customer": customer, "loyalty_program": loyalty_program, "company": company},
-        ).status_code
-        == 403
-    )
+    for lp_points_method in (
+        "erpnext.accounts.doctype.loyalty_program.loyalty_program.get_loyalty_program_details_with_points",
+        "erpnext.accounts.doctype.sales_invoice.sales_invoice.get_loyalty_program_details_with_points",
+        "erpnext.accounts.doctype.loyalty_program.test_loyalty_program.get_loyalty_program_details_with_points",
+    ):
+        assert (
+            worker_client.call_method(
+                lp_points_method,
+                json_body={"customer": customer, "loyalty_program": loyalty_program, "company": company},
+            ).status_code
+            == 403
+        )
     assert (
         worker_client.call_method(
             "erpnext.accounts.doctype.sales_invoice.sales_invoice.get_loyalty_programs",
