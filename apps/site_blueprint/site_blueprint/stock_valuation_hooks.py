@@ -124,6 +124,36 @@ if TYPE_CHECKING:
         company: str | None = None,
     ) -> object: ...
 
+    def _upstream_get_address_tax_category(
+        tax_category: str | None = None,
+        billing_address: str | None = None,
+        shipping_address: str | None = None,
+        party_type: str | None = None,
+        party: str | None = None,
+        pos_profile: str | None = None,
+    ) -> object: ...
+
+    def _upstream_get_loyalty_program_details(
+        customer: str,
+        loyalty_program: str | None = None,
+        expiry_date: object = None,
+        company: str | None = None,
+        silent: object = False,
+        include_expired_entry: object = False,
+    ) -> object: ...
+
+    def _upstream_get_loyalty_program_details_with_points(
+        customer: str,
+        loyalty_program: str | None = None,
+        expiry_date: object = None,
+        company: str | None = None,
+        silent: object = False,
+        include_expired_entry: object = False,
+        current_transaction_amount: object = 0,
+    ) -> object: ...
+
+    def _upstream_get_loyalty_programs(customer: str) -> object: ...
+
 else:
     _whitelist = frappe.whitelist
 
@@ -389,3 +419,116 @@ def get_payment_terms_template(
             get_payment_terms_template as upstream,
         )
     return upstream(party_name, party_type, company=company)
+
+
+@_whitelist()
+def get_address_tax_category(
+    tax_category: str | None = None,
+    billing_address: str | None = None,
+    shipping_address: str | None = None,
+    party_type: str | None = None,
+    party: str | None = None,
+    pos_profile: str | None = None,
+) -> object:
+    """Refuse address/party tax-category lookups when caller lacks read permission on tax_category; import upstream locally."""
+    allowed = has_field_read("Address", "tax_category")
+    if party_type in ("Customer", "Supplier"):
+        allowed = allowed and has_field_read(party_type, "tax_category")
+    elif party:
+        allowed = allowed and has_field_read("Customer", "tax_category") and has_field_read("Supplier", "tax_category")
+    if not allowed:
+        frappe.throw(
+            frappe._("You do not have permission to read tax category"),
+            frappe.PermissionError,
+        )
+    if TYPE_CHECKING:
+        upstream = _upstream_get_address_tax_category
+    else:
+        from erpnext.accounts.party import (  # noqa: PLC0415 — keep upstream callable out of module scope to prevent whitelisted alias path
+            get_address_tax_category as upstream,
+        )
+    return upstream(
+        tax_category=tax_category,
+        billing_address=billing_address,
+        shipping_address=shipping_address,
+        party_type=party_type,
+        party=party,
+        pos_profile=pos_profile,
+    )
+
+
+def _require_customer_loyalty_read() -> None:
+    if not has_field_read("Customer", "loyalty_program"):
+        frappe.throw(
+            frappe._("You do not have permission to read customer loyalty program"),
+            frappe.PermissionError,
+        )
+
+
+@_whitelist()
+def get_loyalty_program_details(
+    customer: str,
+    loyalty_program: str | None = None,
+    expiry_date: object = None,
+    company: str | None = None,
+    silent: object = False,
+    include_expired_entry: object = False,
+) -> object:
+    """Refuse loyalty-program detail lookups when caller lacks Customer.loyalty_program read; import upstream locally."""
+    _require_customer_loyalty_read()
+    if TYPE_CHECKING:
+        upstream = _upstream_get_loyalty_program_details
+    else:
+        from erpnext.accounts.doctype.loyalty_program.loyalty_program import (  # noqa: PLC0415 — keep upstream callable out of module scope to prevent whitelisted alias path
+            get_loyalty_program_details as upstream,
+        )
+    return upstream(
+        customer,
+        loyalty_program=loyalty_program,
+        expiry_date=expiry_date,
+        company=company,
+        silent=silent,
+        include_expired_entry=include_expired_entry,
+    )
+
+
+@_whitelist()
+def get_loyalty_program_details_with_points(
+    customer: str,
+    loyalty_program: str | None = None,
+    expiry_date: object = None,
+    company: str | None = None,
+    silent: object = False,
+    include_expired_entry: object = False,
+    current_transaction_amount: object = 0,
+) -> object:
+    """Refuse loyalty-program points lookups when caller lacks Customer.loyalty_program read; import upstream locally."""
+    _require_customer_loyalty_read()
+    if TYPE_CHECKING:
+        upstream = _upstream_get_loyalty_program_details_with_points
+    else:
+        from erpnext.accounts.doctype.loyalty_program.loyalty_program import (  # noqa: PLC0415 — keep upstream callable out of module scope to prevent whitelisted alias path
+            get_loyalty_program_details_with_points as upstream,
+        )
+    return upstream(
+        customer,
+        loyalty_program=loyalty_program,
+        expiry_date=expiry_date,
+        company=company,
+        silent=silent,
+        include_expired_entry=include_expired_entry,
+        current_transaction_amount=current_transaction_amount,
+    )
+
+
+@_whitelist()
+def get_loyalty_programs(customer: str) -> object:
+    """Refuse Sales Invoice loyalty-program list lookups when caller lacks Customer.loyalty_program read; import upstream locally."""
+    _require_customer_loyalty_read()
+    if TYPE_CHECKING:
+        upstream = _upstream_get_loyalty_programs
+    else:
+        from erpnext.accounts.doctype.sales_invoice.sales_invoice import (  # noqa: PLC0415 — keep upstream callable out of module scope to prevent whitelisted alias path
+            get_loyalty_programs as upstream,
+        )
+    return upstream(customer)

@@ -140,6 +140,18 @@ override_whitelisted_methods: dict[str, str] = {
     "erpnext.accounts.party.get_payment_terms_template": (
         "site_blueprint.stock_valuation_hooks.get_payment_terms_template"
     ),
+    "erpnext.accounts.party.get_address_tax_category": (
+        "site_blueprint.stock_valuation_hooks.get_address_tax_category"
+    ),
+    "erpnext.accounts.doctype.loyalty_program.loyalty_program.get_loyalty_program_details": (
+        "site_blueprint.stock_valuation_hooks.get_loyalty_program_details"
+    ),
+    "erpnext.accounts.doctype.loyalty_program.loyalty_program.get_loyalty_program_details_with_points": (
+        "site_blueprint.stock_valuation_hooks.get_loyalty_program_details_with_points"
+    ),
+    "erpnext.accounts.doctype.sales_invoice.sales_invoice.get_loyalty_programs": (
+        "site_blueprint.stock_valuation_hooks.get_loyalty_programs"
+    ),
     "erpnext.projects.doctype.timesheet.timesheet.get_activity_cost": (
         "site_blueprint.timesheet_contact_hooks.get_activity_cost"
     ),

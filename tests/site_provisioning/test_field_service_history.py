@@ -390,6 +390,21 @@ def test_worker_reads_site_equipment_and_technical_docs_without_commercial_detai
     company_currency = _as_str(company_doc.get("default_currency"))
     receivable_account = _as_str(company_doc.get("default_receivable_account"))
     payable_account = _as_str(company_doc.get("default_payable_account"))
+    loyalty_program = _as_str(
+        ca_client.create_doc(
+            "Loyalty Program",
+            {
+                "loyalty_program_name": f"FSH1 Loyalty {token}",
+                "loyalty_program_type": "Single Tier Program",
+                "from_date": work_date,
+                "to_date": (date.fromisoformat(work_date) + timedelta(days=365)).isoformat(),
+                "company": company,
+                "conversion_factor": 1.0,
+                "collection_rules": [{"tier_name": "Standard", "min_spent": 0, "collection_factor": 10}],
+            },
+        )["name"]
+    )
+    cleanup.track_doc("Loyalty Program", loyalty_program)
 
     customer = _create_customer(
         admin_client,
@@ -401,6 +416,7 @@ def test_worker_reads_site_equipment_and_technical_docs_without_commercial_detai
             "customer_details": "Private commercial agreement notes",
             "tax_category": tax_category,
             "payment_terms": payment_terms_tpl,
+            "loyalty_program": loyalty_program,
             "so_required": 1,
             "accounts": [{"company": company, "account": receivable_account}],
         },
@@ -778,6 +794,84 @@ def test_worker_reads_site_equipment_and_technical_docs_without_commercial_detai
     )
     assert ca_cc_resp.status_code == 200
     assert _as_str(_as_dict(ca_cc_resp.json()).get("message")) == cost_center
+
+    # Material Request get_item_details keeps item defaults working while stripping Project.cost_center and expense_account for Worker.
+    mr_item_ctx: JsonObject = {
+        "item_code": stock_item,
+        "company": company,
+        "doctype": "Material Request",
+        "material_request_type": "Purchase",
+        "warehouse": warehouse,
+        "project": job_name,
+        "qty": 1,
+    }
+    w_item_details_resp = worker_client.call_method(
+        "erpnext.stock.get_item_details.get_item_details",
+        json_body={"ctx": mr_item_ctx},
+    )
+    assert w_item_details_resp.status_code == 200, w_item_details_resp.text[:300]
+    w_item_details = _as_dict(_as_dict(w_item_details_resp.json()).get("message"))
+    assert _as_str(w_item_details.get("item_code")) == stock_item
+    assert not _as_str(w_item_details.get("cost_center"))
+    assert not _as_str(w_item_details.get("expense_account"))
+    ca_item_details = _as_dict(
+        _as_dict(
+            ca_client.call_method(
+                "erpnext.stock.get_item_details.get_item_details",
+                json_body={"ctx": mr_item_ctx},
+            ).json()
+        ).get("message")
+    )
+    assert _as_str(ca_item_details.get("cost_center")) == cost_center
+
+    # Tax category and loyalty program lookups refuse Worker while returning real values to Company Admin.
+    assert (
+        worker_client.call_method(
+            "erpnext.accounts.party.get_address_tax_category",
+            json_body={"party_type": "Customer", "party": customer, "billing_address": site_address},
+        ).status_code
+        == 403
+    )
+    ca_tc_resp = ca_client.call_method(
+        "erpnext.accounts.party.get_address_tax_category",
+        json_body={"party_type": "Customer", "party": customer, "billing_address": site_address},
+    )
+    assert ca_tc_resp.status_code == 200
+    assert _as_str(_as_dict(ca_tc_resp.json()).get("message")) == tax_category
+
+    assert (
+        worker_client.call_method(
+            "erpnext.accounts.doctype.loyalty_program.loyalty_program.get_loyalty_program_details",
+            json_body={"customer": customer, "company": company},
+        ).status_code
+        == 403
+    )
+    assert (
+        worker_client.call_method(
+            "erpnext.accounts.doctype.loyalty_program.loyalty_program.get_loyalty_program_details_with_points",
+            json_body={"customer": customer, "loyalty_program": loyalty_program, "company": company},
+        ).status_code
+        == 403
+    )
+    assert (
+        worker_client.call_method(
+            "erpnext.accounts.doctype.sales_invoice.sales_invoice.get_loyalty_programs",
+            json_body={"customer": customer},
+        ).status_code
+        == 403
+    )
+    ca_lp_resp = ca_client.call_method(
+        "erpnext.accounts.doctype.loyalty_program.loyalty_program.get_loyalty_program_details",
+        json_body={"customer": customer, "company": company},
+    )
+    assert ca_lp_resp.status_code == 200
+    assert _as_str(_as_dict(_as_dict(ca_lp_resp.json()).get("message")).get("loyalty_program")) == loyalty_program
+    ca_lps_resp = ca_client.call_method(
+        "erpnext.accounts.doctype.sales_invoice.sales_invoice.get_loyalty_programs",
+        json_body={"customer": customer},
+    )
+    assert ca_lps_resp.status_code == 200
+    assert ca_lps_resp.json().get("message") == [loyalty_program]
 
     assert not _as_str(worker_client.get_doc("Address", site_address).get("tax_category"))
     assert _as_str(ca_client.get_doc("Address", site_address).get("tax_category")) == tax_category
