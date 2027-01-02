@@ -155,6 +155,7 @@ def _create_party_and_item(
     *,
     token: str,
     is_stock_item: int = 0,
+    item_cleanup: CleanupTracker | None = None,
 ) -> tuple[str, str, str]:
     supplier = _as_str(
         client.create_doc("Supplier", {"supplier_name": f"ExtInv Supplier {token}", "supplier_type": "Company"})["name"]
@@ -175,7 +176,7 @@ def _create_party_and_item(
             },
         )["name"]
     )
-    records.track_doc("Item", item)
+    (item_cleanup or records).track_doc("Item", item)
     return supplier, customer, item
 
 
@@ -1066,12 +1067,33 @@ def test_synthetic_external_purchase_and_sales_reconciliation_flows(
     admin_client: FrappeSandboxClient,
     cleanup: CleanupTracker,
 ) -> None:
-    """Prove both directions end-to-end: invoice-before-receipt, pickup, partial/combined sales, conflicts, credits."""
+    """Prove both directions end-to-end: invoice-before-receipt, pickup, multi-Project combined sales, conflicts, credits."""
     company = admin_client.config.company
     token = _uid()
+    stock_item_ref: list[str] = []
+
+    def _cleanup_item_reposts() -> None:
+        # Cancelling a submitted Purchase Receipt creates an item-based Repost Item Valuation
+        # whose voucher_no is unset; remove it after voucher teardown so Item deletion succeeds.
+        if not stock_item_ref:
+            return
+        admin_client.run_site_python(
+            "import sys, frappe\n"
+            "for name in frappe.get_all('Repost Item Valuation', filters={'item_code': sys.argv[2]}, pluck='name'):\n"
+            "    frappe.db.set_value('Repost Item Valuation', name, 'status', 'Skipped')\n"
+            "    frappe.delete_doc('Repost Item Valuation', name, force=True, ignore_permissions=True)\n"
+            "frappe.db.commit()\n",
+            stock_item_ref[0],
+        )
+
+    # Register before _ledger_cleanup so LIFO runs voucher cleanup first, then repost cleanup, then Item deletion.
+    cleanup.track_restore(_cleanup_item_reposts)
     records = _ledger_cleanup(admin_client, cleanup)
     ca_email, ca = _create_company_admin(admin_client, cleanup, prefix="flow")
-    supplier, customer, stock_item = _create_party_and_item(ca, records, token=token, is_stock_item=1)
+    supplier, customer, stock_item = _create_party_and_item(
+        ca, records, token=token, is_stock_item=1, item_cleanup=cleanup
+    )
+    stock_item_ref.append(stock_item)
     service_item = _as_str(
         ca.create_doc(
             "Item",
@@ -1089,11 +1111,11 @@ def test_synthetic_external_purchase_and_sales_reconciliation_flows(
     )
     today = _today_str()
 
-    project = _as_str(
+    project_a = _as_str(
         ca.create_doc(
             "Project",
             {
-                "project_name": f"ExtInv Job {token}",
+                "project_name": f"ExtInv Job A {token}",
                 "company": company,
                 "customer": customer,
                 "expected_start_date": today,
@@ -1101,7 +1123,20 @@ def test_synthetic_external_purchase_and_sales_reconciliation_flows(
             },
         )["name"]
     )
-    records.track_doc("Project", project)
+    records.track_doc("Project", project_a)
+    project_b = _as_str(
+        ca.create_doc(
+            "Project",
+            {
+                "project_name": f"ExtInv Job B {token}",
+                "company": company,
+                "customer": customer,
+                "expected_start_date": today,
+                "expected_end_date": _today_str(14),
+            },
+        )["name"]
+    )
+    records.track_doc("Project", project_b)
 
     # --- Direction 1: Purchases (invoice before receipt, pickup without order, conflict hold) ---
     po = ca.create_doc(
@@ -1118,7 +1153,7 @@ def test_synthetic_external_purchase_and_sales_reconciliation_flows(
                     "rate": 40,
                     "warehouse": warehouse,
                     "schedule_date": _today_str(7),
-                    "project": project,
+                    "project": project_a,
                 }
             ],
         },
@@ -1183,7 +1218,7 @@ def test_synthetic_external_purchase_and_sales_reconciliation_flows(
             "bill_date": today,
             "update_stock": 0,
             "is_paid": 0,
-            "items": [{"item_code": service_item, "qty": 1, "rate": 65, "project": project}],
+            "items": [{"item_code": service_item, "qty": 1, "rate": 65, "project": project_a}],
         },
     )
     pickup_name = _as_str(pickup_pi["name"])
@@ -1263,7 +1298,8 @@ def test_synthetic_external_purchase_and_sales_reconciliation_flows(
     so1_payload = dict(so1_mapped.json()["message"])
     so1_payload["delivery_date"] = _today_str(7)
     so1_payload["po_no"] = f"CPO-{token}-1"
-    so1_payload["project"] = project
+    so1_payload["project"] = project_a
+    so1_payload["items"][0]["project"] = project_a
     so1 = ca.create_doc("Sales Order", so1_payload)
     so1_name = _as_str(so1["name"])
     records.track_doc("Sales Order", so1_name)
@@ -1277,15 +1313,24 @@ def test_synthetic_external_purchase_and_sales_reconciliation_flows(
             "transaction_date": today,
             "delivery_date": _today_str(7),
             "po_no": f"CPO-{token}-2",
-            "project": project,
-            "items": [{"item_code": service_item, "qty": 2, "rate": 100, "delivery_date": _today_str(7)}],
+            "project": project_b,
+            "items": [
+                {
+                    "item_code": service_item,
+                    "qty": 2,
+                    "rate": 100,
+                    "delivery_date": _today_str(7),
+                    "project": project_b,
+                }
+            ],
         },
     )
     so2_name = _as_str(so2["name"])
     records.track_doc("Sales Order", so2_name)
     assert ca.submit_doc_response("Sales Order", so2_name).status_code == 200
 
-    # Combine two Sales Orders with partial billing of SO1 via frappe.model.mapper.map_docs.
+    # Combine two independently costed Projects into one externally issued Sales Invoice
+    # with partial billing of SO1 (2 of 4), full billing of SO2 (2 of 2), and a blank header Project.
     si_combined_resp = ca.call_method(
         "frappe.model.mapper.map_docs",
         json_body={
@@ -1297,7 +1342,10 @@ def test_synthetic_external_purchase_and_sales_reconciliation_flows(
     assert si_combined_resp.status_code == 200, si_combined_resp.text[:400]
     si_payload = dict(si_combined_resp.json()["message"])
     assert len(si_payload["items"]) == 2
-    si_payload["items"][0]["qty"] = 2  # Partial billing of SO1 (2 of 4), full billing of SO2 (2 of 2).
+    si_payload["project"] = None
+    si_payload["items"][0]["qty"] = 2  # Partial billing of SO1 (2 of 4) on project_a; full SO2 (2 of 2) on project_b.
+    si_payload["items"][0]["project"] = project_a
+    si_payload["items"][1]["project"] = project_b
     si_payload["set_posting_time"] = 1
     si_payload["posting_date"] = today
     si_payload["due_date"] = _today_str(30)
@@ -1312,9 +1360,12 @@ def test_synthetic_external_purchase_and_sales_reconciliation_flows(
 
     stored_si = ca.get_doc("Sales Invoice", si_name)
     stored_items = _as_dict_list(stored_si.get("items"))
-    assert {_as_str(row.get("sales_order")) for row in stored_items} == {so1_name, so2_name}
+    assert not stored_si.get("project")
+    assert {(_as_str(row.get("sales_order")), _as_str(row.get("project"))) for row in stored_items} == {
+        (so1_name, project_a),
+        (so2_name, project_b),
+    }
     assert all(_as_str(row.get("so_detail")) for row in stored_items)
-    assert _as_str(stored_si.get("project")) == project
     assert f"CPO-{token}-1" in _as_str(stored_si.get("po_no"))
     assert _as_str(stored_si.get("external_invoice_no")) == f"EXT-SI-{token}"
     assert admin_client.count_docs("Stock Ledger Entry", filters={"voucher_no": si_name}) == 0
@@ -1325,6 +1376,46 @@ def test_synthetic_external_purchase_and_sales_reconciliation_flows(
         == 0
     )
 
+    # Replay of the combined multi-Project external invoice identity is refused without creating a duplicate.
+    replay_si = ca.create_doc_response(
+        "Sales Invoice",
+        {
+            "company": company,
+            "customer": customer,
+            "set_posting_time": 1,
+            "posting_date": today,
+            "due_date": _today_str(30),
+            "external_invoice_no": f"  ext-si-{token.lower()}  ",
+            "external_invoice_date": today,
+            "update_stock": 0,
+            "is_pos": 0,
+            "items": [{"item_code": service_item, "qty": 2, "rate": 100, "project": project_a}],
+        },
+    )
+    assert replay_si.status_code == 409, replay_si.text[:400]
+    assert si_name in replay_si.text
+    assert [
+        _as_str(row["name"])
+        for row in ca.list_docs(
+            "Sales Invoice",
+            filters={"external_invoice_no": f"EXT-SI-{token}", "docstatus": ["<", 2]},
+            fields=["name"],
+        )
+    ] == [si_name]
+
+    # Verify per-Project income GL allocation on the combined invoice (200 each on project_a and project_b).
+    si_project_gl = admin_client.list_docs(
+        "GL Entry",
+        filters={"voucher_type": "Sales Invoice", "voucher_no": si_name, "is_cancelled": 0, "project": ["is", "set"]},
+        fields=["project", "debit", "credit"],
+    )
+    si_net_by_project: dict[str, float] = {}
+    for row in si_project_gl:
+        proj = _as_str(row.get("project"))
+        si_net_by_project[proj] = si_net_by_project.get(proj, 0.0) + _as_float(row["credit"]) - _as_float(row["debit"])
+    assert si_net_by_project.get(project_a) == pytest.approx(200.0)
+    assert si_net_by_project.get(project_b) == pytest.approx(200.0)
+
     # Verify partial billing on SO1 (50%) and full billing on SO2 (100%) and Quotation chain intact.
     so1_after = ca.get_doc("Sales Order", so1_name)
     so2_after = ca.get_doc("Sales Order", so2_name)
@@ -1332,7 +1423,8 @@ def test_synthetic_external_purchase_and_sales_reconciliation_flows(
     assert _as_float(so2_after.get("per_billed")) == pytest.approx(100.0)
     assert _as_str(_as_dict_list(so1_after.get("items"))[0].get("prevdoc_docname")) == qtn_name
 
-    # Externally issued customer credit note maps cleanly without copying external_invoice_no.
+    # Externally issued customer credit note maps cleanly without copying external_invoice_no,
+    # crediting only project_a (-100) while leaving project_b (200) untouched.
     cn_mapped_resp = ca.call_method(
         "erpnext.accounts.doctype.sales_invoice.sales_invoice.make_sales_return",
         json_body={"source_name": si_name},
@@ -1340,8 +1432,14 @@ def test_synthetic_external_purchase_and_sales_reconciliation_flows(
     assert cn_mapped_resp.status_code == 200, cn_mapped_resp.text[:400]
     cn_payload = dict(cn_mapped_resp.json()["message"])
     assert not cn_payload.get("external_invoice_no")
-    cn_payload["items"] = [cn_payload["items"][0]]
-    cn_payload["items"][0]["qty"] = -1
+    cn_payload["project"] = None
+    cn_project_a_rows = [
+        row for row in _as_dict_list(cn_payload.get("items")) if _as_str(row.get("project")) == project_a
+    ]
+    assert len(cn_project_a_rows) == 1
+    cn_row = dict(cn_project_a_rows[0])
+    cn_row["qty"] = -1
+    cn_payload["items"] = [cn_row]
     cn_payload["set_posting_time"] = 1
     cn_payload["posting_date"] = today
     cn_payload["external_invoice_no"] = f"EXT-CN-{token}"
@@ -1353,11 +1451,23 @@ def test_synthetic_external_purchase_and_sales_reconciliation_flows(
     records.track_doc("Sales Invoice", cn_name)
     assert ca.submit_doc_response("Sales Invoice", cn_name).status_code == 200
 
+    stored_cn = ca.get_doc("Sales Invoice", cn_name)
+    assert not stored_cn.get("project")
+    assert _as_str(stored_cn.get("return_against")) == si_name
+    stored_cn_items = _as_dict_list(stored_cn.get("items"))
+    assert len(stored_cn_items) == 1
+    assert _as_str(stored_cn_items[0].get("project")) == project_a
+    assert _as_str(stored_cn_items[0].get("sales_order")) == so1_name
+
     cn_gl = admin_client.list_docs(
         "GL Entry",
         filters={"voucher_type": "Sales Invoice", "voucher_no": cn_name, "is_cancelled": 0},
-        fields=["debit", "credit"],
+        fields=["project", "debit", "credit"],
     )
     assert cn_gl
     assert round(sum(_as_float(r["debit"]) for r in cn_gl), 2) == round(sum(_as_float(r["credit"]) for r in cn_gl), 2)
-    assert _as_str(ca.get_doc("Sales Invoice", cn_name).get("return_against")) == si_name
+    cn_project_rows = [row for row in cn_gl if row.get("project")]
+    assert {_as_str(row.get("project")) for row in cn_project_rows} == {project_a}
+    cn_net_project_a = sum(_as_float(r["credit"]) - _as_float(r["debit"]) for r in cn_project_rows)
+    assert cn_net_project_a == pytest.approx(-100.0)
+    assert _as_float(ca.get_doc("Sales Order", so2_name).get("per_billed")) == pytest.approx(100.0)
