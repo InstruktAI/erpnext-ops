@@ -96,8 +96,7 @@ For each independently scheduled visit (one visit or repeated visits over time):
 - Create a native `Task` with `project` set to the Job's `Project`, `type` set per company
   configuration, `exp_start_date` and `exp_end_date` carrying dates and clock times when
   planned, and a concise, action-oriented, calendar-safe `subject` without private notes,
-  contact details, or commercial text (`erpnext/policy/operating-disciplines`,
-  `erpnext/spec/calendar-projection`).
+  contact details, or commercial text (`erpnext/policy/operating-disciplines`).
 - Assign crew members through native `ToDo` assignments on the `Task` so existing calendar
   projection, crew discovery, and end-of-day handover keep working unchanged.
 - Do not add custom visit records or bypass `Task`: a crew member opens the scheduled
