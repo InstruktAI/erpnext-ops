@@ -3,6 +3,19 @@
 Steps required when upgrading running ERPNext installations to a new image release where
 `bench --site all migrate` alone cannot prepare or repair the site.
 
+## Image `1.4.0`
+
+Frappe `16.68.0`, ERPNext `16.64.2` (up from `16.64.1`), Frappe HR `16.62.0`, and `site_blueprint` `0.6.1`. No container settings, manual pre-migration steps, or schema migrations change. Standard `bench --site all migrate` is sufficient.
+
+### What changes for people
+
+- Work Order material transfers whose source and work-in-progress warehouses are the same now keep their transferred material reserved until consumed instead of releasing it to other work orders (`frappe/erpnext#73153`).
+- `Worker` access remains unchanged.
+
+### Going back
+
+Standard pre-migration backup and restore returns the site to `1.3.0`. No external deployment configuration changes.
+
 ## Image `1.3.0`
 
 `site_blueprint` `0.6.0`. No container settings or manual pre-migration steps change. `bench --site all migrate` adds the blueprint `Custom Field` entries for externally issued invoice identity (`external_invoice_key` on `Purchase Invoice`; `external_invoice_no`, `external_invoice_date`, and `external_invoice_key` on `Sales Invoice`) and sets `no_copy = 1` on `Purchase Invoice.bill_no`, leaving existing invoice permissions untouched.

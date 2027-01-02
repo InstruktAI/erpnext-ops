@@ -11,7 +11,7 @@
 # to image/ or apps/site_blueprint/, and a published tag never changes. A major
 # release needs a change in the deployment, which UPGRADING.md describes.
 variable "IMAGE_TAG" {
-  default = "1.3.0"
+  default = "1.4.0"
 }
 
 # Upstream publishes no base image for some Frappe releases. Following the image
@@ -23,7 +23,7 @@ variable "FRAPPE_VERSION" {
 
 # renovate: datasource=github-tags depName=frappe/erpnext
 variable "ERPNEXT_VERSION" {
-  default = "v16.64.1"
+  default = "v16.64.2"
 }
 
 # renovate: datasource=github-tags depName=frappe/hrms
