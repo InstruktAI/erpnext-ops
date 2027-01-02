@@ -75,9 +75,13 @@ invoice with unchanged source-row billing state is a duplicate-billing blocker.
 
 <!-- planned:reconcile-external-invoices -->
 When the legal invoice is issued by an external billing system from the Sales Order, compose
-`erpnext/procedure/record-external-invoice` so the ERPNext Sales Invoice preserves the
-Quotation, Sales Order, Project, and Timesheet chain under the externally issued identity
-without duplicating delivery or stock movements.
+`erpnext/procedure/record-external-invoice` first so the external identity is checked before
+any billing write and the ERPNext `Sales Invoice` preserves the Quotation, Sales Order,
+Project, and Timesheet chain under that single externally issued identity without duplicating
+delivery or stock movements. When one externally issued invoice spans multiple independently
+costed Projects, keep it as one ERPNext `Sales Invoice` with evidenced per-row `Project`
+allocations rather than splitting it to satisfy single-header `add_timesheet_data`, and leave
+any unsupported Timesheet attribution unresolved as a `ToDo` for authorized handling.
 <!-- /planned:reconcile-external-invoices -->
 
 ### 6. Close work and payment
