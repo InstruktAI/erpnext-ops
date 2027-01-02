@@ -3,6 +3,20 @@
 Steps required when upgrading running ERPNext installations to a new image release where
 `bench --site all migrate` alone cannot prepare or repair the site.
 
+## Image `1.2.0`
+
+`site_blueprint` `0.5.0`. No container settings or manual pre-migration steps change. `bench --site all migrate` adds the blueprint `Custom Field` entries for externally issued invoice identity (`external_invoice_key` on `Purchase Invoice`; `external_invoice_no`, `external_invoice_date`, and `external_invoice_key` on `Sales Invoice`) and sets `no_copy = 1` on `Purchase Invoice.bill_no`, leaving existing invoice permissions untouched.
+
+### What changes for people
+
+- Saving a `Purchase Invoice` with a Supplier Invoice No (`bill_no`) now requires its Supplier Invoice Date (`bill_date`), and saving a `Sales Invoice` with an External Invoice No (`external_invoice_no`) requires its External Invoice Date (`external_invoice_date`). Ordinary invoices without external numbers remain unchanged.
+- Pre-upgrade `Purchase Invoice` records keep their stored data without backfill and still block duplicate arrivals through validation-time matching.
+- `Worker` access remains unchanged.
+
+### Going back
+
+Standard pre-migration backup and restore returns the site to `1.1.0`. No external deployment configuration changes.
+
 ## Image `1.1.0`
 
 `site_blueprint` `0.4.0` (paired with `erpnext-calendar-publisher` `0.3.0`). No container settings

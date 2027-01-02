@@ -212,6 +212,17 @@ doc_events: dict[str, dict[str, str]] = {
     "Timesheet Detail": {
         "before_validate": "site_blueprint.timesheet_hooks.derive_hidden_values_of_row",
     },
+    "Purchase Invoice": {
+        "validate": "site_blueprint.external_invoice_hooks.validate_purchase_invoice",
+        "before_cancel": "site_blueprint.external_invoice_hooks.clear_external_invoice_key",
+        "before_discard": "site_blueprint.external_invoice_hooks.clear_external_invoice_key_on_discard",
+    },
+    "Sales Invoice": {
+        "validate": "site_blueprint.external_invoice_hooks.validate_sales_invoice",
+        "before_cancel": "site_blueprint.external_invoice_hooks.clear_external_invoice_key",
+        "before_discard": "site_blueprint.external_invoice_hooks.clear_external_invoice_key_on_discard",
+        "before_update_after_submit": "site_blueprint.external_invoice_hooks.validate_sales_invoice_after_submit",
+    },
 }
 
 auth_hooks: list[str] = [

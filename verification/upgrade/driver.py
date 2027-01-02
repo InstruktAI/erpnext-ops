@@ -40,6 +40,8 @@ def test_the_books_stock_hours_and_files_are_kept() -> None:
     admin = sign_in("Administrator")
     invoices = rows(admin, "Sales Invoice", {"customer": "Upgrade Customer"}, "docstatus", "grand_total")
     assert invoices == [[1, 250.0]]
+    purchases = rows(admin, "Purchase Invoice", {"supplier": "Upgrade Supplier"}, "docstatus", "bill_no", "grand_total")
+    assert purchases == [[1, "UPG-SUP-001", 120.0]]
     posted = rows(admin, "GL Entry", {"voucher_type": "Sales Invoice", "is_cancelled": 0}, "debit", "credit")
     assert sorted(posted) == [[0.0, 250.0], [250.0, 0.0]]
     assert rows(admin, "Bin", {"item_code": "UPGRADE-MATERIAL"}, "actual_qty", "stock_value") == [[5.0, 50.0]]

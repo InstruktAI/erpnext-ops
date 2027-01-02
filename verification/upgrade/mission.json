@@ -2,7 +2,7 @@
   "name": "upgrade",
   "goal": "A company that works on the previous release is moved to the candidate, returned by restoring its backup, and moved again: its books, stock, hours, files, logins and connected clients are all still there.",
   "upgrade": {
-    "from": "morriz/erpnext-hrms:1.0.1@sha256:65023ccbcc8e090e5588348815b810a2e0fc7d5e7cb67ec4ece007672d18f11e"
+    "from": "morriz/erpnext-hrms:1.1.0@sha256:7a562ffcec74b826be93d7cb1d9026cf294721315917c1131ab328b6b04f283d"
   },
   "suite": ["-m", "integration"],
   "observations": [
