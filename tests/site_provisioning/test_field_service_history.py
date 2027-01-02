@@ -2,7 +2,7 @@
 
 import json
 import uuid
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 import pytest
 
@@ -1580,8 +1580,10 @@ def test_reversible_migration_preserves_identities_date_shapes_and_permissions(
             assert not row.get("exp_start_date")
             assert not row.get("exp_end_date")
         else:
-            assert (_as_str(row.get("exp_start_date")), _as_str(row.get("exp_end_date"))) == pre_migration_dates[tid]
-            assert "08:30:00" in _as_str(row.get("exp_start_date"))
+            start_str, end_str = _as_str(row.get("exp_start_date")), _as_str(row.get("exp_end_date"))
+            assert (start_str, end_str) == pre_migration_dates[tid]
+            assert datetime.fromisoformat(start_str) == datetime.fromisoformat(f"{next_date} 08:30:00")
+            assert datetime.fromisoformat(end_str) == datetime.fromisoformat(f"{next_date} 12:00:00")
 
     job2_tasks = worker_client.list_docs(
         "Task", fields=["name", "project", "exp_start_date", "exp_end_date"], filters={"project": migrated_job_2}
@@ -1589,8 +1591,10 @@ def test_reversible_migration_preserves_identities_date_shapes_and_permissions(
     assert {_as_str(t["name"]) for t in job2_tasks} == {same_range_a, same_range_b}
     for row in job2_tasks:
         tid = _as_str(row["name"])
-        assert (_as_str(row.get("exp_start_date")), _as_str(row.get("exp_end_date"))) == pre_migration_dates[tid]
-        assert "09:00:00" in _as_str(row.get("exp_start_date"))
+        start_str, end_str = _as_str(row.get("exp_start_date")), _as_str(row.get("exp_end_date"))
+        assert (start_str, end_str) == pre_migration_dates[tid]
+        assert datetime.fromisoformat(start_str) == datetime.fromisoformat(f"{next_date} 09:00:00")
+        assert datetime.fromisoformat(end_str) == datetime.fromisoformat(f"{next_date} 11:30:00")
     for task_id in (same_range_a, same_range_b):
         assigned = worker_client.list_docs(
             "ToDo",
