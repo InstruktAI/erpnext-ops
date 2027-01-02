@@ -95,10 +95,12 @@ logged-in user regardless of attachment target).
 - **Widened `site_blueprint` scope:** `site_blueprint` now carries shared field-service
   DocTypes and blueprint `Custom Field` definitions in addition to access profiles, mail
   templates, and calendar projection, and its packaging design must reflect that boundary.
-- **Downgrade care:** Frappe's `bench migrate` removes DocType metadata for DocTypes whose
-  app files are removed on downgrade; `UPGRADING.md` must document restoring the pre-upgrade
-  backup or removing `Project-service_site` and `Project-site_equipment` before any
-  non-restore downgrade so `Project.save()` never references a missing DocType.
+- **Rollback requires restoring the pre-upgrade backup:** Frappe's `bench migrate` removes
+  DocType metadata for DocTypes whose app files are absent on downgrade while leaving
+  `Project` custom fields, `Dynamic Link` rows pointing to `Service Site` on `Address` and
+  `Contact`, and permlevel-3 Property Setters (`Address-tax_category-permlevel`) orphaned.
+  `UPGRADING.md` therefore requires a pre-upgrade backup and documents backup restoration as
+  the only supported rollback path.
 - **Privacy relies on `is_private = 1` and attachment placement:** Because Frappe leaves
   external URL `File` records public by default, procedures and tests must enforce
   `is_private = 1` on every attached external link and keep commercial links off `Customer`

@@ -24,13 +24,14 @@ remain untouched during `bench --site all migrate`.
 2. **Adopt per company.** Company-specific rollout and cut-over of existing records onto
    `Service Site`, `Site Equipment`, and per-Job `Project` records are opt-in and follow
    `project/erpnext-ops/procedure/migrate-field-sites-and-jobs`.
-3. **Rollback / downgrade.** Restoring the pre-upgrade backup onto image `1.1.0` returns the
-   site cleanly. If downgrading a site to `1.1.0` *without* restoring a pre-upgrade backup,
-   delete the two blueprint `Custom Field` records `Project-service_site` and
-   `Project-site_equipment` **before** running `bench migrate` on `1.1.0`: Frappe's migration
-   removes DocType metadata for `Service Site` and `Project Site Equipment` when their app
-   files are absent, and leftover `Custom Field` links to a removed DocType would break
-   `Project.save()` (and `Timesheet` submission).
+3. **Rollback / downgrade.** Restoring the pre-upgrade backup onto image `1.1.0` is the only
+   supported rollback path and returns the site cleanly. Downgrading a migrated `1.2.0` site
+   to `1.1.0` without restoring the pre-upgrade backup is **not supported**: running
+   `bench migrate` on `1.1.0` removes DocType metadata for `Service Site`, `Site Equipment`,
+   and `Project Site Equipment`, leaving `Project` custom fields (`Project-service_site`,
+   `Project-site_equipment`) and `Dynamic Link` rows pointing to `Service Site` on `Address`
+   and `Contact` unsavable, and leaving `Address-tax_category-permlevel` at level `3` after
+   `1.1.0` restores an `Address` permission table without level `3` grants.
 
 ## Image `1.1.0`
 
