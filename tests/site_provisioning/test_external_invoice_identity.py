@@ -1298,7 +1298,7 @@ def test_synthetic_external_purchase_and_sales_reconciliation_flows(
     so1_payload = dict(so1_mapped.json()["message"])
     so1_payload["delivery_date"] = _today_str(7)
     so1_payload["po_no"] = f"CPO-{token}-1"
-    so1_payload["project"] = project_a
+    so1_payload["project"] = None
     so1_payload["items"][0]["project"] = project_a
     so1 = ca.create_doc("Sales Order", so1_payload)
     so1_name = _as_str(so1["name"])
@@ -1313,7 +1313,6 @@ def test_synthetic_external_purchase_and_sales_reconciliation_flows(
             "transaction_date": today,
             "delivery_date": _today_str(7),
             "po_no": f"CPO-{token}-2",
-            "project": project_b,
             "items": [
                 {
                     "item_code": service_item,
@@ -1342,10 +1341,9 @@ def test_synthetic_external_purchase_and_sales_reconciliation_flows(
     assert si_combined_resp.status_code == 200, si_combined_resp.text[:400]
     si_payload = dict(si_combined_resp.json()["message"])
     assert len(si_payload["items"]) == 2
-    si_payload["project"] = None
+    assert not si_payload.get("project")
+    assert [_as_str(row.get("project")) for row in _as_dict_list(si_payload.get("items"))] == [project_a, project_b]
     si_payload["items"][0]["qty"] = 2  # Partial billing of SO1 (2 of 4) on project_a; full SO2 (2 of 2) on project_b.
-    si_payload["items"][0]["project"] = project_a
-    si_payload["items"][1]["project"] = project_b
     si_payload["set_posting_time"] = 1
     si_payload["posting_date"] = today
     si_payload["due_date"] = _today_str(30)
