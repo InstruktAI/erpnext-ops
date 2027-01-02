@@ -3,6 +3,36 @@
 Steps required when upgrading running ERPNext installations to a new image release where
 `bench --site all migrate` alone cannot prepare or repair the site.
 
+## Image `1.2.0`
+
+`site_blueprint` `0.5.0`. Adds company-agnostic `Service Site`, `Site Equipment`, and
+`Project Site Equipment` DocTypes, two non-mandatory blueprint `Custom Field`s on `Project`
+(`service_site`, `site_equipment`), a `Project` `before_insert` guard refusing duplicate
+`Project.sales_order` header claims on one `Sales Order`, and permission-level-3 restrictions
+on commercial links and metadata across `Project`, `Timesheet`, `Timesheet Detail`,
+`Stock Entry`, `Stock Entry Detail`, `Material Request`, `Material Request Item`, `Customer`,
+`Supplier`, and `Address`.
+
+No container settings change, and existing site records and company-specific `Custom Field`s
+remain untouched during `bench --site all migrate`.
+
+### Adopting field sites and per-Job projects
+
+1. **Upgrade and migrate.** Take a full site backup as usual and run `bench --site all migrate`
+   on image `1.2.0`. Verify `Service Site` and `Site Equipment` exist and `Worker` reads them
+   without seeing commercial links or metadata.
+2. **Adopt per company.** Company-specific rollout and cut-over of existing records onto
+   `Service Site`, `Site Equipment`, and per-Job `Project` records are opt-in and follow
+   `project/erpnext-ops/procedure/migrate-field-sites-and-jobs`.
+3. **Rollback / downgrade.** Restoring the pre-upgrade backup onto image `1.1.0` is the only
+   supported rollback path and returns the site cleanly. Downgrading a migrated `1.2.0` site
+   to `1.1.0` without restoring the pre-upgrade backup is **not supported**: running
+   `bench migrate` on `1.1.0` removes DocType metadata for `Service Site`, `Site Equipment`,
+   and `Project Site Equipment`, leaving `Project` custom fields (`Project-service_site`,
+   `Project-site_equipment`) and `Dynamic Link` rows pointing to `Service Site` on `Address`
+   and `Contact` unsavable, and leaving `Address-tax_category-permlevel` at level `3` after
+   `1.1.0` restores an `Address` permission table without level `3` grants.
+
 ## Image `1.1.0`
 
 `site_blueprint` `0.4.0` (paired with `erpnext-calendar-publisher` `0.3.0`). No container settings

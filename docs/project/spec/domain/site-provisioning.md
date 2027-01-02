@@ -6,7 +6,7 @@ description: Domain model, ownership boundary, and invariants for the site-provi
 
 ## What it is
 
-Owns repeatable, company-agnostic provisioning of uniform role-based access configuration on company ERPNext sites through the `site_blueprint` Frappe application and its inclusion in the bench container image. It manages blueprint Role Profiles, per-DocType custom permission sets, Property Setters (field permission levels and login-rename protection), scoped automatic `Worker` profile assignment on staff-linked login creation, the look of every mail a site sends and the text that welcomes a new person, and whitelisted-method access guards (`Material Request` status, pricing helpers, and stock-entry mapping, plus permlevel-protected stock valuation, stock-value, item-detail, customer party-detail, timesheet rate and billing, and employee contact helpers).
+Owns repeatable, company-agnostic provisioning of uniform role-based access configuration and shared field-service records on company ERPNext sites through the `site_blueprint` Frappe application and its inclusion in the bench container image. It manages blueprint Role Profiles, per-DocType custom permission sets, Property Setters (field permission levels and login-rename protection), company-agnostic field-service DocTypes (`Service Site`, `Site Equipment`, `Project Site Equipment`) and non-mandatory `Project` links (`service_site`, `site_equipment`), the `Project` `before_insert` guard preventing duplicate `Sales Order` header claims, scoped automatic `Worker` profile assignment on staff-linked login creation, the look of every mail a site sends and the text that welcomes a new person, and whitelisted-method access guards (`Material Request` status, pricing helpers, and stock-entry mapping, plus permlevel-protected stock valuation, stock-value, item-detail, customer party-detail, timesheet rate and billing, and employee contact helpers).
 
 It also owns the bench image's version-bound Frappe patch set applied at image build time: the sign-in provider every site on the bench image serves (`project/erpnext-ops/spec/feature/site-provisioning/mcp-client-sign-in`), and query and filter-lookup permission enforcement across Frappe `QueryEngine` and `frappe.client.get` so permlevel-hidden child fields and `if_owner`-restricted records remain protected across all query and lookup routes on every site the image serves.
 
@@ -25,6 +25,8 @@ It does not own business-domain access semantics (`erpnext/spec/access-profiles`
   - Scoped automatic `Worker` profile assignment policy for newly created staff-linked logins.
   - The mail templates: the frame around every mail a site sends, which carries the company's name (`project/erpnext-ops/spec/feature/site-provisioning/company-mail`), and the welcome with the link to choose a password. Password links work for one day.
   - The welcome mail settings: the names of the company's team chat and of its assistant, and the mail domain and web address with which people on a company address join the team chat by themselves. The welcome uses them to say what happens next (`project/erpnext-ops/spec/feature/site-provisioning/new-person-welcome`). The package ships them empty.
+
+  - Company-agnostic field-service DocTypes (`Service Site`, `Site Equipment`, `Project Site Equipment`), non-mandatory blueprint `Custom Field`s on `Project` (`service_site`, `site_equipment`), and the `Project` `before_insert` guard preventing duplicate `Sales Order` header claims (`project/erpnext-ops/spec/feature/site-provisioning/field-service-history`).
 - **Identifier:** Frappe application name `site_blueprint`.
 - **Invariants:**
   - **Company-agnostic payload:** Zero company-specific data, tenant references, user accounts, or per-person `User Permission` records exist in the package or are created by installing or migrating it.
@@ -104,6 +106,8 @@ This context emits no platform or domain events; it consumes only in-process Fra
 - `project/erpnext-ops/spec/feature/site-provisioning/new-person-welcome`: The mail that gives a new person the link to choose their password and tells them what happens next. It has no use case of its own.
 - `project/erpnext-ops/spec/feature/site-provisioning/company-mail`: The one look of every mail a site sends, with the company's name at the top, and a document mailed to a customer (`UC-CM1`).
 
+- `project/erpnext-ops/spec/feature/site-provisioning/field-service-history`: Durable physical `Service Site` and `Site Equipment` records, multi-Job `Sales Order` row allocation and duplicate-header protection, commercial-link hiding from `Worker`, private document reference separation, and reversible migration boundaries (`UC-FSH1` through `UC-FSH3`).
+
 ## Governing designs and decisions
 
 - `project/erpnext-ops/design/architecture/site-blueprint-packaging`: App layout, Frappe fixture and customization sync split, `User` `before_validate` hook flow, and Docker BuildKit bench image packaging.
@@ -112,6 +116,9 @@ This context emits no platform or domain events; it consumes only in-process Fra
 - `project/erpnext-ops/adr/0004-sign-in-provider-as-version-bound-frappe-patch`: Decision to carry the sign-in provider as a patch set bound to the pinned Frappe version instead of a site app extension.
 - `project/erpnext-ops/adr/0005-drift-aware-blueprint-apply`: Decision to apply the blueprint only over what it last applied on a site, leaving a changed object as found and reporting it to the system administrator.
 - `project/erpnext-ops/adr/0008-the-bench-image-has-its-own-release-number`: Decision to number the bench image as a product of its own instead of by the versions inside it.
+
+- `project/erpnext-ops/adr/0010-jobs-as-projects-and-visits-as-tasks`: Decision to model each field-service Job as a native `Project`, each visit as a dated `Task`, and multi-Job commercial orders through per-row `Sales Order Item.project` allocation.
+- `project/erpnext-ops/adr/0011-service-sites-and-site-equipment-in-site-blueprint`: Decision to ship company-agnostic `Service Site`, `Site Equipment`, and `Project Site Equipment` DocTypes with non-mandatory `Project` links in `site_blueprint` and attach external document references as private native `File` records.
 
 ## Context map position
 
@@ -126,12 +133,18 @@ This context emits no platform or domain events; it consumes only in-process Fra
 - [project/erpnext-ops/spec/feature/site-provisioning/mcp-client-sign-in](../feature/site-provisioning/mcp-client-sign-in.md)
 - [project/erpnext-ops/spec/feature/site-provisioning/new-person-welcome](../feature/site-provisioning/new-person-welcome.md)
 - [project/erpnext-ops/spec/feature/site-provisioning/company-mail](../feature/site-provisioning/company-mail.md)
+
+- [project/erpnext-ops/spec/feature/site-provisioning/field-service-history](../feature/site-provisioning/field-service-history.md)
 - [project/erpnext-ops/design/architecture/site-blueprint-packaging](../../design/architecture/site-blueprint-packaging.md)
 - [project/erpnext-ops/design/architecture/sign-in-provider](../../design/architecture/sign-in-provider.md)
 - [project/erpnext-ops/adr/0003-site-blueprint-app](../../adr/0003-site-blueprint-app.md)
 - [project/erpnext-ops/adr/0004-sign-in-provider-as-version-bound-frappe-patch](../../adr/0004-sign-in-provider-as-version-bound-frappe-patch.md)
 - [project/erpnext-ops/adr/0005-drift-aware-blueprint-apply](../../adr/0005-drift-aware-blueprint-apply.md)
 - [project/erpnext-ops/adr/0008-the-bench-image-has-its-own-release-number](../../adr/0008-the-bench-image-has-its-own-release-number.md)
+
+- [project/erpnext-ops/adr/0010-jobs-as-projects-and-visits-as-tasks](../../adr/0010-jobs-as-projects-and-visits-as-tasks.md)
+- [project/erpnext-ops/adr/0011-service-sites-and-site-equipment-in-site-blueprint](../../adr/0011-service-sites-and-site-equipment-in-site-blueprint.md)
+- [project/erpnext-ops/procedure/migrate-field-sites-and-jobs](../../procedure/migrate-field-sites-and-jobs.md)
 - [project/erpnext-ops/procedure/upgrade-bench-image](../../procedure/upgrade-bench-image.md)
 - [erpnext/spec/agent-surface](../../../domain/erpnext/spec/agent-surface.md)
 - [project/erpnext-ops/procedure/company-site-setup](../../procedure/company-site-setup.md)

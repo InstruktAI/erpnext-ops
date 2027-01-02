@@ -9,7 +9,8 @@ description: The default way a company's customer and project documents are laid
 ### Which mapping applies
 
 - **A company's own mapping comes first.** Where the company's knowledge holds a document
-  mapping, the agent follows that mapping, whole, and this convention does not apply.
+  mapping — including for a previously configured company — the agent follows that mapping,
+  whole, and this convention does not replace or alter it.
 - **Both outcomes are recorded.** Establishing the mapping is a step of onboarding a
   company. Its result is written into the company's knowledge: its own mapping, or that it
   follows this convention.
@@ -23,14 +24,27 @@ description: The default way a company's customer and project documents are laid
   own people, by default two: `Management` for the people who decide and `Operations` for
   the people who carry out the work. Access is granted on these top folders. A folder the
   company keeps for public files holds no customers or projects.
-- **The same structure sits under each of them.** A folder per customer holding a folder
-  per project, and one folder for internal projects that have no customer.
-- **A folder is named from its record.** The record's number first, then the customer when
-  the project has one, then the place when the company works on location. A part that
-  does not exist is left out.
-- **The record holds the link.** The customer or project in ERPNext carries the link to
-  its folder. Files are found from the record, not by searching the storage.
-- **Nothing more is fixed.** Folders inside a project and the names of files are the
+- **The same structure sits under each of them, with durable site folders under `Operations`.**
+  `Management` holds a folder per customer holding a folder per project, and one folder for
+  internal projects that have no customer. Where a company works at physical sites and uses
+  this default convention, `Operations` holds a `Sites` folder with one folder per physical
+  `Service Site` (outside customer folders so site technical history survives a change of
+  customer), alongside folders for non-site projects.
+- **A folder is named from its record.** The record's number first, then the site name (for
+  a site folder) or the customer when the project has one, then the place when the company
+  works on location. A part that does not exist is left out.
+- **The record holds private links by audience.** Attach external folders, original working
+  files, and exact issued editions to their ERPNext record as native `File` records with
+  `is_private = 1` using the storage provider's stable reference — without manual filename
+  versioning and without requiring a second binary copy when the company's own document
+  storage preserves originals and exact issued editions (uploading exact bytes privately only
+  when no external store retains the edition). Technical files attach to `Item` (model
+  manuals), `Service Site` (drawings and site records), `Site Equipment` (unit documentation),
+  or `Project` (job instructions); commercial files attach only to commercial records
+  (`Quotation`, `Sales Order`, `Sales Invoice`, `Purchase Invoice`), never to `Customer`,
+  `Service Site`, `Site Equipment`, or `Project`. Files are found from the record, not by
+  searching the storage.
+- **Nothing more is fixed.** Folders inside a site or project and the names of files are the
   company's to shape.
 
 ## Rationale

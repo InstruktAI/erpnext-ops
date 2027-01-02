@@ -31,10 +31,11 @@ its description says who reported them.
 
 ### 2. Resolve the job
 
-Resolve the project from what the person says: its name, the customer, the place. When
-several projects fit, ask which job in the person's own terms. When none fits, record the
-hours with the customer and a description of the job, and leave a follow-up for whoever
-plans the work to attach them to a project.
+Resolve the Job `Project` (and, when the work matches a scheduled visit, its dated `Task`)
+from what the person says: the visit, the physical `Service Site`, the Job name, the
+customer, or the place. When several Jobs fit, ask which Job in the person's own terms. When
+none fits, record the hours with the customer and a description of the job, and leave a
+follow-up for whoever plans the work to attach them to a Job `Project`.
 
 ### 3. Establish the time worked
 
@@ -51,9 +52,10 @@ already there or the times need the person's correction.
 
 ### 5. Record and submit
 
-Record one stretch per job: the staff record, the company, the project on the record and on
-its time line, the activity, the start, the hours, and what was done in the person's words.
-Submit it (`erpnext/procedure/apply-native-operation`).
+Record one stretch per Job: the staff record, the company, the Job `Project` on the record
+and on its time line (plus the scheduled visit `Task` on the time line when resolved), the
+activity, the start, the hours, and what was done in the person's words. Submit it
+(`erpnext/procedure/apply-native-operation`).
 
 ### 6. Confirm
 
@@ -75,13 +77,14 @@ message covered it. Without it, a break, a shortened line, a visit that was no w
 off would be asked about again. Every colleague can read that comment, so it says nothing
 else: not what was left out, when, or why.
 
-When the person says which job an address belonged to, and neither that job nor its customer
-has an address there yet, offer in one sentence to remember it, so that the next visit is
-recognised: "Shall I remember this as the address of Kim's roof job?" The looked-up address
-can be the neighbours', so take any correction they give. After their "yes", create an
-`Address` of type `Shipping` with its link to the project alone, and the village in its
-second line. ERPNext can put an address linked to the customer on that customer's invoices,
-so where someone works is kept on the job.
+When the person says which job an address belonged to, and neither that job's `Service Site`
+nor the job itself has an address there yet, offer in one sentence to remember it, so that
+the next visit is recognised: "Shall I remember this as the address of Kim's roof job?" The
+looked-up address can be the neighbours', so take any correction they give. After their
+"yes", create an `Address` of type `Shipping` linked to the Job's `Service Site` (or to the
+`Project` alone when the Job has no `Service Site`), with the village in its second line.
+ERPNext can put an address linked to the customer on that customer's invoices, so where
+someone works is kept on the physical site or job and never on the customer.
 
 ### Correcting and asking
 
@@ -111,3 +114,5 @@ or who worked on a job on a day) — using submitted records and naming any draf
 
 - [erpnext/spec/access-profiles](../spec/access-profiles.md)
 - [erpnext/procedure/project-work-to-invoice](project-work-to-invoice.md)
+
+- [erpnext/procedure/plan-field-job](plan-field-job.md)

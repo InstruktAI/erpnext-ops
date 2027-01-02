@@ -137,6 +137,30 @@ override_whitelisted_methods: dict[str, str] = {
     "erpnext.accounts.doctype.sales_taxes_and_charges_template.test_sales_taxes_and_charges_template.get_party_details": (
         "site_blueprint.stock_valuation_hooks.get_party_details"
     ),
+    "erpnext.accounts.party.get_payment_terms_template": (
+        "site_blueprint.stock_valuation_hooks.get_payment_terms_template"
+    ),
+    "erpnext.accounts.party.get_address_tax_category": (
+        "site_blueprint.stock_valuation_hooks.get_address_tax_category"
+    ),
+    "erpnext.accounts.test_party.get_address_tax_category": (
+        "site_blueprint.stock_valuation_hooks.get_address_tax_category"
+    ),
+    "erpnext.accounts.doctype.loyalty_program.loyalty_program.get_loyalty_program_details": (
+        "site_blueprint.stock_valuation_hooks.get_loyalty_program_details"
+    ),
+    "erpnext.accounts.doctype.loyalty_program.loyalty_program.get_loyalty_program_details_with_points": (
+        "site_blueprint.stock_valuation_hooks.get_loyalty_program_details_with_points"
+    ),
+    "erpnext.accounts.doctype.loyalty_program.test_loyalty_program.get_loyalty_program_details_with_points": (
+        "site_blueprint.stock_valuation_hooks.get_loyalty_program_details_with_points"
+    ),
+    "erpnext.accounts.doctype.sales_invoice.sales_invoice.get_loyalty_program_details_with_points": (
+        "site_blueprint.stock_valuation_hooks.get_loyalty_program_details_with_points"
+    ),
+    "erpnext.accounts.doctype.sales_invoice.sales_invoice.get_loyalty_programs": (
+        "site_blueprint.stock_valuation_hooks.get_loyalty_programs"
+    ),
     "erpnext.projects.doctype.timesheet.timesheet.get_activity_cost": (
         "site_blueprint.timesheet_contact_hooks.get_activity_cost"
     ),
@@ -171,6 +195,12 @@ override_whitelisted_methods: dict[str, str] = {
     "erpnext.projects.doctype.project.costing.test_project_costing.get_project_costing": (
         "site_blueprint.project_costing_hooks.get_project_costing"
     ),
+    "erpnext.projects.doctype.project.project.get_cost_center_name": (
+        "site_blueprint.project_costing_hooks.get_cost_center_name"
+    ),
+    "erpnext.projects.doctype.project.test_project.get_cost_center_name": (
+        "site_blueprint.project_costing_hooks.get_cost_center_name"
+    ),
     "hrms.hr.page.employee_profile.employee_profile.get_profile": ("site_blueprint.employee_profile_hooks.get_profile"),
     "hrms.hr.page.employee_profile.employee_profile.save_details": (
         "site_blueprint.employee_profile_hooks.save_details"
@@ -202,6 +232,9 @@ override_whitelisted_methods: dict[str, str] = {
 }
 
 doc_events: dict[str, dict[str, str]] = {
+    "Project": {
+        "before_insert": "site_blueprint.project_sales_order_hooks.prevent_duplicate_sales_order_header_claim",
+    },
     "User": {
         "before_validate": "site_blueprint.user_hooks.assign_worker_profile_for_employee",
     },

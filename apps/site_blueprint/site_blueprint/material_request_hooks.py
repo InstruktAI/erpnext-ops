@@ -6,6 +6,8 @@ from typing import TYPE_CHECKING, Protocol, TypeVar
 import frappe
 from frappe.model import get_permitted_fields
 
+from .permlevel import has_field_read
+
 _F = TypeVar("_F", bound=Callable[..., object])
 
 _PRICE_NUMERIC_KEYS: tuple[str, ...] = (
@@ -185,12 +187,18 @@ def get_item_details(
         for_validate=for_validate,
         overwrite_warehouse=overwrite_warehouse,
     )
-    if (
-        _is_material_request_context(ctx, doc)
-        and not _can_read_material_request_prices()
-        and isinstance(result, MutableMapping)
-    ):
-        _strip_item_details_prices(result)
+    if _is_material_request_context(ctx, doc) and isinstance(result, MutableMapping):
+        if not _can_read_material_request_prices():
+            _strip_item_details_prices(result)
+        if "cost_center" in result and not (
+            has_field_read("Material Request Item", "cost_center", parenttype="Material Request")
+            and has_field_read("Project", "cost_center")
+        ):
+            result["cost_center"] = None
+        if "expense_account" in result and not has_field_read(
+            "Material Request Item", "expense_account", parenttype="Material Request"
+        ):
+            result["expense_account"] = None
     return result
 
 
