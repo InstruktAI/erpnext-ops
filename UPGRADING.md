@@ -3,6 +3,21 @@
 Steps required when upgrading running ERPNext installations to a new image release where
 `bench --site all migrate` alone cannot prepare or repair the site.
 
+## Image `1.5.0`
+
+Frappe `16.69.1` (up from `16.68.0`), ERPNext `16.64.2`, Frappe HR `16.62.0`, and `site_blueprint` `0.6.2`. No container settings or manual pre-migration steps change. Take a full pre-migration backup before running `bench --site all migrate`: the migration converts encrypted `User.api_secret` records in `__Auth` to one-way HMAC-SHA256 hashes (`frappe/frappe#50035`).
+
+### What changes for people
+
+- Existing `User` API keys and secrets keep working after migration (`frappe/frappe#50035`). Newly generated or regenerated API secrets are 64 hexadecimal characters (up from 15) and can no longer be read back via `user.get_password("api_secret")` or `get_decrypted_password("User", name, "api_secret")`; record the secret when `generate_keys` returns it. If an existing secret cannot be decrypted during migration, the migration leaves it encrypted, continues, and alerts System Managers with the affected users so new secrets can be generated.
+- Print formats and PDF/HTML previews now load images and files through Frappe instead of making outbound network connections unless `allow_internal_print_urls` is enabled (`frappe/frappe#50036`).
+- Document `Version` history timelines now omit field changes above the viewer's readable permission levels, and `Automation Flow` runs under its author's permissions unless a System Manager both created and last saved it (`frappe/frappe#48869`).
+- `Worker` access remains unchanged.
+
+### Going back
+
+Restoring the pre-migration backup onto image `1.4.0` returns the site cleanly. Downgrading a migrated `1.5.0` database to `1.4.0` without restoring the pre-migration backup is **not supported**: `1.5.0` replaces encrypted `User.api_secret` rows with HMAC-SHA256 hashes that `1.4.0` cannot verify for API-key authentication. No external deployment configuration changes.
+
 ## Image `1.4.0`
 
 Frappe `16.68.0`, ERPNext `16.64.2` (up from `16.64.1`), Frappe HR `16.62.0`, and `site_blueprint` `0.6.1`. No container settings, manual pre-migration steps, or schema migrations change. Standard `bench --site all migrate` is sufficient.

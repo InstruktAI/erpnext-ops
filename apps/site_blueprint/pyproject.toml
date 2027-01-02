@@ -20,6 +20,6 @@ build-backend = "flit_core.buildapi"
 # this app were reviewed against. The image build refuses any other. Change one
 # only after the access review in project/erpnext-ops/procedure/upgrade-bench-image.
 [tool.bench.frappe-dependencies]
-frappe = "==16.68.0"
+frappe = "==16.69.1"
 erpnext = "==16.64.2"
 hrms = "==16.62.0"
