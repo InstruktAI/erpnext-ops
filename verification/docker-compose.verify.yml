@@ -11,6 +11,7 @@ x-bench: &bench
   networks: [bench]
   volumes:
     - sites:/home/frappe/frappe-bench/sites
+    - logs:/home/frappe/frappe-bench/logs
     - ./seed:/verify/seed:ro
   environment: &bench-environment
     FRAPPE_REDIS_CACHE: redis://redis-cache:6379
@@ -176,4 +177,5 @@ networks:
 volumes:
   db:
   sites:
+  logs:
   edge-ca:
