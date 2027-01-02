@@ -70,6 +70,11 @@ with its order-line links where applicable. Apply
 Verify the receipt and stock effect before reporting them. Keep the
 unfulfilled part open unless an authorized decision changes it.
 
+When a supplier invoice was already recorded before the goods arrived under
+`erpnext/procedure/record-external-invoice`, map the Purchase Receipt from the submitted
+Purchase Invoice (or Purchase Order) so the receipt and invoice stay linked without double
+stock movement.
+
 ### Decide who needs to know and when
 
 Report an unexpected shortfall or a threatened job to the responsible person

@@ -85,6 +85,19 @@ Order's billed percentage and each row's billed amount to reflect exactly what t
 consumed; a posted invoice with unchanged source-row billing state is a duplicate-billing
 blocker.
 
+When the legal invoice is issued by an external billing system from the Sales Order, compose
+`erpnext/procedure/record-external-invoice` first so the external identity is checked before
+any billing write and the ERPNext `Sales Invoice` preserves the Quotation, Sales Order,
+Project, and Timesheet chain under that single externally issued identity without duplicating
+delivery or stock movements. Orders that may be combined onto one externally issued
+multi-Project invoice keep `Sales Order.project` empty and record each Project on
+`Sales Order Item.project` rows; when one externally issued invoice spans multiple
+independently costed Projects, keep it as one ERPNext `Sales Invoice` with evidenced per-row
+`Project` allocations rather than splitting it to satisfy single-header `add_timesheet_data`,
+leave unsupported Timesheet attribution unresolved as a `ToDo`, and if existing submitted
+orders carry conflicting non-empty header Projects, leave the exception unresolved for an
+authorized owner rather than splitting the invoice or rewriting historical orders.
+
 ### 6. Close work and payment
 
 Record the payment through the native Payment Entry mapper and submit it only when receipt is
@@ -129,5 +142,5 @@ ERPNext is only the accounting or overview layer.
 - [erpnext/procedure/resume-from-native-state](resume-from-native-state.md)
 - [erpnext/procedure/prove-native-effect](prove-native-effect.md)
 - [erpnext/procedure/customer-invoice-and-payment](customer-invoice-and-payment.md)
-
 - [erpnext/procedure/plan-field-job](plan-field-job.md)
+- [erpnext/procedure/record-external-invoice](record-external-invoice.md)

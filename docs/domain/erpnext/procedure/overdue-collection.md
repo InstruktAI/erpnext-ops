@@ -59,6 +59,10 @@ Submit the verified Dunning. Sending a reminder is an outbound effect: restate t
 invoice, amount, wording, channel, and any charge in plain business language before sending.
 Record what was actually communicated on the Dunning or customer trail.
 
+When the Sales Invoice carries an externally issued invoice number (`external_invoice_no`),
+quote that number to the customer rather than ERPNext's internal document ID
+(`erpnext/procedure/record-external-invoice`).
+
 Create one dated open loop for the next observable commitment, such as checking a promised
 payment, recording a reply, or advancing to the next accepted collection stage. A promise to
 pay remains a commitment; it never becomes a Payment Entry until receipt is true.
@@ -110,3 +114,4 @@ authorized, and every resolution tied back to native receivable and ledger state
 ## See Also
 
 - [erpnext/procedure/customer-invoice-and-payment](customer-invoice-and-payment.md)
+- [erpnext/procedure/record-external-invoice](record-external-invoice.md)

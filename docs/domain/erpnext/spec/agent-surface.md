@@ -31,6 +31,9 @@ procedure names the operation once and carries no tool mechanics.
 | Cancel | `call_document_method` with `cancel` |
 | Amend a cancelled document | `create_document` for a new draft whose `amended_from` names the cancelled document |
 | Map a source document to its successor | `call_method` on the native mapper with its source arguments; the mapper returns an unsaved document, which `create_document` stores |
+| Combine several source documents into one successor | `call_method` on `frappe.model.mapper.map_docs` with the mapper method, source names, and target document |
+| Attach private supporting evidence to a business record | `call_method` on `frappe.client.attach_file` with `doctype`, `docname`, file content, and `is_private` set to `1` |
+| Place or clear a payment hold on a submitted Purchase Invoice | `call_document_method` with `block_invoice` or `unblock_invoice` |
 | Find a method and its arguments | `search_methods`, `get_method_schema`, `list_document_methods` |
 | Record a note on a business record | `call_method` on `frappe.desk.form.utils.add_comment` |
 | Record an interaction that took place | `call_method` on `frappe.core.doctype.communication.email.make` with sending switched off |

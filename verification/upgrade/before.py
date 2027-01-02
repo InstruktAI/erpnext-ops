@@ -129,6 +129,20 @@ def test_a_company_is_at_work_on_the_previous_release() -> None:
         items=[{"item_code": service, "qty": 1, "rate": 250}],
         docstatus=1,
     )
+    supplier = create(admin, "Supplier", supplier_name="Upgrade Supplier", supplier_type="Company")
+    create(
+        admin,
+        "Purchase Invoice",
+        supplier=supplier,
+        company="Sandbox Co",
+        set_posting_time=1,
+        posting_date=TODAY,
+        due_date=TODAY,
+        bill_no="UPG-SUP-001",
+        bill_date=TODAY,
+        items=[{"item_code": service, "qty": 1, "rate": 120}],
+        docstatus=1,
+    )
     update(admin, "Stock Settings", "Stock Settings", enable_serial_and_batch_no_for_item=1)
     material = create(
         admin,

@@ -37,6 +37,10 @@ Resolve the customer, source order or delivery, and any existing invoice for the
 event. Reuse the existing document when it represents the same event. Store the outside
 reference of the billing event on the invoice, so a later search finds it.
 
+When the legal customer invoice was issued in an external billing system, enter through
+`erpnext/procedure/record-external-invoice` to record the external invoice identity without
+duplicate delivery or stock effects, and do not send ERPNext's invoice print to the customer.
+
 ### 3. Build and verify the draft
 
 Prefer ERPNext's native mapper when the invoice follows an order or delivery, preserving its
@@ -116,3 +120,4 @@ state, native links, and balanced ledger entries. Resumption composes
 - [erpnext/procedure/project-work-to-invoice](project-work-to-invoice.md)
 - [erpnext/procedure/resume-from-native-state](resume-from-native-state.md)
 - [erpnext/procedure/prove-native-effect](prove-native-effect.md)
+- [erpnext/procedure/record-external-invoice](record-external-invoice.md)

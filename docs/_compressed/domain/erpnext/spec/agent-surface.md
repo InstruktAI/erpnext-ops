@@ -1,6 +1,6 @@
 ---
-source_sha256: 5b943e11a6f1ef7313872ac60f1f63b79e67ad7ec4e93c57a94b8d89032db747
-model: claude-opus-5-6
+source_sha256: 5ac406d24d9dab32f71bc6c6e2f749bfd7f3313cd9b2e0b56dccc49a025fe4c0
+model: gemini-4-neon
 ---
 - agent surface = MCP server the ERPNext site itself serves: generic tools over documents and whitelisted methods, with schema and method discovery.
 - one connection = one site as one authenticated ERPNext user; every call runs under that user's roles.
@@ -21,6 +21,9 @@ model: claude-opus-5-6
 - cancel -> `call_document_method` with `cancel`.
 - amend a cancelled document -> `create_document` for a new draft whose `amended_from` names the cancelled document.
 - map source document to successor -> `call_method` on the native mapper with its source arguments; mapper returns an unsaved document, `create_document` stores it.
+- combine several source documents into one successor -> `call_method` on `frappe.model.mapper.map_docs` with mapper method, source names and target document.
+- attach private supporting evidence to a business record -> `call_method` on `frappe.client.attach_file` with `doctype`, `docname`, file content and `is_private` set to `1`.
+- place or clear a payment hold on a submitted Purchase Invoice -> `call_document_method` with `block_invoice` or `unblock_invoice`.
 - find a method and its arguments -> `search_methods`, `get_method_schema`, `list_document_methods`.
 - record a note on a business record -> `call_method` on `frappe.desk.form.utils.add_comment`.
 - record an interaction that took place -> `call_method` on `frappe.core.doctype.communication.email.make` with sending switched off.
