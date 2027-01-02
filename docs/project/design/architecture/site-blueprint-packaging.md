@@ -28,6 +28,7 @@ Defines the packaging structure, Frappe v16 synchronization mechanics, runtime h
   - `site_blueprint/site_blueprint/doctype/welcome_mail_settings/`: The app's own single-record DocType with the company's own values for the welcome mail.
   - `site_blueprint/site_blueprint/doctype/service_site/`, `site_equipment/`, and `project_site_equipment/`: Company-agnostic field-service DocTypes (`project/erpnext-ops/adr/0011-service-sites-and-site-equipment-in-site-blueprint`).
   - `site_blueprint/project_sales_order_hooks.py`: `Project` `before_insert` guard refusing a second `Project` claiming a `Sales Order` already linked on header or `Sales Order Item` rows (`project/erpnext-ops/adr/0010-jobs-as-projects-and-visits-as-tasks`).
+  - `site_blueprint/stock_valuation_hooks.py` and `site_blueprint/project_costing_hooks.py` also strip hidden Supplier commercial fields on `party.get_party_details` (preserving operational Supplier lookups) and guard `party.get_payment_terms_template` and `project.get_cost_center_name`.
   - `site_blueprint/user_hooks.py`: Scoped automatic `Worker` Role Profile assignment handler.
 <!-- /planned-change:field-sites-and-job-history -->
   - `site_blueprint/permlevel.py`: Shared live field-read permlevel evaluator (`has_field_read`) backed by `Meta.get_permlevel_access("read")`, covering both scalar and Table fields.

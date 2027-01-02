@@ -137,6 +137,9 @@ override_whitelisted_methods: dict[str, str] = {
     "erpnext.accounts.doctype.sales_taxes_and_charges_template.test_sales_taxes_and_charges_template.get_party_details": (
         "site_blueprint.stock_valuation_hooks.get_party_details"
     ),
+    "erpnext.accounts.party.get_payment_terms_template": (
+        "site_blueprint.stock_valuation_hooks.get_payment_terms_template"
+    ),
     "erpnext.projects.doctype.timesheet.timesheet.get_activity_cost": (
         "site_blueprint.timesheet_contact_hooks.get_activity_cost"
     ),
@@ -170,6 +173,12 @@ override_whitelisted_methods: dict[str, str] = {
     ),
     "erpnext.projects.doctype.project.costing.test_project_costing.get_project_costing": (
         "site_blueprint.project_costing_hooks.get_project_costing"
+    ),
+    "erpnext.projects.doctype.project.project.get_cost_center_name": (
+        "site_blueprint.project_costing_hooks.get_cost_center_name"
+    ),
+    "erpnext.projects.doctype.project.test_project.get_cost_center_name": (
+        "site_blueprint.project_costing_hooks.get_cost_center_name"
     ),
     "hrms.hr.page.employee_profile.employee_profile.get_profile": ("site_blueprint.employee_profile_hooks.get_profile"),
     "hrms.hr.page.employee_profile.employee_profile.save_details": (

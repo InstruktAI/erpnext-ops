@@ -333,6 +333,28 @@ def test_worker_reads_site_equipment_and_technical_docs_without_commercial_detai
     )
     tc_name = _as_str(tc_doc["name"])
     cleanup.track_doc("Terms and Conditions", tc_name)
+    payment_term = _as_str(
+        ca_client.create_doc(
+            "Payment Term",
+            {"payment_term_name": f"FSH1 Net 30 {token}", "invoice_portion": 100, "credit_days": 30},
+        )["name"]
+    )
+    cleanup.track_doc("Payment Term", payment_term)
+    payment_terms_tpl = _as_str(
+        ca_client.create_doc(
+            "Payment Terms Template",
+            {
+                "template_name": f"FSH1 TPL {token}",
+                "terms": [{"payment_term": payment_term, "invoice_portion": 100, "credit_days": 30}],
+            },
+        )["name"]
+    )
+    cleanup.track_doc("Payment Terms Template", payment_terms_tpl)
+    buying_price_list = _first_doc_name(admin_client, "Price List", filters={"buying": 1, "enabled": 1})
+    company_doc = admin_client.get_doc("Company", company)
+    company_currency = _as_str(company_doc.get("default_currency"))
+    receivable_account = _as_str(company_doc.get("default_receivable_account"))
+    payable_account = _as_str(company_doc.get("default_payable_account"))
 
     customer = _create_customer(
         admin_client,
@@ -343,9 +365,27 @@ def test_worker_reads_site_equipment_and_technical_docs_without_commercial_detai
             "tax_id": f"VAT-{token}",
             "customer_details": "Private commercial agreement notes",
             "tax_category": tax_category,
+            "payment_terms": payment_terms_tpl,
             "so_required": 1,
+            "accounts": [{"company": company, "account": receivable_account}],
         },
     )
+    supplier = _as_str(
+        ca_client.create_doc(
+            "Supplier",
+            {
+                "supplier_name": f"Harbour Supplier {token}",
+                "supplier_group": _first_doc_name(admin_client, "Supplier Group", filters={"is_group": 0}),
+                "supplier_type": "Company",
+                "tax_category": tax_category,
+                "payment_terms": payment_terms_tpl,
+                "default_price_list": buying_price_list,
+                "default_currency": company_currency,
+                "accounts": [{"company": company, "account": payable_account}],
+            },
+        )["name"]
+    )
+    cleanup.track_doc("Supplier", supplier)
 
     site = ca_client.create_doc(
         "Service Site",
@@ -620,12 +660,89 @@ def test_worker_reads_site_equipment_and_technical_docs_without_commercial_detai
     assert not _as_str(w_cust.get("tax_id"))
     assert not _as_str(w_cust.get("customer_details"))
     assert not _as_str(w_cust.get("tax_category"))
+    assert not _as_str(w_cust.get("payment_terms"))
+    assert not _as_dict_list(w_cust.get("accounts"))
     assert _as_int(w_cust.get("so_required")) == 0
     ca_cust = ca_client.get_doc("Customer", customer)
     assert _as_str(ca_cust.get("tax_id")) == f"VAT-{token}"
     assert _as_str(ca_cust.get("customer_details")) == "Private commercial agreement notes"
     assert _as_str(ca_cust.get("tax_category")) == tax_category
+    assert _as_str(ca_cust.get("payment_terms")) == payment_terms_tpl
+    assert _as_dict_list(ca_cust.get("accounts"))
     assert _as_int(ca_cust.get("so_required")) == 1
+
+    w_sup = worker_client.get_doc("Supplier", supplier)
+    assert not _as_str(w_sup.get("tax_category"))
+    assert not _as_str(w_sup.get("payment_terms"))
+    assert not _as_str(w_sup.get("default_price_list"))
+    assert not _as_dict_list(w_sup.get("accounts"))
+    ca_sup = ca_client.get_doc("Supplier", supplier)
+    assert _as_str(ca_sup.get("payment_terms")) == payment_terms_tpl
+    assert _as_dict_list(ca_sup.get("accounts"))
+
+    # Callable lookups withhold restricted Supplier commercial fields, payment terms, and Project cost center from Worker.
+    w_sup_details_resp = worker_client.call_method(
+        "erpnext.accounts.party.get_party_details",
+        json_body={"party": supplier, "party_type": "Supplier", "company": company},
+    )
+    assert w_sup_details_resp.status_code == 200, w_sup_details_resp.text[:300]
+    w_sup_details = _as_dict(_as_dict(w_sup_details_resp.json()).get("message"))
+    assert _as_str(w_sup_details.get("supplier")) == supplier
+    for hidden_key in (
+        "buying_price_list",
+        "currency",
+        "payment_terms_template",
+        "tax_category",
+        "tax_withholding_category",
+        "tax_withholding_group",
+        "taxes_and_charges",
+    ):
+        assert hidden_key not in w_sup_details, f"Worker Supplier lookup leaked {hidden_key}"
+    ca_sup_details = _as_dict(
+        _as_dict(
+            ca_client.call_method(
+                "erpnext.accounts.party.get_party_details",
+                json_body={"party": supplier, "party_type": "Supplier", "company": company},
+            ).json()
+        ).get("message")
+    )
+    assert _as_str(ca_sup_details.get("payment_terms_template")) == payment_terms_tpl
+    assert _as_str(ca_sup_details.get("buying_price_list")) == buying_price_list
+
+    assert (
+        worker_client.call_method(
+            "erpnext.accounts.party.get_payment_terms_template",
+            json_body={"party_name": customer, "party_type": "Customer", "company": company},
+        ).status_code
+        == 403
+    )
+    assert (
+        worker_client.call_method(
+            "erpnext.accounts.party.get_payment_terms_template",
+            json_body={"party_name": supplier, "party_type": "Supplier", "company": company},
+        ).status_code
+        == 403
+    )
+    ca_pt_resp = ca_client.call_method(
+        "erpnext.accounts.party.get_payment_terms_template",
+        json_body={"party_name": customer, "party_type": "Customer", "company": company},
+    )
+    assert ca_pt_resp.status_code == 200
+    assert _as_str(_as_dict(ca_pt_resp.json()).get("message")) == payment_terms_tpl
+
+    assert (
+        worker_client.call_method(
+            "erpnext.projects.doctype.project.project.get_cost_center_name",
+            json_body={"project": job_name},
+        ).status_code
+        == 403
+    )
+    ca_cc_resp = ca_client.call_method(
+        "erpnext.projects.doctype.project.project.get_cost_center_name",
+        json_body={"project": job_name},
+    )
+    assert ca_cc_resp.status_code == 200
+    assert _as_str(_as_dict(ca_cc_resp.json()).get("message")) == cost_center
 
     assert not _as_str(worker_client.get_doc("Address", site_address).get("tax_category"))
     assert _as_str(ca_client.get_doc("Address", site_address).get("tax_category")) == tax_category

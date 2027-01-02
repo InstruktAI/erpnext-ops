@@ -507,11 +507,6 @@
         'territory',
         'website',
       ]),
-      'Customer.accounts': list([
-        'account',
-        'advance_account',
-        'company',
-      ]),
       'Customer.companies': list([
         'company',
       ]),
@@ -1844,11 +1839,6 @@
         'supplier_primary_contact',
         'supplier_type',
         'website',
-      ]),
-      'Supplier.accounts': list([
-        'account',
-        'advance_account',
-        'company',
       ]),
       'Supplier.companies': list([
         'company',

@@ -23,6 +23,8 @@ if TYPE_CHECKING:
 
     def _upstream_get_project_costing(project: str) -> object: ...
 
+    def _upstream_get_cost_center_name(project: str) -> object: ...
+
 else:
     _whitelist = frappe.whitelist
 
@@ -40,5 +42,22 @@ def get_project_costing(project: str) -> object:
     else:
         from erpnext.projects.doctype.project.costing.project_costing import (  # noqa: PLC0415 — keep upstream callable out of module scope to prevent whitelisted alias path
             get_project_costing as upstream,
+        )
+    return upstream(project)
+
+
+@_whitelist()
+def get_cost_center_name(project: str) -> object:
+    """Refuse Project cost-center lookup when caller lacks read permission on Project.cost_center; import upstream locally."""
+    if not has_field_read("Project", "cost_center"):
+        frappe.throw(
+            frappe._("You do not have permission to read project cost center"),
+            frappe.PermissionError,
+        )
+    if TYPE_CHECKING:
+        upstream = _upstream_get_cost_center_name
+    else:
+        from erpnext.projects.doctype.project.project import (  # noqa: PLC0415 — keep upstream callable out of module scope to prevent whitelisted alias path
+            get_cost_center_name as upstream,
         )
     return upstream(project)
