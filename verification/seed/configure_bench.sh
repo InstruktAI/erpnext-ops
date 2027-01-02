@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Point an empty bench at the slot's own database, queues and mailbox.
+# Point an empty bench at the slot's own database, queues, mailbox and Chromium.
 set -euo pipefail
 
 cd /home/frappe/frappe-bench
@@ -16,3 +16,5 @@ bench set-config -g mail_server mail
 bench set-config -gp mail_port 1025
 bench set-config -gp disable_mail_smtp_authentication 1
 bench set-config -g auto_email_id office@sandbox.test
+# Use the Chromium binary shipped in the bench image so offline PDF rendering never downloads one.
+bench set-config -g chromium_path /usr/lib/chromium/chromium-headless-shell

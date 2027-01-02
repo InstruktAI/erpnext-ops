@@ -118,3 +118,15 @@ def test_the_desk_gets_live_updates_only_on_its_own_origin() -> None:
         asked = admin.get(live, params=socket, headers={**upgrade, "Origin": origin}, stream=True, timeout=60)
         assert asked.status_code == answer
         asked.close()
+
+
+def test_a_site_prints_a_pdf_offline() -> None:
+    admin, status = sign_in(ALPHA, "admin@alpha.sandbox.test", os.environ["VERIFY_PASSWORD"])
+    assert status == 200
+    printed = admin.get(
+        f"{ALPHA}/api/method/frappe.utils.print_format.download_pdf",
+        params={"doctype": "Company", "name": "Sandbox Co", "pdf_generator": "chrome"},
+        timeout=60,
+    )
+    assert printed.status_code == 200, printed.text
+    assert printed.content.startswith(b"%PDF")
