@@ -397,7 +397,7 @@ def test_worker_reads_site_equipment_and_technical_docs_without_commercial_detai
                 "loyalty_program_name": f"FSH1 Loyalty {token}",
                 "loyalty_program_type": "Single Tier Program",
                 "from_date": work_date,
-                "to_date": (date.fromisoformat(work_date) + timedelta(days=365)).isoformat(),
+                "to_date": (max(date.fromisoformat(work_date), date.today()) + timedelta(days=365)).isoformat(),
                 "company": company,
                 "conversion_factor": 1.0,
                 "collection_rules": [{"tier_name": "Standard", "min_spent": 0, "collection_factor": 10}],
@@ -477,6 +477,29 @@ def test_worker_reads_site_equipment_and_technical_docs_without_commercial_detai
     assert admin_client.count_docs("Stock Ledger Entry") == sle_before
 
     # Serialized stock unit keeps warehouse Serial No link at permlevel 3.
+    # On a fresh site Stock Settings starts with serial/batch tracking disabled; enable and restore cleanly.
+    prev_serial_setting = _as_int(
+        admin_client.get_doc("Stock Settings", "Stock Settings").get("enable_serial_and_batch_no_for_item")
+    )
+    serial_cleanup_refs: dict[str, str] = {}
+
+    def _restore_serial_setting() -> None:
+        job_id = serial_cleanup_refs.get("job")
+        if job_id and admin_client.get_doc_response("Project", job_id).status_code == 200:
+            admin_client.update_doc("Project", job_id, {"site_equipment": []})
+        for dt, key in (("Site Equipment", "tracked_eq"), ("Serial No", "serial_no"), ("Item", "serial_item")):
+            doc_id = serial_cleanup_refs.get(key)
+            if doc_id:
+                admin_client.delete_doc(dt, doc_id)
+        if not prev_serial_setting:
+            admin_client.update_doc(
+                "Stock Settings", "Stock Settings", {"enable_serial_and_batch_no_for_item": prev_serial_setting}
+            )
+
+    if not prev_serial_setting:
+        admin_client.update_doc("Stock Settings", "Stock Settings", {"enable_serial_and_batch_no_for_item": 1})
+    cleanup.track_restore(_restore_serial_setting)
+
     serial_item = _create_item(
         admin_client,
         ca_client,
@@ -486,6 +509,7 @@ def test_worker_reads_site_equipment_and_technical_docs_without_commercial_detai
         has_serial_no=1,
         valuation_rate=40.0,
     )
+    serial_cleanup_refs["serial_item"] = serial_item
     stock_item = _create_item(
         admin_client, ca_client, cleanup, code=f"FSH1-MAT-{token}", is_stock_item=1, valuation_rate=15.0
     )
@@ -497,6 +521,7 @@ def test_worker_reads_site_equipment_and_technical_docs_without_commercial_detai
         )["name"]
     )
     cleanup.track_doc("Serial No", warehouse_serial)
+    serial_cleanup_refs["serial_no"] = warehouse_serial
     tracked_eq = ca_client.create_doc(
         "Site Equipment",
         {
@@ -510,6 +535,7 @@ def test_worker_reads_site_equipment_and_technical_docs_without_commercial_detai
     )
     tracked_eq_name = _as_str(tracked_eq["name"])
     cleanup.track_doc("Site Equipment", tracked_eq_name)
+    serial_cleanup_refs["tracked_eq"] = tracked_eq_name
     assert admin_client.count_docs("Stock Ledger Entry") == sle_before
 
     so_name = _create_submitted_sales_order(
@@ -543,8 +569,22 @@ def test_worker_reads_site_equipment_and_technical_docs_without_commercial_detai
     )
     job_name = _as_str(job["name"])
     cleanup.track_doc("Project", job_name)
-    # Break the Project <-> Sales Order header link cycle before LIFO deletion.
-    cleanup.track_restore(lambda: admin_client.update_doc("Project", job_name, {"sales_order": ""}))
+    serial_cleanup_refs["job"] = job_name
+    # Break the Project <-> Sales Order header link cycle (and remove dependents) before LIFO deletion.
+    so_cleanup_deps: list[tuple[str, str]] = []
+
+    def _break_fsh1_sales_order_cycle() -> None:
+        for dep_dt, dep_name in reversed(so_cleanup_deps):
+            admin_client.delete_doc(dep_dt, dep_name)
+        if admin_client.get_doc_response("Project", job_name).status_code == 200:
+            admin_client.update_doc("Project", job_name, {"sales_order": ""})
+        so_resp = admin_client.get_doc_response("Sales Order", so_name)
+        if so_resp.status_code == 200:
+            if _as_int(_as_dict(so_resp.json().get("data")).get("docstatus")) == 1:
+                admin_client.cancel_doc_response("Sales Order", so_name)
+            admin_client.delete_doc("Sales Order", so_name)
+
+    cleanup.track_restore(_break_fsh1_sales_order_cycle)
 
     # Private external document references without binary duplication: technical vs commercial.
     tech_file = ca_client.create_doc(
@@ -572,6 +612,7 @@ def test_worker_reads_site_equipment_and_technical_docs_without_commercial_detai
     )
     comm_file_name = _as_str(comm_file["name"])
     cleanup.track_doc("File", comm_file_name)
+    so_cleanup_deps.append(("File", comm_file_name))
 
     # Two independently scheduled dated visits assigned via native ToDo.
     visit_1 = ca_client.create_doc(
@@ -670,8 +711,17 @@ def test_worker_reads_site_equipment_and_technical_docs_without_commercial_detai
         {
             "material_request_type": "Purchase",
             "company": company,
+            "transaction_date": work_date,
             "schedule_date": next_date,
-            "items": [{"item_code": stock_item, "qty": 3, "warehouse": warehouse, "project": job_name}],
+            "items": [
+                {
+                    "item_code": stock_item,
+                    "qty": 3,
+                    "warehouse": warehouse,
+                    "project": job_name,
+                    "schedule_date": next_date,
+                }
+            ],
         },
     )
     mr_name = _as_str(mr_draft["name"])
@@ -682,6 +732,7 @@ def test_worker_reads_site_equipment_and_technical_docs_without_commercial_detai
         {
             "material_request_type": "Purchase",
             "company": company,
+            "transaction_date": work_date,
             "schedule_date": next_date,
             "tc_name": tc_name,
             "items": [
@@ -690,6 +741,7 @@ def test_worker_reads_site_equipment_and_technical_docs_without_commercial_detai
                     "qty": 1,
                     "warehouse": warehouse,
                     "project": job_name,
+                    "schedule_date": next_date,
                     "sales_order": so_name,
                     "sales_order_item": so_item_name,
                     "cost_center": cost_center,
@@ -699,6 +751,7 @@ def test_worker_reads_site_equipment_and_technical_docs_without_commercial_detai
     )
     ca_mr_name = _as_str(ca_mr["name"])
     cleanup.track_doc("Material Request", ca_mr_name)
+    so_cleanup_deps.append(("Material Request", ca_mr_name))
 
     # Commercial links, commercial metadata, and commercial attachments stay hidden from Worker and visible to Company Admin.
     assert not _as_str(w_job.get("sales_order"))
@@ -801,6 +854,7 @@ def test_worker_reads_site_equipment_and_technical_docs_without_commercial_detai
         "company": company,
         "doctype": "Material Request",
         "material_request_type": "Purchase",
+        "transaction_date": work_date,
         "warehouse": warehouse,
         "project": job_name,
         "qty": 1,
@@ -1063,13 +1117,15 @@ def test_multi_job_order_costing_warranty_job_and_customer_change(
         multi_so,
         {
             "items": [
-                {"name": _as_str(so_rows[0]["name"]), "project": job_a},
-                {"name": _as_str(so_rows[1]["name"]), "project": job_b},
+                {**so_rows[0], "project": job_a},
+                {**so_rows[1], "project": job_b},
             ]
         },
     )
     so_after = ca_client.get_doc("Sales Order", multi_so)
     assert not _as_str(so_after.get("project"))
+    saved_projects = [_as_str(row.get("project")) for row in _as_dict_list(so_after.get("items"))]
+    assert saved_projects == [job_a, job_b]
 
     # Guard refuses claiming an already row-allocated Sales Order via Project.sales_order.
     dup_row_resp = ca_client.create_doc_response(
@@ -1107,7 +1163,17 @@ def test_multi_job_order_costing_warranty_job_and_customer_change(
         )["name"]
     )
     cleanup.track_doc("Project", single_job)
-    cleanup.track_restore(lambda: admin_client.update_doc("Project", single_job, {"sales_order": ""}))
+
+    def _break_fsh2_single_so_cycle() -> None:
+        if admin_client.get_doc_response("Project", single_job).status_code == 200:
+            admin_client.update_doc("Project", single_job, {"sales_order": ""})
+        so_resp = admin_client.get_doc_response("Sales Order", single_so)
+        if so_resp.status_code == 200:
+            if _as_int(_as_dict(so_resp.json().get("data")).get("docstatus")) == 1:
+                admin_client.cancel_doc_response("Sales Order", single_so)
+            admin_client.delete_doc("Sales Order", single_so)
+
+    cleanup.track_restore(_break_fsh2_single_so_cycle)
     dup_header_resp = ca_client.create_doc_response(
         "Project",
         {
@@ -1374,8 +1440,8 @@ def test_reversible_migration_preserves_identities_date_shapes_and_permissions(
             {
                 "subject": f"Completion check {token}",
                 "project": legacy_project,
-                "exp_start_date": next_date,
-                "exp_end_date": next_date,
+                "exp_start_date": f"{next_date} 08:30:00",
+                "exp_end_date": f"{next_date} 12:00:00",
             },
         )["name"]
     )
@@ -1388,8 +1454,8 @@ def test_reversible_migration_preserves_identities_date_shapes_and_permissions(
             {
                 "subject": f"Roof array visit {token}",
                 "project": legacy_project,
-                "exp_start_date": next_date,
-                "exp_end_date": next_date,
+                "exp_start_date": f"{next_date} 09:00:00",
+                "exp_end_date": f"{next_date} 11:30:00",
             },
         )["name"]
     )
@@ -1400,12 +1466,18 @@ def test_reversible_migration_preserves_identities_date_shapes_and_permissions(
             {
                 "subject": f"Inverter commissioning {token}",
                 "project": legacy_project,
-                "exp_start_date": next_date,
-                "exp_end_date": next_date,
+                "exp_start_date": f"{next_date} 09:00:00",
+                "exp_end_date": f"{next_date} 11:30:00",
             },
         )["name"]
     )
     cleanup.track_doc("Task", same_range_b)
+
+    all_migrated_tasks = (undated_step_1, undated_step_2, dated_completion, same_range_a, same_range_b)
+    pre_migration_dates: dict[str, tuple[str, str]] = {}
+    for tid in all_migrated_tasks:
+        tdoc = ca_client.get_doc("Task", tid)
+        pre_migration_dates[tid] = (_as_str(tdoc.get("exp_start_date")), _as_str(tdoc.get("exp_end_date")))
 
     for task_id in (same_range_a, same_range_b):
         todo = ca_client.create_doc(
@@ -1428,6 +1500,17 @@ def test_reversible_migration_preserves_identities_date_shapes_and_permissions(
         "Address",
         project_shipping_addr,
         {"links": [*existing_links, {"link_doctype": "Service Site", "link_name": site}]},
+    )
+    cleanup.track_restore(
+        lambda: (
+            admin_client.update_doc(
+                "Address",
+                project_shipping_addr,
+                {"links": [{"link_doctype": "Project", "link_name": legacy_project}]},
+            )
+            if admin_client.get_doc_response("Address", project_shipping_addr).status_code == 200
+            else None
+        )
     )
 
     migrated_job_1 = _as_str(
@@ -1470,13 +1553,14 @@ def test_reversible_migration_preserves_identities_date_shapes_and_permissions(
         old_project = _as_str(ca_client.get_doc("Task", task_id).get("project"))
         rollback_task_projects[task_id] = old_project
         ca_client.update_doc("Task", task_id, {"project": target_job})
-    # Ensure migrated_job_1 tasks move back before migrated_job_1 is deleted during teardown.
-    cleanup.track_restore(
-        lambda: [
-            admin_client.update_doc("Task", tid, {"project": legacy_project})
-            for tid in (undated_step_1, undated_step_2, dated_completion)
-        ]
-    )
+
+    # Ensure ALL moved tasks return to legacy_project before Projects/Site/Customer delete, even on early exit.
+    def _restore_migrated_tasks() -> None:
+        for tid in all_migrated_tasks:
+            if admin_client.get_doc_response("Task", tid).status_code == 200:
+                admin_client.update_doc("Task", tid, {"project": legacy_project})
+
+    cleanup.track_restore(_restore_migrated_tasks)
 
     # Verify preserved identities, undated steps stay undated, identical-range dated tasks stay distinct, history untouched.
     job1_tasks = ca_client.list_docs(
@@ -1484,16 +1568,22 @@ def test_reversible_migration_preserves_identities_date_shapes_and_permissions(
     )
     assert {_as_str(t["name"]) for t in job1_tasks} == {undated_step_1, undated_step_2, dated_completion}
     for row in job1_tasks:
-        if _as_str(row["name"]) in (undated_step_1, undated_step_2):
+        tid = _as_str(row["name"])
+        if tid in (undated_step_1, undated_step_2):
             assert not row.get("exp_start_date")
             assert not row.get("exp_end_date")
         else:
-            assert _as_str(row.get("exp_start_date")) == next_date
+            assert (_as_str(row.get("exp_start_date")), _as_str(row.get("exp_end_date"))) == pre_migration_dates[tid]
+            assert "08:30:00" in _as_str(row.get("exp_start_date"))
 
     job2_tasks = worker_client.list_docs(
         "Task", fields=["name", "project", "exp_start_date", "exp_end_date"], filters={"project": migrated_job_2}
     )
     assert {_as_str(t["name"]) for t in job2_tasks} == {same_range_a, same_range_b}
+    for row in job2_tasks:
+        tid = _as_str(row["name"])
+        assert (_as_str(row.get("exp_start_date")), _as_str(row.get("exp_end_date"))) == pre_migration_dates[tid]
+        assert "09:00:00" in _as_str(row.get("exp_start_date"))
     for task_id in (same_range_a, same_range_b):
         assigned = worker_client.list_docs(
             "ToDo",
