@@ -92,9 +92,13 @@ milestone invoice, adjust quantities on the rows produced by the mapper. Preserv
 Sales Order link and never replace the item table with newly constructed rows. Before
 submission, run the invoice's `add_timesheet_data` controller
 method so the submitted Timesheet is linked to the invoice and the returned document is
-persisted. Because `add_timesheet_data` reads the invoice header's `project`, invoice one
-Job (`Project`) at a time with that Job on the invoice header when billing time-based work
-from a multi-Job Sales Order. Read the draft back and require its Project, Sales Order,
+persisted. When ERPNext is issuing native time-based billing from a multi-Job Sales Order,
+because `add_timesheet_data` reads the invoice header's `project`, invoice one Job (`Project`)
+at a time with that Job on the invoice header; never apply that split to an already-issued
+external invoice covering multiple Jobs — check the external identity first, preserve one
+external identity and its evidenced per-Job line allocations without creating separate
+ERPNext invoices or duplicate billing, and leave unsupported timesheet attribution
+unresolved for authorized handling. Read the draft back and require its Project, Sales Order,
 Timesheet, and per-row source links before submitting it. After submission, require the Sales
 Order's billed percentage and each row's billed amount to reflect exactly what the invoice
 consumed; a posted invoice with unchanged source-row billing state is a duplicate-billing
