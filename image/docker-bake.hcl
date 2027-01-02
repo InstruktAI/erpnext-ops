@@ -18,7 +18,7 @@ variable "IMAGE_TAG" {
 # keeps Renovate from proposing a Frappe release that cannot be built yet.
 # renovate: datasource=docker depName=frappe/base
 variable "FRAPPE_VERSION" {
-  default = "v16.68.0"
+  default = "v16.69.1"
 }
 
 # renovate: datasource=github-tags depName=frappe/erpnext
@@ -33,12 +33,12 @@ variable "HRMS_VERSION" {
 
 # renovate: datasource=docker depName=frappe/build
 variable "BUILD_IMAGE" {
-  default = "frappe/build:v16.68.0@sha256:ef29872904ffb18bb4963bb705fe7fb9bda4f2a5d95060244c37d427639d840f"
+  default = "frappe/build:v16.69.1@sha256:2504a7d5b10345b290a64d8125ff81f5ddb50b028108b3c3d38b899692fccd99"
 }
 
 # renovate: datasource=docker depName=frappe/base
 variable "BASE_IMAGE" {
-  default = "frappe/base:v16.68.0@sha256:6a007cc5784562e0cc650bc674106d846bf41a5991e1e43a7fbd3e54a5d924c3"
+  default = "frappe/base:v16.69.1@sha256:e7e90e983aa99a9b740fb42e29ca2f545c4da1b83404440776bb83d860bdce5a"
 }
 
 # The start scripts and nginx template of the containers.
