@@ -12,10 +12,17 @@ Defines the two role-level access profiles — **Company Admin** and **Worker** 
 
 ### Role profiles
 
+<!-- planned-change:field-sites-and-job-history -->
 | Profile | Who it is for | What it covers | How a person receives it |
 | --- | --- | --- | --- |
 | `Company Admin` | People who run and configure the company's business in ERPNext | Full business operations and business configuration, including adding staff records, creating worker logins from them, and marking departing staff as left — everything except acts that change access itself (role profiles, user permissions, login renames, system settings) or run server code (custom fields, scripts, workflows, print layouts, integrations, bulk import) | Assigned by the system administrator |
 | `Worker` | People who do the company's work on site and report their own hours, materials taken, material requests, and absences | Reading what working together on site needs (colleagues with contact, emergency, health, and team details, jobs, customers and addresses, materials and stock levels, open material requests, material entries, leave requests, and public calendar entries — without money, prices, rates, or private HR/payroll fields), reading only their own hours, and writing only their own entries (hours, draft material entries, draft material requests, leave requests, calendar entries, and notes) | Received automatically when a login is created from a staff record (`erpnext/procedure/add-a-person`) |
+<!-- change:field-sites-and-job-history -->
+| Profile | Who it is for | What it covers | How a person receives it |
+| --- | --- | --- | --- |
+| `Company Admin` | People who run and configure the company's business in ERPNext | Full business operations and business configuration, including managing physical sites and site equipment, adding staff records, creating worker logins from them, and marking departing staff as left — everything except acts that change access itself (role profiles, user permissions, login renames, system settings) or run server code (custom fields, scripts, workflows, print layouts, integrations, bulk import) | Assigned by the system administrator |
+| `Worker` | People who do the company's work on site and report their own hours, materials taken, material requests, and absences | Reading what working together on site needs (colleagues with contact, emergency, health, and team details, physical sites, installed site equipment without warehouse serial links, jobs, scheduled visits, customers and addresses, materials and stock levels, open material requests, material entries, leave requests, and public calendar entries — without money, prices, rates, commercial links, commercial metadata, or private HR/payroll fields), reading only their own hours, and writing only their own entries (hours, draft material entries, draft material requests, leave requests, calendar entries, and notes) | Received automatically when a login is created from a staff record (`erpnext/procedure/add-a-person`) |
+<!-- /planned-change:field-sites-and-job-history -->
 
 ### Access mechanism invariants
 

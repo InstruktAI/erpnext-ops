@@ -44,10 +44,22 @@ finds it.
 
 ### 3. Bind the commercial promise to the project
 
+<!-- planned-change:field-sites-and-job-history -->
 Create and submit the Quotation only when the offer is real. Convert it through ERPNext's
 native mapper and set the Project on the resulting Sales Order before submission. Read the
 stored Sales Order back and require both its source-quotation link and Project link; a detached
 order cannot support project profitability or safe resume.
+<!-- change:field-sites-and-job-history -->
+Create and submit the Quotation only when the offer is real. Convert it through ERPNext's
+native mapper. When the Sales Order covers a single Job (`Project`), set `Sales Order.project`
+(or `Sales Order Item.project`) before submission. When one Sales Order covers multiple
+independently costed Jobs, leave `Sales Order.project` and `Project.sales_order` empty and
+allocate each Job on its `Sales Order Item.project` row(s) so native per-Job costing stays
+accurate and header claims never collide (`erpnext/procedure/plan-field-job`). Read the
+stored Sales Order back and require both its source-quotation link and its header or per-row
+Project link; read live per-Job figures through `get_project_costing` when needed
+immediately after row edits.
+<!-- /planned-change:field-sites-and-job-history -->
 
 When the customer pays a deposit before work or milestone billing, compose
 `erpnext/procedure/customer-advance-to-invoice` from the submitted Sales Order. Keep the receipt distinct from
@@ -62,6 +74,7 @@ submitted work.
 
 ### 5. Bill the agreed trigger
 
+<!-- planned-change:field-sites-and-job-history -->
 Bill only when the accepted proposal, milestone, completed work, or other agreed trigger is
 true. Convert the Sales Order through ERPNext's native invoice mapper. For a partial or
 milestone invoice, adjust quantities on the rows produced by the mapper. Preserve every row's
@@ -72,6 +85,21 @@ persisted. Read the draft back and require its Project, Sales Order, Timesheet, 
 source links before submitting it. After submission, require the Sales Order's billed
 percentage and each row's billed amount to reflect exactly what the invoice consumed; a posted
 invoice with unchanged source-row billing state is a duplicate-billing blocker.
+<!-- change:field-sites-and-job-history -->
+Bill only when the accepted proposal, milestone, completed work, or other agreed trigger is
+true. Convert the Sales Order through ERPNext's native invoice mapper. For a partial or
+milestone invoice, adjust quantities on the rows produced by the mapper. Preserve every row's
+Sales Order link and never replace the item table with newly constructed rows. Before
+submission, run the invoice's `add_timesheet_data` controller
+method so the submitted Timesheet is linked to the invoice and the returned document is
+persisted. Because `add_timesheet_data` reads the invoice header's `project`, invoice one
+Job (`Project`) at a time with that Job on the invoice header when billing time-based work
+from a multi-Job Sales Order. Read the draft back and require its Project, Sales Order,
+Timesheet, and per-row source links before submitting it. After submission, require the Sales
+Order's billed percentage and each row's billed amount to reflect exactly what the invoice
+consumed; a posted invoice with unchanged source-row billing state is a duplicate-billing
+blocker.
+<!-- /planned-change:field-sites-and-job-history -->
 
 ### 6. Close work and payment
 
@@ -117,3 +145,7 @@ ERPNext is only the accounting or overview layer.
 - [erpnext/procedure/resume-from-native-state](resume-from-native-state.md)
 - [erpnext/procedure/prove-native-effect](prove-native-effect.md)
 - [erpnext/procedure/customer-invoice-and-payment](customer-invoice-and-payment.md)
+
+<!-- planned:field-sites-and-job-history -->
+- [erpnext/procedure/plan-field-job](plan-field-job.md)
+<!-- /planned:field-sites-and-job-history -->

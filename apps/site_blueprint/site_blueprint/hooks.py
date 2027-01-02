@@ -202,6 +202,9 @@ override_whitelisted_methods: dict[str, str] = {
 }
 
 doc_events: dict[str, dict[str, str]] = {
+    "Project": {
+        "before_insert": "site_blueprint.project_sales_order_hooks.prevent_duplicate_sales_order_header_claim",
+    },
     "User": {
         "before_validate": "site_blueprint.user_hooks.assign_worker_profile_for_employee",
     },

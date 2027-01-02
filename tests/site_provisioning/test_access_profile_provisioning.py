@@ -298,6 +298,19 @@ def test_reapply_blueprint_idempotently_on_migration(
     cf_name = _as_str(custom_field["name"])
     cleanup.track_doc("Custom Field", cf_name)
 
+    project_custom_field = admin_client.create_doc(
+        "Custom Field",
+        {
+            "dt": "Project",
+            "fieldname": f"sandbox_job_ref_{token}",
+            "label": f"Sandbox Job Ref {token}",
+            "fieldtype": "Data",
+            "insert_after": "project_name",
+        },
+    )
+    project_cf_name = _as_str(project_custom_field["name"])
+    cleanup.track_doc("Custom Field", project_cf_name)
+
     unrelated_ps = admin_client.create_doc(
         "Property Setter",
         {
@@ -380,6 +393,9 @@ def test_reapply_blueprint_idempotently_on_migration(
     assert admin_client.get_doc("Customer", customer_name).get("customer_name") == customer.get("customer_name")
     assert _extract_role_profiles(admin_client.get_doc("User", existing_email)) == {"Company Admin"}
     assert admin_client.get_doc_response("Custom Field", cf_name).status_code == 200
+    assert admin_client.get_doc_response("Custom Field", project_cf_name).status_code == 200
+    assert admin_client.get_doc_response("Custom Field", "Project-service_site").status_code == 200
+    assert admin_client.get_doc_response("Custom Field", "Project-site_equipment").status_code == 200
     assert _as_int(admin_client.get_doc("Property Setter", unrelated_ps_name).get("value")) == 1
 
 

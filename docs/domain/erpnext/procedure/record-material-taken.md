@@ -24,10 +24,19 @@ facts instead of memory.
 
 ### 1. Resolve the job and the material
 
+<!-- planned-change:field-sites-and-job-history -->
 Resolve the project the material is for. Resolve each material the person names to one
 existing item by its name or code. When several items fit, ask which one in the person's
 terms. When none fits, record nothing for that material and leave a follow-up naming what
 was taken; a new item is created by whoever maintains the company's materials.
+<!-- change:field-sites-and-job-history -->
+Resolve the specific Job `Project` the material is for (via the scheduled visit `Task`,
+physical `Service Site`, Job name, or customer) so consumed material cost lands on that
+Job rather than an overarching customer project. Resolve each material the person names to
+one existing item by its name or code. When several items fit, ask which one in the
+person's terms. When none fits, record nothing for that material and leave a follow-up
+naming what was taken; a new item is created by whoever maintains the company's materials.
+<!-- /planned-change:field-sites-and-job-history -->
 
 ### 2. Resolve where it came from and how much
 
@@ -71,3 +80,7 @@ and the ledger preview show the expected effect.
 ## See Also
 
 - [erpnext/spec/access-profiles](../spec/access-profiles.md)
+
+<!-- planned:field-sites-and-job-history -->
+- [erpnext/procedure/plan-field-job](plan-field-job.md)
+<!-- /planned:field-sites-and-job-history -->

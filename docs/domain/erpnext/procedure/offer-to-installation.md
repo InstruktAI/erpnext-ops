@@ -41,9 +41,19 @@ and linked follow-ups before applying.
 
 ### 4. Convert accepted work
 
+<!-- planned-change:field-sites-and-job-history -->
 When the customer accepts, use workflow commands to move from Quotation toward Sales Order or
 Project work. Preserve the acceptance source and create follow-up for unresolved scheduling,
 site access, supplier timing, or installation prerequisites.
+<!-- change:field-sites-and-job-history -->
+When the customer accepts, use workflow commands to move from Quotation toward Sales Order
+and field Job `Project` work. Compose `erpnext/procedure/plan-field-job` to create one
+`Project` per independent installation Job linked to its physical `Service Site` and
+`Site Equipment`, schedule dated visit `Task`s, and allocate multi-Job orders per
+`Sales Order Item.project` row rather than binding two Projects to one order header. Preserve
+the acceptance source and create follow-up for unresolved scheduling, site access, supplier
+timing, or installation prerequisites.
+<!-- /planned-change:field-sites-and-job-history -->
 
 When a received deposit secures the work, compose `erpnext/procedure/customer-advance-to-invoice` from the
 submitted Sales Order. A requested or promised deposit remains follow-up until receipt is true.
@@ -59,6 +69,13 @@ and company default must resolve to a non-group ledger account. A chart group is
 transaction account. When resuming or billing partially, preserve the
 mapper-produced per-row source links and adjust quantities on those rows; replacing the item
 list loses the links that ERPNext uses to track received, delivered, and billed quantities.
+
+<!-- planned:field-sites-and-job-history -->
+When mapping a `Material Request` or `Purchase Order` from a multi-Job `Sales Order` whose
+header `project` is empty, re-assert each mapped row's `project` from its source
+`Sales Order Item.project` before saving because ERPNext's mappers overwrite target rows
+with the order header's `project`.
+<!-- /planned:field-sites-and-job-history -->
 
 ### 6. Complete, invoice, and collect
 

@@ -24,11 +24,20 @@ working day.
 
 ## Steps
 
+<!-- planned-change:field-sites-and-job-history -->
 1. Read today's planned projects and tasks classified as work on a job, with
    their customers and crews. Go through the internal customer channels
    (`#c-` unless the company uses another convention). Verify the customer and
    audience before sharing anything. Include job work that came up during the
    day. Keep office work and unclassified tasks out of the round.
+<!-- change:field-sites-and-job-history -->
+1. Read today's planned Job `Project` records and dated visit `Task` records
+   classified as work on a job, with their physical `Service Site`, customers,
+   and crews. Go through the internal customer channels (`#c-` unless the
+   company uses another convention). Verify the customer and audience before
+   sharing anything. Include job work that came up during the day. Keep office
+   work and unclassified tasks out of the round.
+<!-- /planned-change:field-sites-and-job-history -->
 2. At each check, compare the discussion, including thread replies, with each
    job in ERPNext. One clear report from anyone who did the work is enough,
    even if nothing got done. Anyone can add or correct details. Count shared

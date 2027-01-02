@@ -91,6 +91,7 @@ knowledge says that they count as hours.
 
 ### 5. Match each visit to a job
 
+<!-- planned-change:field-sites-and-job-history -->
 Compare the address with the addresses of customers and projects, and with the tasks
 planned for that person around that day. A looked-up address names the nearest known house,
 street or building, which can be the neighbours, followed by its village and municipality.
@@ -98,6 +99,16 @@ In a town, the same street with a job open there is a match. In the countryside,
 village with one job open there is a match, also when only the job's name carries the
 village. Several possible jobs, or none, is a question for the person who was there: name
 the full address and the times and ask what it was.
+<!-- change:field-sites-and-job-history -->
+Compare the address with the addresses of physical `Service Site` records (resolving open
+Job `Project` records at that site), projects, and customers, and with the visit `Task`
+records planned for that person around that day. A looked-up address names the nearest known
+house, street or building, which can be the neighbours, followed by its village and
+municipality. In a town, the same street with a job open there is a match. In the
+countryside, the same village with one job open there is a match, also when only the site or
+job name carries the village. Several possible jobs, or none, is a question for the person
+who was there: name the full address and the times and ask what it was.
+<!-- /planned-change:field-sites-and-job-history -->
 
 ### 6. Send each person their own message
 
