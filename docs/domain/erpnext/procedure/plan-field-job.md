@@ -99,8 +99,7 @@ For each independently scheduled visit (one visit or repeated visits over time):
   contact details, or commercial text (`erpnext/policy/operating-disciplines`,
   `erpnext/spec/calendar-projection`).
 - Assign crew members through native `ToDo` assignments on the `Task` so existing calendar
-  projection, crew discovery, and evening handover (`erpnext/procedure/ask-about-the-day`)
-  keep working unchanged.
+  projection, crew discovery, and end-of-day handover keep working unchanged.
 - Do not add custom visit records or bypass `Task`: a crew member opens the scheduled
   `Task`, follows `Task.project` to the Job's `Service Site`, `Site Equipment`, and technical
   documents, and reports hours (`erpnext/procedure/record-work-hours`) and materials taken
@@ -157,9 +156,15 @@ allocations, and `is_private = 1` flags before reporting completion.
   `Task.project` points to the Job `Project`, `Project.service_site` and `Project.site_equipment`
   are populated, and technical `File` links are attached to `Service Site`, `Site Equipment`,
   `Project`, or `Item` with `is_private = 1`.
-- **A `Company Admin` asks to convert an existing site with Jobs stored as `Task`s under one
-  customer `Project`:** Follow `project/erpnext-ops/procedure/migrate-field-sites-and-jobs`
-  rather than cancelling and amending submitted history.
+- **A `Company Admin` asks to convert existing Jobs stored as `Task`s under one customer
+  `Project`:** Never cancel and amend submitted `Timesheet`, `Stock Entry`, or invoice
+  vouchers just to relabel them onto new `Project` records
+  (`erpnext/policy/operating-disciplines`). Leave submitted historical records intact, create
+  the physical `Service Site` and `Site Equipment`, open new per-Job `Project` records for
+  new or unbooked work (preserving native `Task` IDs, undated work steps, and distinct
+  same-date tasks without inventing visits or collapsing tasks by date), and assign a to-do
+  to the system administrator when a coordinated site-wide cut-over with backup and
+  permission checks is requested.
 
 ## See Also
 
