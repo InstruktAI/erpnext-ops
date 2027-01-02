@@ -1073,14 +1073,19 @@ def test_synthetic_external_purchase_and_sales_reconciliation_flows(
     stock_item_ref: list[str] = []
 
     def _cleanup_item_reposts() -> None:
-        # Cancelling a submitted Purchase Receipt creates an item-based Repost Item Valuation
-        # whose voucher_no is unset; remove it after voucher teardown so Item deletion succeeds.
+        # Cancelling a submitted Purchase Receipt creates a submitted item-based Repost Item Valuation
+        # whose voucher_no is unset; mark it Skipped, cancel it, and delete it so Item deletion succeeds.
         if not stock_item_ref:
             return
         admin_client.run_site_python(
             "import sys, frappe\n"
             "for name in frappe.get_all('Repost Item Valuation', filters={'item_code': sys.argv[2]}, pluck='name'):\n"
-            "    frappe.db.set_value('Repost Item Valuation', name, 'status', 'Skipped')\n"
+            "    doc = frappe.get_doc('Repost Item Valuation', name)\n"
+            "    if doc.docstatus == 1:\n"
+            "        doc.db_set('status', 'Skipped', update_modified=False)\n"
+            "        doc.reload()\n"
+            "        doc.flags.ignore_permissions = True\n"
+            "        doc.cancel()\n"
             "    frappe.delete_doc('Repost Item Valuation', name, force=True, ignore_permissions=True)\n"
             "frappe.db.commit()\n",
             stock_item_ref[0],
