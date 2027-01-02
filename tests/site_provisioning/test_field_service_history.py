@@ -545,10 +545,17 @@ def test_worker_reads_site_equipment_and_technical_docs_without_commercial_detai
         customer=customer,
         transaction_date=work_date,
         delivery_date=next_date,
-        items=[{"item_code": service_item, "qty": 1, "rate": 1200.0, "delivery_date": next_date}],
+        items=[
+            {"item_code": service_item, "qty": 1, "rate": 1200.0, "delivery_date": next_date},
+            {"item_code": stock_item, "qty": 2, "rate": 25.0, "warehouse": warehouse, "delivery_date": next_date},
+        ],
     )
     so_doc = ca_client.get_doc("Sales Order", so_name)
-    so_item_name = _as_str(_as_dict_list(so_doc.get("items"))[0].get("name"))
+    so_item_name = next(
+        _as_str(row.get("name"))
+        for row in _as_dict_list(so_doc.get("items"))
+        if _as_str(row.get("item_code")) == stock_item
+    )
 
     job = ca_client.create_doc(
         "Project",
