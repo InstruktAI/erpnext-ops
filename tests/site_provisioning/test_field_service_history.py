@@ -1,5 +1,6 @@
 """Scenario-bound sandbox acceptance tests for field-service sites, equipment, jobs, and migration (UC-FSH1..UC-FSH3)."""
 
+import json
 import uuid
 from datetime import date, timedelta
 
@@ -293,6 +294,40 @@ def _submit_timesheet(
     submit_resp = client.submit_doc_response("Timesheet", ts_name)
     assert submit_resp.status_code == 200, f"Timesheet submit failed: {submit_resp.text[:400]}"
     return ts_name
+
+
+def _purge_sandbox_stock_entries(
+    admin: FrappeSandboxClient,
+    *,
+    vouchers: list[str],
+    item_code: str,
+) -> None:
+    """Remove submitted sandbox Stock Entry vouchers and their ledger/bin rows so the zero-SLE/GL session check stays clean."""
+    script = (
+        "import json, sys, frappe\n"
+        "vouchers = json.loads(sys.argv[2])\n"
+        "item_code = sys.argv[3]\n"
+        "if vouchers:\n"
+        "    for dt in ('GL Entry', 'Stock Ledger Entry'):\n"
+        "        frappe.db.delete(dt, {'voucher_no': ('in', vouchers)})\n"
+        "    frappe.db.delete('Stock Entry Detail', {'parent': ('in', vouchers)})\n"
+        "    frappe.db.delete('Stock Entry', {'name': ('in', vouchers)})\n"
+        "frappe.db.delete('Bin', {'item_code': item_code})\n"
+        "frappe.db.commit()\n"
+    )
+    admin.run_site_python(script, json.dumps(vouchers), item_code)
+
+
+def _submit_stock_entry(
+    client: FrappeSandboxClient,
+    *,
+    payload: JsonObject,
+) -> str:
+    se = client.create_doc("Stock Entry", payload)
+    se_name = _as_str(se["name"])
+    submit_resp = client.submit_doc_response("Stock Entry", se_name)
+    assert submit_resp.status_code == 200, f"Stock Entry submit failed: {submit_resp.text[:400]}"
+    return se_name
 
 
 def _get_project_costing(client: FrappeSandboxClient, project: str) -> JsonObject:
@@ -1006,37 +1041,60 @@ def test_multi_job_order_costing_warranty_job_and_customer_change(
         from_time=f"{work_date} 11:00:00",
         hours=5.0,
     )
-    se_a = _as_str(
-        ca_client.create_doc(
-            "Stock Entry",
-            {
-                "stock_entry_type": "Material Issue",
-                "company": company,
-                "project": job_a,
-                "items": [{"item_code": mat_item, "qty": 1, "s_warehouse": warehouse, "project": job_a}],
-            },
-        )["name"]
+    # Receive stock and submit per-Job Material Issues so ProjectCostQueries proves independent material cost per Job.
+    se_vouchers: list[str] = []
+    cleanup.track_restore(lambda: _purge_sandbox_stock_entries(admin_client, vouchers=se_vouchers, item_code=mat_item))
+    se_receipt = _submit_stock_entry(
+        ca_client,
+        payload={
+            "stock_entry_type": "Material Receipt",
+            "company": company,
+            "posting_date": work_date,
+            "posting_time": "09:00:00",
+            "set_posting_time": 1,
+            "items": [{"item_code": mat_item, "qty": 5, "t_warehouse": warehouse, "basic_rate": 20.0}],
+        },
     )
-    cleanup.track_doc("Stock Entry", se_a)
-    se_b = _as_str(
-        ca_client.create_doc(
-            "Stock Entry",
-            {
-                "stock_entry_type": "Material Issue",
-                "company": company,
-                "project": job_b,
-                "items": [{"item_code": mat_item, "qty": 4, "s_warehouse": warehouse, "project": job_b}],
-            },
-        )["name"]
+    se_vouchers.append(se_receipt)
+    se_a = _submit_stock_entry(
+        ca_client,
+        payload={
+            "stock_entry_type": "Material Issue",
+            "company": company,
+            "project": job_a,
+            "posting_date": work_date,
+            "posting_time": "10:00:00",
+            "set_posting_time": 1,
+            "items": [{"item_code": mat_item, "qty": 1, "s_warehouse": warehouse, "project": job_a}],
+        },
     )
-    cleanup.track_doc("Stock Entry", se_b)
+    se_vouchers.append(se_a)
+    se_b = _submit_stock_entry(
+        ca_client,
+        payload={
+            "stock_entry_type": "Material Issue",
+            "company": company,
+            "project": job_b,
+            "posting_date": work_date,
+            "posting_time": "10:05:00",
+            "set_posting_time": 1,
+            "items": [{"item_code": mat_item, "qty": 4, "s_warehouse": warehouse, "project": job_b}],
+        },
+    )
+    se_vouchers.append(se_b)
 
     cost_a = _as_dict(_get_project_costing(ca_client, job_a).get("summary"))
     cost_b = _as_dict(_get_project_costing(ca_client, job_b).get("summary"))
+    sources_a = _as_dict(cost_a.get("sources"))
+    sources_b = _as_dict(cost_b.get("sources"))
     assert _as_float(cost_a.get("contract")) == pytest.approx(1000.0)
-    assert _as_float(cost_a.get("cost")) == pytest.approx(100.0)
+    assert _as_float(sources_a.get("labour")) == pytest.approx(100.0)
+    assert _as_float(sources_a.get("materials")) == pytest.approx(20.0)
+    assert _as_float(cost_a.get("cost")) == pytest.approx(120.0)
     assert _as_float(cost_b.get("contract")) == pytest.approx(2500.0)
-    assert _as_float(cost_b.get("cost")) == pytest.approx(250.0)
+    assert _as_float(sources_b.get("labour")) == pytest.approx(250.0)
+    assert _as_float(sources_b.get("materials")) == pytest.approx(80.0)
+    assert _as_float(cost_b.get("cost")) == pytest.approx(330.0)
 
     # Close Job A, then create a separate unbilled Warranty Job on Site A and its equipment.
     ca_client.update_doc("Project", job_a, {"status": "Completed"})
@@ -1068,11 +1126,14 @@ def test_multi_job_order_costing_warranty_job_and_customer_change(
         is_billable=0,
     )
     cost_w = _as_dict(_get_project_costing(ca_client, warranty_job).get("summary"))
+    sources_w = _as_dict(cost_w.get("sources"))
     assert cost_w.get("contract") is None
+    assert _as_float(sources_w.get("labour")) == pytest.approx(75.0)
+    assert _as_float(sources_w.get("materials")) == pytest.approx(0.0)
     assert _as_float(cost_w.get("cost")) == pytest.approx(75.0)
     assert _as_str(ca_client.get_doc("Project", job_a).get("status")) == "Completed"
     assert _as_float(_as_dict(_get_project_costing(ca_client, job_a).get("summary")).get("cost")) == pytest.approx(
-        100.0
+        120.0
     )
 
     # Change of customer at Site A requires zero edits to Site A and keeps billing addresses and commercial history separate.
