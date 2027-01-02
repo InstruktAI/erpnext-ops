@@ -46,6 +46,12 @@ warehouse and serial or batch evidence are established.
 Apply the map and read the stored draft back. Require the credited net, tax, and gross amounts
 to equal the accepted correction before submission.
 
+<!-- planned:reconcile-external-invoices -->
+When the legal credit note was issued externally, record its own external invoice number and
+date under `erpnext/procedure/record-external-invoice` rather than reusing the original
+invoice's external number.
+<!-- /planned:reconcile-external-invoices -->
+
 ### 3. Submit and prove the credit
 
 Preview and submit the credit note. Read it back and require submitted state, return status, and
@@ -117,3 +123,6 @@ not inferred from remembered commands or a cancelled document's historical field
 - https://docs.frappe.io/erpnext/credit-note
 - https://docs.frappe.io/erpnext/sales-return
 - https://docs.frappe.io/erpnext/allocating-credit-note-and-payment
+<!-- planned:reconcile-external-invoices -->
+- [erpnext/procedure/record-external-invoice](record-external-invoice.md)
+<!-- /planned:reconcile-external-invoices -->

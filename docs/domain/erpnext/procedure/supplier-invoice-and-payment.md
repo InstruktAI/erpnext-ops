@@ -44,6 +44,12 @@ Resolve the Purchase Invoice and any existing Payment Entry carrying its referen
 external payment reference. Read the invoice's current outstanding amount, status, due date,
 supplier, company, currency, hold state, and payable account.
 
+<!-- planned:reconcile-external-invoices -->
+Matching and booking incoming supplier invoices happen upstream under
+`erpnext/procedure/record-external-invoice`. Stop and resolve any open conflict follow-up or
+`on_hold` payment block before mapping a payment.
+<!-- /planned:reconcile-external-invoices -->
+
 If the invoice has no outstanding amount, reuse the established payment state and stop. ERPNext
 can map a settled invoice into a zero-value draft Payment Entry; the presence of a mapped draft is
 therefore not evidence that another payment is due.
@@ -121,3 +127,6 @@ owns it.
 - [erpnext/procedure/customer-receipt-allocation](customer-receipt-allocation.md)
 - [erpnext/procedure/resume-from-native-state](resume-from-native-state.md)
 - [erpnext/procedure/prove-native-effect](prove-native-effect.md)
+<!-- planned:reconcile-external-invoices -->
+- [erpnext/procedure/record-external-invoice](record-external-invoice.md)
+<!-- /planned:reconcile-external-invoices -->

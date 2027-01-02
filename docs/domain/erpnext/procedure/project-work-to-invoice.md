@@ -73,6 +73,13 @@ source links before submitting it. After submission, require the Sales Order's b
 percentage and each row's billed amount to reflect exactly what the invoice consumed; a posted
 invoice with unchanged source-row billing state is a duplicate-billing blocker.
 
+<!-- planned:reconcile-external-invoices -->
+When the legal invoice is issued by an external billing system from the Sales Order, compose
+`erpnext/procedure/record-external-invoice` so the ERPNext Sales Invoice preserves the
+Quotation, Sales Order, Project, and Timesheet chain under the externally issued identity
+without duplicating delivery or stock movements.
+<!-- /planned:reconcile-external-invoices -->
+
 ### 6. Close work and payment
 
 Record the payment through the native Payment Entry mapper and submit it only when receipt is
@@ -117,3 +124,6 @@ ERPNext is only the accounting or overview layer.
 - [erpnext/procedure/resume-from-native-state](resume-from-native-state.md)
 - [erpnext/procedure/prove-native-effect](prove-native-effect.md)
 - [erpnext/procedure/customer-invoice-and-payment](customer-invoice-and-payment.md)
+<!-- planned:reconcile-external-invoices -->
+- [erpnext/procedure/record-external-invoice](record-external-invoice.md)
+<!-- /planned:reconcile-external-invoices -->

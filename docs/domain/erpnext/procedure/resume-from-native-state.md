@@ -23,6 +23,7 @@ event twice or skips a step that already succeeded.
 
 ### 1. Resolve by the strongest identity the event carries
 
+<!-- planned-change:reconcile-external-invoices -->
 Search native state before every create (`erpnext/policy/operating-disciplines`). A
 document resolves by the
 outside reference of its event, stored on it when it was created: the
@@ -30,6 +31,17 @@ customer's order number, the supplier's invoice number, the bank reference. A
 mapped document resolves through the source document's native links and
 reference rows. A master resolves by its natural key. A lost response is not
 evidence of absence.
+<!-- change:reconcile-external-invoices -->
+Search native state before every create (`erpnext/policy/operating-disciplines`). A
+document resolves by the
+outside reference of its event, stored on it when it was created: the
+customer's order number (`po_no`), the supplier's invoice number and date
+(`bill_no`, `bill_date`), the externally issued customer invoice number and date
+(`external_invoice_no`, `external_invoice_date`), or the bank reference. A
+mapped document resolves through the source document's native links and
+reference rows. A master resolves by its natural key. A lost response is not
+evidence of absence.
+<!-- /planned-change:reconcile-external-invoices -->
 
 ### 2. Read the current state, not the remembered one
 
@@ -82,3 +94,6 @@ sent is not.
 - [erpnext/procedure/prove-native-effect](prove-native-effect.md)
 - [erpnext/policy/operating-disciplines](../policy/operating-disciplines.md)
 - [erpnext/spec/agent-surface](../spec/agent-surface.md)
+<!-- planned:reconcile-external-invoices -->
+- [erpnext/procedure/record-external-invoice](record-external-invoice.md)
+<!-- /planned:reconcile-external-invoices -->
