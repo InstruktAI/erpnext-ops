@@ -795,13 +795,18 @@ def _exercise_concurrent_race(
     filter_value: str,
 ) -> None:
     """Hold one uncommitted insert in MariaDB, fire a second REST insert, commit the first, assert one row."""
+    # Insert the holder with an explicit unique `set_name` so `Document.set_new_name()` skips
+    # `getseries()` (`tabSeries ... FOR UPDATE`) while still running `validate()` and `db_insert()`.
+    # The second REST request then acquires its own naming series, passes `validate()` against the
+    # uncommitted snapshot, and blocks directly on InnoDB's `external_invoice_key` UNIQUE index lock.
+    holder_set_name = f"RACE-HOLD-{filter_value}"
     hold_script = (
         "import json, sys, frappe\n"
         "frappe.init(sys.argv[1], sites_path='/home/frappe/frappe-bench/sites')\n"
         "frappe.connect()\n"
         "payload = json.loads(sys.argv[2])\n"
         "doc = frappe.get_doc(payload)\n"
-        "doc.insert()\n"
+        "doc.insert(set_name=sys.argv[3])\n"
         "print(json.dumps({'status': 'HOLDING', 'name': doc.name}), flush=True)\n"
         "sys.stdin.readline()\n"
         "frappe.db.commit()\n"
@@ -819,6 +824,7 @@ def _exercise_concurrent_race(
             hold_script,
             admin_client.config.site,
             json.dumps(doc_payload),
+            holder_set_name,
         ],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
@@ -846,21 +852,30 @@ def _exercise_concurrent_race(
         thread = threading.Thread(target=_fire_second, daemon=True)
         thread.start()
 
-        # Poll MariaDB processlist until the second INSERT is actually waiting on InnoDB's unique-index lock
-        # (or already returned), avoiding any fixed wall-clock sleep guess.
+        # Poll MariaDB processlist case-insensitively until the second REST request reaches
+        # `INSERT INTO `tab<doctype>`` and blocks on InnoDB's `external_invoice_key` UNIQUE index lock.
         table = f"tab{doctype}"
         wait_script = (
             "import json, sys, frappe\n"
+            "prefix = 'insert into `' + sys.argv[2].lower() + '`'\n"
             "rows = frappe.db.sql('SHOW FULL PROCESSLIST', as_dict=True)\n"
-            "waiting = [r for r in rows if (r.get('Info') or '').startswith('insert into `' + sys.argv[2] + '`')]\n"
+            "waiting = [r for r in rows if (r.get('Info') or '').lstrip().lower().startswith(prefix)]\n"
             "print(json.dumps(len(waiting)))\n"
         )
+        observed_insert_wait = False
         deadline = time.monotonic() + 30.0
         while time.monotonic() < deadline and thread.is_alive():
             count = int(admin_client.run_site_python(wait_script, table).strip() or "0")
             if count > 0:
+                observed_insert_wait = True
                 break
             time.sleep(0.05)
+
+        assert observed_insert_wait, (
+            f"second REST insert into `{table}` never blocked on InnoDB unique-index lock within 30s "
+            f"(thread_alive={thread.is_alive()}, errors={rest_errors}, "
+            f"statuses={[resp.status_code for resp in rest_result]})"
+        )
 
         proc.stdin.write("commit\n")
         proc.stdin.flush()
@@ -880,6 +895,9 @@ def _exercise_concurrent_race(
     assert second_resp.status_code >= 400, (
         f"expected DB unique index to reject concurrent {doctype} insert, got HTTP {second_resp.status_code}: "
         f"{second_resp.text[:400]}"
+    )
+    assert "already exists in" not in second_resp.text, (
+        f"expected DB unique-index rejection rather than Python validate() refusal: {second_resp.text[:400]}"
     )
 
     active = ca_client.list_docs(
