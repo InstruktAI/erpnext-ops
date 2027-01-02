@@ -4,8 +4,9 @@ import json
 import secrets
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import cast
 
 from verification.command import read, run, run_quietly
 from verification.images import Images
@@ -24,9 +25,28 @@ class VerificationError(RuntimeError):
 class Slot:
     project: str
     environment: dict[str, str]
+    _volumes: set[str] = field(default_factory=set, init=False, repr=False)
 
     def _command(self, *arguments: str) -> tuple[str, ...]:
         return ("docker", "compose", "-p", self.project, "-f", str(STACK), *arguments)
+
+    def _record_volumes(self) -> None:
+        """Remember every volume mounted on this slot's containers, named or anonymous."""
+        label = f"label=com.docker.compose.project={self.project}"
+        containers = read("docker", "ps", "--all", "--quiet", "--filter", label).split()
+        if not containers:
+            return
+        inspected = cast(list[dict[str, object]], json.loads(read("docker", "inspect", *containers)))
+        for container in inspected:
+            mounts = container.get("Mounts")
+            if not isinstance(mounts, list):
+                continue
+            for mount in mounts:
+                if not isinstance(mount, dict):
+                    continue
+                name = mount.get("Name")
+                if mount.get("Type") == "volume" and isinstance(name, str) and name:
+                    self._volumes.add(name)
 
     def compose(self, *arguments: str) -> None:
         run(*self._command(*arguments), environment=self.environment)
@@ -38,8 +58,10 @@ class Slot:
 
     def serve(self, image: str) -> None:
         """Run the slot's bench containers from an image; the sites and databases stay."""
+        self._record_volumes()
         self.environment["VERIFY_BENCH_IMAGE"] = image
         self.compose("up", "--detach", "--wait", "--quiet-pull", "proxy", "worker", "mail")
+        self._record_volumes()
 
     def seed(self, tenants: list[Tenant]) -> None:
         for tenant in tenants:
@@ -99,11 +121,15 @@ class Slot:
         return met
 
     def tear_down(self) -> None:
+        self._record_volumes()
         self.compose("--profile", "client", "down", "--volumes", "--remove-orphans", "--timeout", "5")
         label = f"label=com.docker.compose.project={self.project}"
+        volumes = set(read("docker", "volume", "ls", "--quiet", "--filter", label).split())
+        if self._volumes:
+            volumes |= self._volumes & set(read("docker", "volume", "ls", "--quiet").split())
         listings = {
             "containers": read("docker", "ps", "--all", "--quiet", "--filter", label),
-            "volumes": read("docker", "volume", "ls", "--quiet", "--filter", label),
+            "volumes": "\n".join(sorted(volumes)),
             "networks": read("docker", "network", "ls", "--quiet", "--filter", label),
         }
         left = [kind for kind, listed in listings.items() if listed.strip()]
